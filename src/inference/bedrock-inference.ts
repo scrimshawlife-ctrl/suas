@@ -116,7 +116,10 @@ export class BedrockModelInference implements ModelInferencePort {
           modelId: this.modelId,
           system: [{ text: request.system }],
           messages: request.messages.map((message) => toBedrockMessage(message, guarded)),
-          inferenceConfig: { maxTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
+          inferenceConfig: {
+            maxTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS,
+            ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+          },
           ...(this.guardrail !== undefined
             ? {
                 guardrailConfig: {
@@ -177,7 +180,17 @@ export class BedrockModelInference implements ModelInferencePort {
     if (text.trim() === '' && toolCalls.length === 0) return this.fail('invalid');
 
     this.logger?.({ implementation: BEDROCK_IMPLEMENTATION, ok: true });
-    return { ok: true, text, toolCalls };
+    // R17.x (contributor's call, D-064): one reported count is kept, with the missing one as 0.
+    const { inputTokens, outputTokens } = output.usage ?? {};
+    const count = (value: unknown): number => (typeof value === 'number' ? value : 0);
+    return typeof inputTokens === 'number' || typeof outputTokens === 'number'
+      ? {
+          ok: true,
+          text,
+          toolCalls,
+          usage: { inputTokens: count(inputTokens), outputTokens: count(outputTokens) },
+        }
+      : { ok: true, text, toolCalls };
   }
 
   private fail(failure: ModelFailureKind): ModelTurnResult {
