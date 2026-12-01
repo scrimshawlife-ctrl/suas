@@ -108,7 +108,7 @@ describe('GET /api/v0/admin/build-info', () => {
     expect(response.statusCode).toBe(200);
 
     const body = response.json();
-    expect(body.spec_version).toBe('0.10.0');
+    expect(body.spec_version).toBe('0.11.0');
     expect(body.release_manifest).toBe('RELEASE_MANIFEST-0.11.0.md');
     expect(body.api_version).toBe('v0');
     expect(body.event_schema_version).toBe('0.1.0');
