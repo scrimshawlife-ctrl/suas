@@ -30,7 +30,15 @@ export interface ModelToolCall {
 }
 
 export type ModelMessagePart =
-  | { readonly type: 'text'; readonly text: string }
+  | {
+      readonly type: 'text';
+      readonly text: string;
+      /**
+       * Untrusted Veteran text the provider's safety filter must screen (R17.5, released
+       * in 0.11.0). Adapters without such a filter send it as plain text.
+       */
+      readonly guarded?: true;
+    }
   | { readonly type: 'tool_call'; readonly call: ModelToolCall }
   | {
       readonly type: 'tool_result';
@@ -44,11 +52,36 @@ export interface ModelMessage {
   readonly parts: readonly ModelMessagePart[];
 }
 
+/** What a turn is for; it picks the per-call bounds below. */
+export const INFERENCE_PURPOSES = ['intake', 'extraction', 'chat_assist'] as const;
+export type InferencePurpose = (typeof INFERENCE_PURPOSES)[number];
+
+/**
+ * Per-purpose output cap and per-call timeout cap (R17.3, released in 0.11.0).
+ * Implementation bounds that keep a turn inside the 29 s HTTP API limit; not released SLOs.
+ */
+export const INFERENCE_PURPOSE_LIMITS: Readonly<
+  Record<InferencePurpose, { readonly maxTokens: number; readonly callTimeoutCapMs: number }>
+> = {
+  intake: { maxTokens: 800, callTimeoutCapMs: 12_000 },
+  extraction: { maxTokens: 2_048, callTimeoutCapMs: 24_000 },
+  // R18.1 (released in SUAS-specs 0.11.0): a short helper reply or catch-up summary.
+  chat_assist: { maxTokens: 300, callTimeoutCapMs: 8_000 },
+};
+
 export interface ModelTurnRequest {
   readonly system: string;
   /** Prior turns in order. Must end with a `user` message. */
   readonly messages: readonly ModelMessage[];
   readonly tools: readonly ModelToolDefinition[];
+  /** Selects the per-purpose bounds; a relay forwards it. */
+  readonly purpose?: InferencePurpose;
+  /** Milliseconds the caller still allows for this call; the adapter stops before it. */
+  readonly deadlineMs?: number;
+  /** Output token cap for this call. */
+  readonly maxTokens?: number;
+  /** Sampling temperature, 0 to 1; the provider default when unset (R18.5, proposal). */
+  readonly temperature?: number;
 }
 
 /**
@@ -67,8 +100,19 @@ export type ModelTurnResult =
       readonly text: string;
       /** Empty when the turn is text only. At least one of text and toolCalls is non-empty. */
       readonly toolCalls: readonly ModelToolCall[];
+      /** Provider token counts, when the adapter reports them; the eval harness sums them. */
+      readonly usage?: { readonly inputTokens: number; readonly outputTokens: number };
     }
   | { readonly ok: false; readonly failure: ModelFailureKind };
+
+/** Content-free log record of one model call (C-14): the outcome only, never text. */
+export interface ModelInferenceLogRecord {
+  readonly implementation: string;
+  readonly ok: boolean;
+  readonly failure?: ModelFailureKind;
+}
+
+export type ModelInferenceLogger = (record: ModelInferenceLogRecord) => void;
 
 export interface ModelInferencePort {
   readonly implementation: string;

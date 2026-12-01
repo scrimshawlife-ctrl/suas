@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Queryable } from '../../src/db/transaction.js';
 import {
+  DEMO_SIGN_IN_ADDRESSES,
   assertLocalDemoDatabase,
   clearDemoSignInRateLimits,
 } from '../../src/cli/demo-rate-limits.js';
+import { SEED_ACCOUNT_LOCAL_PARTS } from '../../src/cli/seed-local.js';
+import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 
 const LOCAL_URL = 'postgresql://suas:suas@localhost:5432/suas_demo';
 const SESSION_SECRET = 'unit-test-session-secret';
@@ -24,6 +27,15 @@ function createFakeDb(rowCount: number | null = 2): { db: Queryable; calls: Reco
   };
   return { db, calls };
 }
+
+describe('DEMO_SIGN_IN_ADDRESSES', () => {
+  // seed-local.ts says the reset clears exactly the base seed's sign-in accounts (review 2026-12-01).
+  it('lists every base seed sign-in account', () => {
+    for (const part of Object.values(SEED_ACCOUNT_LOCAL_PARTS)) {
+      expect(DEMO_SIGN_IN_ADDRESSES).toContain(syntheticEmail(part));
+    }
+  });
+});
 
 describe('clearDemoSignInRateLimits', () => {
   // The delete itself runs against a real database in tests/integration/demo-rate-limits.test.ts.

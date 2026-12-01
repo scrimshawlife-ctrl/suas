@@ -16,9 +16,8 @@ export const FRESH_VETERAN_LOCAL_PART = 'newvet';
 export const DEMO_SIGN_IN_ADDRESSES: readonly string[] = [
   DEMO_VETERAN_LOCAL_PART,
   FRESH_VETERAN_LOCAL_PART,
-  SEED_ACCOUNT_LOCAL_PARTS.admin,
-  SEED_ACCOUNT_LOCAL_PARTS.accepter,
-  SEED_ACCOUNT_LOCAL_PARTS.veteranTwo,
+  // Every base seed account, so a new one cannot drift out of the reset (review 2026-12-01).
+  ...Object.values(SEED_ACCOUNT_LOCAL_PARTS),
 ].map(syntheticEmail);
 
 const SIGN_IN_BUCKETS: readonly string[] = ['auth.challenge.issue', 'auth.challenge.verify'];

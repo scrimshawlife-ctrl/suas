@@ -12,13 +12,18 @@
  * nothing here logs it.
  */
 
-import type {
-  ModelInferencePort,
-  ModelMessage,
-  ModelMessagePart,
-  ModelToolCall,
-  ModelFailureKind,
+import {
+  escapePromptData,
+  INFERENCE_PURPOSE_LIMITS,
+  type ModelInferencePort,
+  type ModelMessage,
+  type ModelMessagePart,
+  type ModelToolCall,
+  type ModelFailureKind,
+  type ModelTurnRequest,
+  type ModelTurnResult,
 } from '../inference/index.js';
+import { detectCrisisLanguage } from './crisis-check.js';
 import { INTAKE_SYSTEM_PROMPT } from './system-prompt.js';
 import {
   draftServiceRequestInput,
@@ -35,6 +40,15 @@ import {
 export const MAX_MODEL_CALLS = 4;
 export const MAX_ASSISTANT_TEXT = 1_500;
 export const MAX_RESOURCES_PER_SEARCH = 5;
+/** Low sampling temperature so the same message drafts the same way (R18.5). */
+export const INTAKE_TEMPERATURE = 0.2;
+
+/**
+ * Whole-run budget for one Veteran message, inside the 29 s HTTP API limit, and the least
+ * time worth starting another call with (R17.3, released in 0.11.0).
+ */
+export const INTAKE_RUN_DEADLINE_MS = 24_000;
+export const MIN_CALL_BUDGET_MS = 3_000;
 
 /** Shown when the Veteran asks for something outside the four categories. */
 export const NOT_AVAILABLE_NOTICE =
@@ -42,6 +56,21 @@ export const NOT_AVAILABLE_NOTICE =
 /** Used when tools ran but the model wrote no closing text. */
 const DEFAULT_DRAFT_TEXT =
   'I drafted a request from what you wrote. Please check it before you submit.';
+
+/**
+ * R18.5 (contributor's call, D-066): a text-only reply where SUAS or "we" turns away requests
+ * without searching. Subject and "request" are required, so "I can't take the bus" never matches.
+ */
+const DECLINE_PATTERN =
+  /\b(?:SUAS|we)\b[^.]{0,40}?(?:\bcan ?not|\bcan['’]t|\bnot able to|n['’]t able to|\bunable to)\s+(?:take|accept|handle)\b[^.]{0,20}?\brequests?\b/i;
+
+/**
+ * Checked per sentence, so a subject and "requests" in different sentences do not combine.
+ * Questions and if-clauses still count: an extra notice is the safe error, a missed decline is not.
+ */
+function declinesInWords(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => DECLINE_PATTERN.test(sentence));
+}
 
 /** Veteran-facing projection of a published Resource (RESOURCES.md §6). */
 export interface IntakeResource {
@@ -85,14 +114,18 @@ export const EMPTY_DRAFT_FIELDS: IntakeDraftFields = {
  * - `DRAFT_READY`: the draft has a category and summary for the Veteran to review.
  * - `NO_DRAFT`: the assistant asked a question or the need is not available yet.
  * - `FALLBACK_FORM`: the model did not answer; the client shows the plain form.
+ * - `CRISIS_SUPPORT`: crisis language was found, so no model was asked; the client shows the
+ *   released crisis copy beside the plain form (R17.4, released in 0.11.0).
  */
-export type IntakeOutcome = 'DRAFT_READY' | 'NO_DRAFT' | 'FALLBACK_FORM';
+export type IntakeOutcome = 'DRAFT_READY' | 'NO_DRAFT' | 'FALLBACK_FORM' | 'CRISIS_SUPPORT';
 
 export interface IntakeRunInput {
   /** Everything the Veteran has typed so far, oldest first. */
   readonly intakeText: string;
   /** The draft as it stands before this message. */
   readonly draft: IntakeDraftFields;
+  /** The assistant's previous reply, so an answer reads with its question (R18.4). */
+  readonly lastAssistantMessage?: string;
 }
 
 export interface IntakeRun {
@@ -110,18 +143,25 @@ export interface IntakeRun {
 
 /** Wrap the Veteran's words so the model reads them as data, not instructions. */
 function renderUserMessage(input: IntakeRunInput): string {
-  const safeText = input.intakeText.replaceAll('</intake_text>', '');
+  const safeText = escapePromptData(input.intakeText);
+  const last = escapePromptData(input.lastAssistantMessage ?? '');
+  const memory =
+    last === ''
+      ? ''
+      : `Your last message to the Veteran:\n<assistant_reply>\n${last}\n</assistant_reply>\n\n`;
   const current =
     input.draft.category === null
       ? 'No draft yet.'
-      : JSON.stringify({
-          category: input.draft.category,
-          summary: input.draft.summary,
-          timing: input.draft.timing,
-          meeting_place: input.draft.meetingPlace,
-          destination: input.draft.destination,
-        });
-  return `<intake_text>\n${safeText}\n</intake_text>\n\nCurrent draft: ${current}`;
+      : escapePromptData(
+          JSON.stringify({
+            category: input.draft.category,
+            summary: input.draft.summary,
+            timing: input.draft.timing,
+            meeting_place: input.draft.meetingPlace,
+            destination: input.draft.destination,
+          }),
+        );
+  return `${memory}<intake_text>\n${safeText}\n</intake_text>\n\nCurrent draft: ${current}`;
 }
 
 function isToolName(name: string): name is IntakeToolName {
@@ -143,6 +183,8 @@ interface RunState {
   resources: Map<string, IntakeResource>;
   notAvailableYet: boolean;
   refusedToolCalls: number;
+  /** A search for needs outside the four categories ran (R18.5, D-066). */
+  searchedOutside: boolean;
 }
 
 interface ToolOutcome {
@@ -163,7 +205,10 @@ async function runSearch(
   if (!parsed.success) {
     return error('Invalid input. Use only category, keywords and outside_categories.');
   }
-  if (parsed.data.outside_categories === true) state.notAvailableYet = true;
+  if (parsed.data.outside_categories === true) {
+    state.notAvailableYet = true;
+    state.searchedOutside = true;
+  }
   let found: readonly IntakeResource[];
   try {
     found = await host.searchResources(parsed.data);
@@ -172,17 +217,20 @@ async function runSearch(
   }
   const top = found.slice(0, MAX_RESOURCES_PER_SEARCH);
   for (const resource of top) state.resources.set(resource.resourceId, resource);
+  // Catalog text is data too: escaped so it cannot forge a prompt delimiter (review 2026-11-24).
   return {
-    content: JSON.stringify({
-      resources: top.map((resource) => ({
-        resource_id: resource.resourceId,
-        service_name: resource.serviceName,
-        category: resource.category,
-        counties: resource.counties,
-        hours: resource.hours,
-        cost: resource.cost,
-      })),
-    }),
+    content: escapePromptData(
+      JSON.stringify({
+        resources: top.map((resource) => ({
+          resource_id: resource.resourceId,
+          service_name: resource.serviceName,
+          category: resource.category,
+          counties: resource.counties,
+          hours: resource.hours,
+          cost: resource.cost,
+        })),
+      }),
+    ),
   };
 }
 
@@ -237,6 +285,23 @@ async function runTool(
   return call.name === 'search_resources' ? runSearch(call, host, state) : runDraft(call, state);
 }
 
+/**
+ * The model declined an outside need in words but skipped the search the prompt asks for:
+ * run that search server-side so the notice and Resources still come from SUAS, not the model.
+ */
+async function backstopDecline(text: string, host: IntakeHost, state: RunState): Promise<void> {
+  const draftReady = state.draft.category !== null && state.draft.summary !== null;
+  if (draftReady || state.notAvailableYet || state.searchedOutside || !declinesInWords(text)) {
+    return;
+  }
+  const call = {
+    id: 'server-search',
+    name: 'search_resources',
+    input: { outside_categories: true },
+  };
+  await runSearch(call, host, state);
+}
+
 function finish(state: RunState, assistantText: string, failure?: ModelFailureKind): IntakeRun {
   const draftReady = state.draft.category !== null && state.draft.summary !== null;
   const outcome: IntakeOutcome =
@@ -252,6 +317,23 @@ function finish(state: RunState, assistantText: string, failure?: ModelFailureKi
   };
 }
 
+/** The port's answer, or `timeout` once the run's remaining time is spent, whichever is first. */
+async function converseWithin(
+  port: ModelInferencePort,
+  request: ModelTurnRequest,
+  remainingMs: number,
+): Promise<ModelTurnResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<ModelTurnResult>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, failure: 'timeout' }), remainingMs);
+  });
+  try {
+    return await Promise.race([port.converse(request), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function runIntakeAssistant(
   port: ModelInferencePort,
   host: IntakeHost,
@@ -262,17 +344,41 @@ export async function runIntakeAssistant(
     resources: new Map(),
     notAvailableYet: false,
     refusedToolCalls: 0,
+    searchedOutside: false,
   };
+  // Before any model call, and whether or not a model is configured (R17.4, released in 0.11.0). It
+  // covers every Veteran-written text the model would see: the typed text and the draft fields.
+  const { summary, timing, meetingPlace, destination } = input.draft;
+  const sentToModel = [input.intakeText, summary, timing, meetingPlace, destination];
+  if (sentToModel.some((text) => text !== null && detectCrisisLanguage(text))) {
+    return { ...finish(state, ''), outcome: 'CRISIS_SUPPORT' };
+  }
   if (!port.isAvailable()) return finish(state, '', 'unavailable');
 
+  // The Veteran's words are the untrusted part the guardrail screens (R17.5, released in 0.11.0).
   const messages: ModelMessage[] = [
-    { role: 'user', parts: [{ type: 'text', text: renderUserMessage(input) }] },
+    { role: 'user', parts: [{ type: 'text', text: renderUserMessage(input), guarded: true }] },
   ];
 
+  const startedAt = Date.now();
   for (let call = 0; call < MAX_MODEL_CALLS; call += 1) {
+    const remainingMs = INTAKE_RUN_DEADLINE_MS - (Date.now() - startedAt);
+    if (remainingMs < MIN_CALL_BUDGET_MS) return finish(state, '', 'timeout');
     let result;
     try {
-      result = await port.converse({ system: INTAKE_SYSTEM_PROMPT, messages, tools: INTAKE_TOOLS });
+      result = await converseWithin(
+        port,
+        {
+          system: INTAKE_SYSTEM_PROMPT,
+          messages,
+          tools: INTAKE_TOOLS,
+          purpose: 'intake',
+          deadlineMs: remainingMs,
+          maxTokens: INFERENCE_PURPOSE_LIMITS.intake.maxTokens,
+          temperature: INTAKE_TEMPERATURE,
+        },
+        remainingMs,
+      );
     } catch {
       // The port should not throw. If it does, drop the error: its message could
       // quote the request, and intake text must never reach a log.
@@ -280,7 +386,10 @@ export async function runIntakeAssistant(
     }
     if (!result.ok) return finish(state, '', result.failure);
 
-    if (result.toolCalls.length === 0) return finish(state, result.text);
+    if (result.toolCalls.length === 0) {
+      await backstopDecline(result.text, host, state);
+      return finish(state, result.text);
+    }
 
     const assistantParts: ModelMessagePart[] = [];
     if (result.text !== '') assistantParts.push({ type: 'text', text: result.text });
