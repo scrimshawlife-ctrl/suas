@@ -332,6 +332,12 @@ describe('invite abuse controls', () => {
     expect(refused.json().error.code).toBe('RATE_LIMITED');
     expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
     expect(refused.body).not.toContain(email);
+    // AUTH.md §3 (SUAS-specs 0.11.0): the invite counters hold keyed subjects, never the address.
+    const counters = await appPool(app).query<{ subject: string }>(
+      "SELECT subject FROM auth_rate_limits WHERE bucket LIKE 'trusted_contact.invite.%'",
+    );
+    expect(counters.rows.length).toBeGreaterThan(0);
+    expect(counters.rows.filter((row) => !/^hmac1:[0-9a-f]{64}$/.test(row.subject))).toEqual([]);
 
     // Veteran B sees exactly what a first invite to a fresh address gets: no oracle.
     const b = await veteranSession();

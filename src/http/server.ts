@@ -167,7 +167,11 @@ export function createServer(deps: ServerDependencies): FastifyInstance {
 
   // Hooks first: the onRoute hook only sees routes registered after it.
   registerServerHooks(app, stagingAccess, apiRoutes);
-  registerAuthRouteGuards(app, { stagingAccess, pool: deps.pool });
+  registerAuthRouteGuards(app, {
+    stagingAccess,
+    pool: deps.pool,
+    sessionSecret: deps.config.sessionSecret,
+  });
   // Unsafe-request origin policy, preflight, and CORS response headers
   // (SUAS-specs D-038, released in 0.7.0). Registered before any route so it covers all of them.
   registerOriginPolicy(app, {
