@@ -1,11 +1,11 @@
 /**
- * Deterministic crisis-language check, run before any model call (R17.4, contributor proposal,
- * not released; the phrase list awaits the owner's approval). A match skips the model and the
- * caller shows the released D-012 crisis copy. It routes to resources; it does not diagnose,
- * score or predict anything (SAFETY.md §2), and the crisis panel stays reachable either way.
+ * Deterministic crisis-language check, run before any model call (R17.4, released in 0.11.0).
+ * A match skips the model and the caller shows the released D-012 crisis copy. It routes to
+ * resources; it does not diagnose, score or predict anything (SAFETY.md §2), and the crisis
+ * panel stays reachable either way.
  */
 
-/** Proposed for owner approval (R17.4). Matched as whole words after normalizing. */
+/** The R17.4 phrase list, released in 0.11.0. Matched as whole words after normalizing. */
 export const CRISIS_PHRASES: readonly string[] = [
   'kill myself',
   'killing myself',
@@ -38,10 +38,22 @@ function normalize(text: string): string {
     .trim();
 }
 
-const NORMALIZED_PHRASES = [...new Set(CRISIS_PHRASES.map(normalize))];
+/** Each listed phrase, and the same phrase with its spaces left out ("selfharm", "killmyself"). */
+const NORMALIZED_PHRASES = [
+  ...new Set(
+    CRISIS_PHRASES.map(normalize).flatMap((phrase) => [phrase, phrase.replaceAll(' ', '')]),
+  ),
+];
+
+/**
+ * Above every route's input limit (intake text is at most 6,000 characters). Longer text is
+ * treated as a match without scanning it, so the check's cost stays bounded and nothing is missed.
+ */
+export const CRISIS_CHECK_MAX_LENGTH = 10_000;
 
 /** True when the text contains any crisis phrase on word boundaries. */
 export function detectCrisisLanguage(text: string): boolean {
+  if (text.length > CRISIS_CHECK_MAX_LENGTH) return true;
   const padded = ` ${normalize(text)} `;
   return NORMALIZED_PHRASES.some((phrase) => padded.includes(` ${phrase} `));
 }

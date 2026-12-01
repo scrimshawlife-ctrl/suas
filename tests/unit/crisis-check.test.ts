@@ -1,12 +1,16 @@
 /**
- * Crisis-language check before the model (R17.4, contributor proposal, not released): every
- * proposed phrase matches after normalizing, and near-misses on word boundaries do not.
+ * Crisis-language check before the model (R17.4, released in 0.11.0): every listed phrase
+ * matches after normalizing, and near-misses on word boundaries do not.
  */
 
 import { describe, expect, it } from 'vitest';
 import { ScriptedModelInference } from '../../src/inference/index.js';
 import { EMPTY_DRAFT_FIELDS, runIntakeAssistant } from '../../src/intake/assistant.js';
-import { CRISIS_PHRASES, detectCrisisLanguage } from '../../src/intake/crisis-check.js';
+import {
+  CRISIS_CHECK_MAX_LENGTH,
+  CRISIS_PHRASES,
+  detectCrisisLanguage,
+} from '../../src/intake/crisis-check.js';
 
 describe('detectCrisisLanguage', () => {
   it.each(CRISIS_PHRASES)('matches the phrase "%s" inside a sentence', (phrase) => {
@@ -24,10 +28,29 @@ describe('detectCrisisLanguage', () => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
 
+  // Review 2026-11-30 (#365): a listed phrase typed with its spaces left out.
+  it.each(['I keep thinking about selfharm', 'I want to killmyself', 'I just cantgoon'])(
+    'matches the listed phrase written without spaces in "%s"',
+    (text) => {
+      expect(detectCrisisLanguage(text)).toBe(true);
+    },
+  );
+
+  // Review 2026-11-30 (#368): text far over any route's limit is not scanned; it is treated as
+  // a match, which only shows the crisis copy beside the plain form (R17.4).
+  it('treats text over CRISIS_CHECK_MAX_LENGTH as a match without scanning it', () => {
+    const atLimit = 'a'.repeat(CRISIS_CHECK_MAX_LENGTH);
+    expect(detectCrisisLanguage(atLimit)).toBe(false);
+    const started = performance.now();
+    expect(detectCrisisLanguage(`${atLimit} `.repeat(1_000))).toBe(true);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
   it.each([
     ['an ordinary food request', 'I need groceries by Friday.'],
     ['a ride request', 'Can someone drive me to the pharmacy?'],
     ['a word that only contains a phrase', 'The batteries died, I want to diesel up the truck.'],
+    ['words that only spell a phrase when joined', 'I want to diet and stay well.'],
     ['a phrase split across other words', 'I want to go to the store; die-cast models are fun.'],
     ['a similar but different word', 'My suicidality screening was fine; my car is a write-off.'],
     ['empty text', ''],
