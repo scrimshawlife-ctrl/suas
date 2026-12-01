@@ -33,9 +33,9 @@ export interface RateLimitSubject {
 }
 
 /**
- * `hmac1:` + HMAC-SHA256(HMAC-SHA256(secret, label), bucket NUL raw). Keyed and bucket-scoped, so
- * a stored row cannot be matched to a low-entropy address without the secret (review of #374,
- * 2026-11-25); the labelled two-step key follows src/identity/fingerprint-keys.ts.
+ * `hmac1:` + HMAC-SHA256(HMAC-SHA256(secret, label), bucket NUL raw) (AUTH.md §3, released in
+ * SUAS-specs 0.11.0). Keyed and bucket-scoped, so a stored row cannot be matched to a low-entropy
+ * address without the secret; the labelled two-step key follows src/identity/fingerprint-keys.ts.
  */
 export function rateLimitSubject(
   secret: string | undefined,
@@ -83,7 +83,10 @@ export interface RateLimitOutcome {
  * The window start is computed in the database from `now()`, so instances with
  * skewed clocks share one window boundary. A plaintext counter for the same window, written
  * before subjects were keyed, is deleted and added in by the same statement, so cutover never
- * restarts a live budget (review of #374, 2026-11-25).
+ * restarts a live budget (AUTH.md §3, released in SUAS-specs 0.11.0).
+ *
+ * Concurrent folds serialize on the plaintext row's lock: under READ COMMITTED the waiter
+ * re-checks it, finds it deleted and adds nothing, and its upsert then adds to the keyed row.
  */
 export async function consumeRateLimit(
   db: Queryable,
