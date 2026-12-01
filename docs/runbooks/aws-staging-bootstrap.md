@@ -92,9 +92,13 @@ provider. For such an account:
   stack and no cross-region references are built, so nothing is written to SSM in `us-east-1`.
 - **Pipeline check.** `deploymentPipeline=true` accepts this layout as well as the default one. It still
   rejects every other region, default URLs, and an imported certificate in `us-west-2`.
-- **Not supported yet.** `staging-deploy.yml`, `scripts/ci/` and `github-oidc.yaml` still assume
-  `us-west-2` and the four stacks, and the account cannot create the OIDC provider. Run CDK by hand from
-  the administrator identity.
+- **Manual deploys only.** The account denies creating the GitHub OIDC provider, so
+  `github-oidc.yaml` cannot be deployed there and `staging-deploy.yml` cannot reach the account
+  (both, and `scripts/ci/`, also assume `us-west-2` and the four stacks). Every deploy there is the
+  R11.6 hand deploy ([`deployment-rollback.md`](deployment-rollback.md)): run CDK by hand from the
+  administrator identity, and the operator reviews and executes each change set.
+- **Web certificate.** Synth refuses a `webCertificateArn` that is not an ACM certificate in
+  `us-east-1`, or, when `CDK_DEFAULT_ACCOUNT` is set, one from another account.
 - **Bootstrap.** Deploy the policy stack with `StagingRegion=us-east-2`. Every regional grant and the
   RDS KMS grant then name `us-east-2`. `us-east-1` stays in the region lists for the edge services, and
   the account's SCP still denies everything else there. Bootstrap CDK in `us-east-2` only.
