@@ -312,6 +312,8 @@ async function publicDemoCapReached(
   // known demo account's sign-in until the next UTC day (accepted residual, D-065). Only the
   // shared sign-up cap skips known addresses, so a caller near it can tell one has an account.
   const windowSeconds = SIGN_UP_DAILY_WINDOW_SECONDS.value;
+  // R16.5 (released in SUAS-specs 0.11.0): the day-long counter keeps a keyed digest of the
+  // address, never the address itself.
   const perAddress = await consumeRateLimit(
     deps.pool,
     { bucket: 'auth.challenge.address.daily', limit: limits.addressDailyCap, windowSeconds },
