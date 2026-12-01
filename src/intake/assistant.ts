@@ -40,7 +40,7 @@ import {
 export const MAX_MODEL_CALLS = 4;
 export const MAX_ASSISTANT_TEXT = 1_500;
 export const MAX_RESOURCES_PER_SEARCH = 5;
-/** Low sampling temperature so the same message drafts the same way (R18.5, proposal). */
+/** Low sampling temperature so the same message drafts the same way (R18.5). */
 export const INTAKE_TEMPERATURE = 0.2;
 
 /**
@@ -63,6 +63,18 @@ const DEFAULT_DRAFT_TEXT =
  */
 const DECLINE_PATTERN =
   /\b(?:SUAS|we)\b[^.]{0,40}?(?:\bcan ?not|\bcan['’]t|\bnot able to|n['’]t able to|\bunable to)\s+(?:take|accept|handle)\b[^.]{0,20}?\brequests?\b/i;
+
+/** A sentence that asks ("...?") or supposes ("If ...") declines nothing (review 2026-12-01). */
+function declinesInWords(text: string): boolean {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .some(
+      (sentence) =>
+        !sentence.trim().endsWith('?') &&
+        !/^\s*(?:if|unless|whether)\b/i.test(sentence) &&
+        DECLINE_PATTERN.test(sentence),
+    );
+}
 
 /** Veteran-facing projection of a published Resource (RESOURCES.md §6). */
 export interface IntakeResource {
@@ -116,7 +128,7 @@ export interface IntakeRunInput {
   readonly intakeText: string;
   /** The draft as it stands before this message. */
   readonly draft: IntakeDraftFields;
-  /** The assistant's previous reply, so an answer reads with its question (R18.4, proposal). */
+  /** The assistant's previous reply, so an answer reads with its question (R18.4). */
   readonly lastAssistantMessage?: string;
 }
 
@@ -283,7 +295,7 @@ async function runTool(
  */
 async function backstopDecline(text: string, host: IntakeHost, state: RunState): Promise<void> {
   const draftReady = state.draft.category !== null && state.draft.summary !== null;
-  if (draftReady || state.notAvailableYet || state.searchedOutside || !DECLINE_PATTERN.test(text)) {
+  if (draftReady || state.notAvailableYet || state.searchedOutside || !declinesInWords(text)) {
     return;
   }
   const call = {

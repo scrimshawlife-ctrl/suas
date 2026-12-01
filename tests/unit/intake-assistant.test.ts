@@ -124,7 +124,7 @@ describe('the two-tool contract', () => {
   });
 });
 
-// R18.5 (contributor proposal, not released): the model is told to fill timing and to
+// R18.5 (released in SUAS-specs 0.11.0): the model is told to fill timing and to
 // search before it replies to an outside need.
 describe('prompt and tool wording', () => {
   const property = (tool: string, name: string) =>
@@ -178,7 +178,7 @@ describe('needs outside the four categories', () => {
   });
 });
 
-// R18.5 (contributor proposal, not released): a decline in words without a search still
+// R18.5 (released in SUAS-specs 0.11.0): a decline in words without a search still
 // gets the server's notice and Resources; a draft or a question never does.
 describe('decline backstop', () => {
   it('searches server-side when the model declines in text only', async () => {
@@ -217,15 +217,34 @@ describe('decline backstop', () => {
     expect(h.searches).toEqual([{ outside_categories: true }]);
   });
 
-  it.each(['I cannot accept this gift.', "I can't take the bus.", 'When do you need it?'])(
-    'shows no notice for "%s"',
-    async (text) => {
-      const h = host();
-      const result = await run(new ScriptedModelInference().enqueue(say(text)), h);
-      expect(result.notAvailableYet).toBe(false);
-      expect(h.searches).toHaveLength(0);
-    },
-  );
+  // Review 2026-11-26: paraphrases of the prompt's wording still count.
+  it.each([
+    'SUAS is not able to accept requests for legal help.',
+    'We are unable to handle requests about benefits paperwork.',
+    'We can’t accept requests for job help. Would you like a ride instead?',
+  ])('treats the paraphrase "%s" as a decline', async (text) => {
+    const h = host();
+    const result = await run(new ScriptedModelInference().enqueue(say(text)), h);
+    expect(result.notAvailableYet).toBe(true);
+    expect(h.searches).toEqual([{ outside_categories: true }]);
+  });
+
+  // Review 2026-12-01: a question or an "if" clause asks or supposes; it declines nothing.
+  it.each([
+    'I cannot accept this gift.',
+    "I can't take the bus.",
+    'When do you need it?',
+    'What requests can we not take?',
+    'Is that something we cannot take requests for?',
+    "If we can't take requests for that, I will tell you.",
+    "They can't take requests for that.",
+    "We can take requests for food. I can't handle requests for a car.",
+  ])('shows no notice for "%s"', async (text) => {
+    const h = host();
+    const result = await run(new ScriptedModelInference().enqueue(say(text)), h);
+    expect(result.notAvailableYet).toBe(false);
+    expect(h.searches).toHaveLength(0);
+  });
 
   // R18.5 (contributor's call, D-066, review 2026-11-24): an in-scope search does not stop the
   // backstop; only a search for needs outside the four categories does.
@@ -245,6 +264,28 @@ describe('decline backstop', () => {
     );
     expect(result.notAvailableYet).toBe(true);
     expect(h.searches).toEqual([{ category: 'FOOD' }, { outside_categories: true }]);
+  });
+
+  it('runs no second search after the model searched outside the categories', async () => {
+    const h = host();
+    const result = await run(
+      new ScriptedModelInference().enqueue(
+        calls({ id: 's1', name: 'search_resources', input: { outside_categories: true } }),
+        say("SUAS can't take requests for legal help yet."),
+      ),
+      h,
+    );
+    expect(result.notAvailableYet).toBe(true);
+    expect(h.searches).toEqual([{ outside_categories: true }]);
+  });
+
+  // Review 2026-11-30: the bounded pattern stays linear on a long hostile reply.
+  it('checks a long reply that almost declines quickly', async () => {
+    const text = "we can't take ".repeat(2_000) + 'x';
+    const started = performance.now();
+    const result = await run(new ScriptedModelInference().enqueue(say(text)));
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(result.notAvailableYet).toBe(false);
   });
 
   it('leaves a clarifying question without a notice', async () => {

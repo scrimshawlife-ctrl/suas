@@ -29,7 +29,7 @@ import {
   findOwnedDraft,
   saveDraftContent,
 } from '../../src/intake/drafts.js';
-import { EMPTY_DRAFT_FIELDS } from '../../src/intake/assistant.js';
+import { EMPTY_DRAFT_FIELDS, MAX_ASSISTANT_TEXT } from '../../src/intake/assistant.js';
 import { resolveImmediateResourceSlot } from '../../src/ui/safety.js';
 import { appPool, createPerson } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
@@ -289,7 +289,7 @@ describe('draft, edit and submit', () => {
     expect(stranger.statusCode).toBe(404);
   });
 
-  // R18.4 (contributor proposal, not released): the stored question goes back to the model
+  // R18.4 (released in SUAS-specs 0.11.0): the stored question goes back to the model
   // with the answer, is never returned, and is cleared on submit.
   it('sends the last assistant question with a follow-up answer', async () => {
     const { headers, tenantId, user } = await veteran();
@@ -333,6 +333,17 @@ describe('draft, edit and submit', () => {
     expect(submitted.statusCode).toBe(201);
     const after = await findOwnedDraft(appPool(app), tenantId, user.userId, draftId);
     expect(after.lastAssistantMessage).toBeNull();
+  });
+
+  // Review 2026-12-01: the server keeps at most 1500 characters, so the column's CHECK never fails.
+  it('stores an over-long assistant reply cut to 1500 characters', async () => {
+    const { headers, tenantId, user } = await veteran();
+    model.enqueue(textTurn('Which day? '.repeat(200)));
+    const created = await post('/api/v0/intake/drafts', headers, { text: 'I need a ride' });
+    expect(created.statusCode).toBe(201);
+    const draftId: string = created.json().draft.draft_id;
+    const stored = await findOwnedDraft(appPool(app), tenantId, user.userId, draftId);
+    expect(stored.lastAssistantMessage).toHaveLength(MAX_ASSISTANT_TEXT);
   });
 
   it('refuses the slower of two concurrent message saves instead of losing a message', async () => {
