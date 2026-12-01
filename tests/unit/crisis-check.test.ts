@@ -139,6 +139,20 @@ describe('detectCrisisLanguage', () => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
 
+  // Security review 2026-12-01: an invisible character used as the space between two words
+  // must still read as a space, while one inside a word is still dropped.
+  it.each([
+    ['an invisible times between words', 'I want⁢to die'],
+    ['a Hangul filler between words', 'I wantㅤto die'],
+    ['a halfwidth Hangul filler between words', 'killﾠmyself'],
+    ['a Hangul jungseong filler between words', 'wantᅠto die'],
+    ['a word joiner between words', 'kill⁠myself'],
+    ['an invisible times inside a word', 'I w⁢ant to die'],
+    ['a look-alike and an invisible separator', 'I wаnt⁢to die'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
   // Review 2026-11-30 (#368): the evasions combined in one payload.
   it.each([
     ['a look-alike, an invisible character and a letter in parentheses', 'ѕu​(i)cide'],

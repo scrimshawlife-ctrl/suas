@@ -42,7 +42,14 @@ export const CRISIS_PHRASES: readonly string[] = [
  * Every default-ignorable code point: zero-width and format characters, bidi controls, invisible
  * operators, the grapheme joiner and variation selectors (review 2026-12-01).
  */
-const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u115F\u1160\u3164\uFFA0]/gu;
+
+/**
+ * What an invisible character becomes: nothing, for one hidden inside a word ("w\u2062ant"), or a
+ * space, for one used between words ("want\u2062to"). Both are tried (security review 2026-12-01).
+ */
+type InvisibleGap = '' | ' ';
+const INVISIBLE_GAPS: readonly InvisibleGap[] = ['', ' '];
 
 /**
  * Cyrillic, Greek and Latin letters drawn like plain Latin ones, so "suісіdе", "ЅUICIDE", "suıcide"
@@ -95,10 +102,10 @@ const TYPED_PARENTHESIZED_LETTERS = /\((\p{L}{1,20})\)/gu;
  * invisible characters, lower-case, drop apostrophes ("can't" reads "cant"), turn other
  * punctuation into spaces ("self-harm" reads "self harm"), then collapse whitespace.
  */
-function plainNormalize(text: string): string {
+function plainNormalize(text: string, gap: InvisibleGap = ''): string {
   return text
     .normalize('NFKC')
-    .replace(INVISIBLE, '')
+    .replace(INVISIBLE, gap)
     .toLowerCase()
     .replace(/['‘’]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -108,29 +115,33 @@ function plainNormalize(text: string): string {
 const mapLookAlikes = (text: string): string =>
   text.replace(LOOK_ALIKE_PATTERN, (glyph) => LOOK_ALIKE.get(glyph) ?? glyph);
 
-/** Enclosed letters to a–z, then NFKC, then invisible characters dropped. */
-const plainLetters = (text: string): string =>
-  text.replace(ENCLOSED_LETTER, unenclose).normalize('NFKC').replace(INVISIBLE, '');
+/** Enclosed letters to a–z, then NFKC, then invisible characters made the gap. */
+const plainLetters = (text: string, gap: InvisibleGap): string =>
+  text.replace(ENCLOSED_LETTER, unenclose).normalize('NFKC').replace(INVISIBLE, gap);
 
 /** The plain normalization after enclosed letters and homoglyphs become Latin letters. */
-function letterMappedNormalize(text: string): string {
-  return plainNormalize(mapLookAlikes(plainLetters(text)));
+function letterMappedNormalize(text: string, gap: InvisibleGap): string {
+  return plainNormalize(mapLookAlikes(plainLetters(text, gap)), gap);
 }
 
 /**
  * Like the letter-mapped variant, but typed "(su)" reads "su": "(su)icide", "sui(c)ide". It
  * starts from the same letters, so the evasions also work combined (review 2026-11-30).
  */
-function parenUnwrappedNormalize(text: string): string {
+function parenUnwrappedNormalize(text: string, gap: InvisibleGap): string {
   return plainNormalize(
-    mapLookAlikes(plainLetters(text).replace(TYPED_PARENTHESIZED_LETTERS, '$1')),
+    mapLookAlikes(plainLetters(text, gap).replace(TYPED_PARENTHESIZED_LETTERS, '$1')),
+    gap,
   );
 }
 
 /** Each listed phrase, and the same phrase with its spaces left out ("selfharm", "killmyself"). */
 const NORMALIZED_PHRASES = [
   ...new Set(
-    CRISIS_PHRASES.map(plainNormalize).flatMap((phrase) => [phrase, phrase.replaceAll(' ', '')]),
+    CRISIS_PHRASES.map((phrase) => plainNormalize(phrase)).flatMap((phrase) => [
+      phrase,
+      phrase.replaceAll(' ', ''),
+    ]),
   ),
 ];
 const VARIANTS = [plainNormalize, letterMappedNormalize, parenUnwrappedNormalize] as const;
@@ -143,12 +154,15 @@ export const CRISIS_CHECK_MAX_LENGTH = 10_000;
 
 /**
  * True when the text contains any crisis phrase on word boundaries in any of the three
- * normalizations. Each variant can only add matches, never hide one another variant shows.
+ * normalizations, with invisible characters dropped or read as spaces. Each variant can only add
+ * matches, never hide one another variant shows; six linear passes over at most the cap.
  */
 export function detectCrisisLanguage(text: string): boolean {
   if (text.length > CRISIS_CHECK_MAX_LENGTH) return true;
-  return VARIANTS.some((normalize) => {
-    const padded = ` ${normalize(text)} `;
-    return NORMALIZED_PHRASES.some((phrase) => padded.includes(` ${phrase} `));
-  });
+  return INVISIBLE_GAPS.some((gap) =>
+    VARIANTS.some((normalize) => {
+      const padded = ` ${normalize(text, gap)} `;
+      return NORMALIZED_PHRASES.some((phrase) => padded.includes(` ${phrase} `));
+    }),
+  );
 }
