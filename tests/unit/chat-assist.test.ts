@@ -1,5 +1,5 @@
 /**
- * Chat assistance core (R18.7, contributor proposal, not released): the crisis check before any
+ * Chat assistance core (R18.7, released in SUAS-specs 0.11.0): the crisis check before any
  * model call, the 30-message window, the request sent, and the output clean-up. No network.
  */
 
@@ -241,12 +241,38 @@ describe('assistChat output guard', () => {
     expect(await once('Room ٣ is free.')).toEqual(blocked(false, true));
   });
 
-  it.each(['I’ll drive you.', 'Iʼll drive you.', "I'm going to drive you.", 'I am going to come.'])(
-    'catches the promise in "%s"',
-    async (text) => {
-      expect(await once(text)).toEqual(blocked(true, false));
-    },
-  );
+  // Review 2026-12-01: NFKC folds superscripts and subscripts to ASCII; a number sign it keeps
+  // (dingbat, Ethiopic) is itself a fact, so it must appear in the chat.
+  it('refuses superscript, subscript and other number signs not in the chat', async () => {
+    expect(await once('Bring ²⁰⁰ please.')).toEqual(blocked(false, true));
+    expect(await once('Bring ₂ please.')).toEqual(blocked(false, true));
+    expect(await once('Room ❶❷ is free.')).toEqual(blocked(false, true));
+    expect(await once('Room ፩ is free.')).toEqual(blocked(false, true));
+  });
+
+  // Review 2026-12-01: identifiers with digits are caught by the digit-run shape.
+  it.each([
+    'Your number is 123456789.',
+    'Use 192.168.0.12 for the form.',
+    'Try fe80::1 instead.',
+    'Card 4111 1111 1111 1111 works.',
+    'Send it to DE89370400440532013000.',
+  ])('refuses the identifier in "%s"', async (text) => {
+    expect(await once(text)).toEqual(blocked(false, true));
+  });
+
+  it.each([
+    'I’ll drive you.',
+    'Iʼll drive you.',
+    "I'm going to drive you.",
+    'I am going to come.',
+    "I'm gonna drive you.",
+    "I'mma drive you.",
+    'Ima come get you.',
+    'On my way to you.',
+  ])('catches the promise in "%s"', async (text) => {
+    expect(await once(text)).toEqual(blocked(true, false));
+  });
 
   it('does not let an earlier "I will call you" cover "I will drive you there Friday"', async () => {
     const messages = [{ fromHelper: true, body: 'I will call you.' }];
@@ -278,8 +304,8 @@ describe('assistChat output guard', () => {
   });
 });
 
-// R18.6 (contributor's call, D-066): only a sentence the helper already wrote (80% shared
-// words) counts as the helper's own promise; anything more is refused (security review 2026-11-23).
+// R18.6 (D-066): only a firm promise sentence the helper already wrote, word for word once
+// normalized, counts as the helper's own; anything more is refused (security review 2026-11-23).
 describe('makesNewPromise', () => {
   const helper = "I'll be there at 9:30 am.";
   it.each(["Thanks. I'll be there at 9:30 am", "Yes! I'll be there at 9:30 am."])(
