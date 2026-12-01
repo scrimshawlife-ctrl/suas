@@ -727,7 +727,7 @@ const PUBLIC_DEMO_CHALLENGE_PATHS = ['/api/v0/auth/challenges', '/app/auth/chall
 const PUBLIC_DEMO_CHALLENGE_THROTTLE = { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 5 };
 
 /**
- * `-c publicDemo=true` (R16.1, R16.2; contributor proposal, not released). Every given function
+ * `-c publicDemo=true` (R16.1, R16.2; released in SUAS-specs 0.11.0). Every given function
  * gets SUAS_PUBLIC_DEMO=enabled, the relay included, since it re-checks recipients on its own.
  * The API has only `$default`, so each challenge route is added explicitly to carry a throttle.
  */
