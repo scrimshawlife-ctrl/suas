@@ -1,6 +1,6 @@
 -- 0027_intake_last_assistant_message.sql — the assistant's last reply on an open intake draft
 --
--- R18.4 (contributor proposal, not released): a follow-up message is read together with the
+-- R18.4 (released in SUAS-specs 0.11.0): a follow-up message is read together with the
 -- question the assistant last asked, so "Tuesday" answers "When do you need it?". Model text,
 -- bounded like the reply itself (1500 characters); cleared on submit. Never in an API response,
 -- an event, an audit payload or a log. Additive and nullable.

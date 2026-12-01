@@ -200,7 +200,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
       {
         intakeText,
         draft: draft.fields,
-        // R18.4 (contributor proposal, not released): model text only; never returned or logged.
+        // R18.4 (released in SUAS-specs 0.11.0): model text only; never returned or logged.
         ...(draft.lastAssistantMessage !== null
           ? { lastAssistantMessage: draft.lastAssistantMessage }
           : {}),
