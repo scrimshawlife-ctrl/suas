@@ -77,7 +77,7 @@ describe('Sign in', () => {
   });
 });
 
-// R16.3 (contributor proposal, not released): the public demo acknowledgement at sign-in.
+// R16.3 (released in SUAS-specs 0.11.0): the public demo acknowledgement at sign-in.
 describe('Sign in on the public demo', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_SUAS_PUBLIC_DEMO', 'enabled');

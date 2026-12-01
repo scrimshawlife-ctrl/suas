@@ -48,7 +48,7 @@ const issueBody = z.object({
 });
 
 /**
- * R16.3 (contributor proposal, not released): with SUAS_PUBLIC_DEMO on, every address must
+ * R16.3 (released in SUAS-specs 0.11.0): with SUAS_PUBLIC_DEMO on, every address must
  * carry the demo acknowledgement. It is checked before any lookup, so a 400 reveals nothing.
  */
 const demoIssueBody = issueBody.extend({ demo_acknowledged: z.literal(true) });

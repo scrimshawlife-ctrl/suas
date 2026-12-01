@@ -389,9 +389,9 @@ const rawConfigSchema = z.object({
   SUAS_LICENCE_SYNTHETIC_IIN: optionalRaw,
   // D-052. Public self sign-up stays off unless LOCAL or TEST sets "enabled".
   SUAS_PUBLIC_SIGN_UP: optionalRaw,
-  // R16.1 (contributor proposal, not released): STAGING public demo; refused in PRODUCTION.
+  // R16.1 (released in SUAS-specs 0.11.0): STAGING public demo; refused in PRODUCTION.
   SUAS_PUBLIC_DEMO: optionalRaw,
-  // R16.2 (proposal, not released) / owner review on #363: the demo's abuse bounds.
+  // R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the demo's abuse bounds.
   SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP: optionalRaw,
   SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP: optionalRaw,
   SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE: optionalRaw,
@@ -564,11 +564,11 @@ export interface SuasConfig {
   /** Public self sign-up. Startup refuses `enabled` outside LOCAL and TEST. */
   readonly publicSignUp: boolean;
   /**
-   * R16.1 (contributor proposal, not released): public demo on STAGING. Opens self sign-up,
+   * R16.1 (released in SUAS-specs 0.11.0): public demo on STAGING. Opens self sign-up,
    * the fixture gate and the recipient allowlist there; refused at startup in PRODUCTION.
    */
   readonly publicDemo: boolean;
-  /** R16.2 (proposal, not released) / owner review on #363: used only while the demo is on. */
+  /** R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: used only while the demo is on. */
   readonly publicDemoLimits: PublicDemoLimits;
   /** Normalized emails the STAGING provision command may create. Not admission. */
   readonly stagingAuthEmails: readonly string[];
@@ -629,7 +629,7 @@ export interface SuasConfig {
 }
 
 /**
- * STAGING public demo abuse bounds (R16.2, contributor proposal, not released / owner review on
+ * STAGING public demo abuse bounds (R16.2, released in SUAS-specs 0.11.0 / owner review on
  * #363). Positive integers; an invalid value fails startup rather than falling back.
  */
 export interface PublicDemoLimits {

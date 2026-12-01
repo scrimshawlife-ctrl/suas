@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { DemoBanner } from './DemoBanner';
 
-// R16.4 (contributor proposal, not released): exact banner copy, and nothing when off.
+// R16.4 (released in SUAS-specs 0.11.0): exact banner copy, and nothing when off.
 describe('DemoBanner', () => {
   it('shows the DEMO label and the banner copy when enabled', () => {
     render(<DemoBanner enabled />);

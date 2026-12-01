@@ -67,7 +67,7 @@ export const CHALLENGE_VERIFY_WINDOW_SECONDS = inferred(
 );
 
 /**
- * R16.2 (contributor proposal, not released) / owner review on #363: the fixed windows of the
+ * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the fixed windows of the
  * STAGING public demo caps. The cap values are settings (`SuasConfig.publicDemoLimits`).
  */
 export const SIGN_UP_DAILY_WINDOW_SECONDS = inferred(

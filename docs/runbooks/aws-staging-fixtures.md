@@ -78,10 +78,10 @@ Synthetic addresses still work for fixtures that never need to sign in.
 
    A refusal fails the invocation (`FunctionError` in the CLI output, the message in `out.json`) and writes nothing.
 
-## Public demo mode (R16 proposal, not released)
+## Public demo mode (R16, released in SUAS-specs 0.11.0)
 
-Round 16 (R16.1–R16.5) is a contributor proposal awaiting the owner's decision. Do not deploy it before the owner
-releases it and lifts the staging maintenance hold.
+Round 16 (R16.1–R16.5) is released in SUAS-specs 0.11.0 as D-065. Do not deploy it while the STAGING maintenance
+order (SUAS-specs #113) stands; only the owner lifts it.
 
 - Turn it on with `cdk deploy Suas-Staging-Backend -c publicDemo=true`, and build the web app with
   `VITE_SUAS_PUBLIC_DEMO=enabled`. Deploying without the context turns it off again.
@@ -103,10 +103,11 @@ releases it and lifts the staging maintenance hold.
   | `SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE` | `120`   | Challenge requests per minute over both challenge routes. Over it: `429 RATE_LIMITED` with `Retry-After`.                                                                                                |
 
   Over either daily cap the answer is still `202` and nothing is sent. Capping only addresses with no account leaves a
-  small enumeration side channel (known addresses still get codes over a cap), which the owner accepted. The
+  small enumeration side channel (known addresses still get codes over a cap), accepted under D-065. The
   per-address counter stores a keyed digest of the address (`SUAS_SESSION_SECRET`), not the address.
 
-- Any request whose path holds a `%` and, lower-cased and decoded until stable (at most 3 rounds), starts with
+- Any request whose path holds a `%` and, lower-cased and decoded until stable (a path still changing after 10 rounds counts as
+  one), starts with
   `/api/v0/auth` or `/app/auth` answers `404` before routing (for example `/api/v0/auth/%63hallenges`,
   `/api/v0/auth%2Fchallenges` or `/api/v0/auth/%2563hallenges`), so no path variant skips the API Gateway route
   throttle.
@@ -116,8 +117,8 @@ releases it and lifts the staging maintenance hold.
   uploads the refusal comes before the body is read. Self-attestation still works.
 - The email relay opens its allowlist only with both `SUAS_PUBLIC_DEMO=enabled` and `SUAS_ENV=STAGING`; the
   `publicDemo` context sets both on it.
-- Real email addresses are then stored in the STAGING database. Retention (R16.5(b), contributor proposal, not
-  released): the job worker's `staging_demo_retention` sweep runs on every STAGING pass (each minute) and scrubs every
+- Real email addresses are then stored in the STAGING database. Retention (R16.5(b), released in SUAS-specs
+  0.11.0): the job worker's `staging_demo_retention` sweep runs on every STAGING pass (each minute) and scrubs every
   account that is not a registered fixture principal and was created more than 7 days ago. With the demo off it
   scrubs every such account at once, whatever its age. For each account, in one transaction, it:
   - records a `DELETION_REQUEST` Audit Event (`fulfillment: STAGING_DEMO_RETENTION`, no address);

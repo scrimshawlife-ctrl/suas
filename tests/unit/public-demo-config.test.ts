@@ -1,5 +1,5 @@
 /**
- * R16.1 (contributor proposal, not released): SUAS_PUBLIC_DEMO is accepted on STAGING,
+ * R16.1 (released in SUAS-specs 0.11.0): SUAS_PUBLIC_DEMO is accepted on STAGING,
  * refused in PRODUCTION, and accepts only "enabled" or "disabled".
  */
 
