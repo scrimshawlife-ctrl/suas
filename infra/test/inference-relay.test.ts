@@ -1,5 +1,5 @@
 /**
- * The inference relay and its guardrail (R17.3/R17.5, contributor proposal, not released): built
+ * The inference relay and its guardrail (R17.3/R17.5, released in 0.11.0): built
  * only with `-c modelInference=bedrock`, outside the VPC, the one role with Bedrock, and invoked
  * only by the API. Offline, against the in-memory templates.
  */
@@ -103,15 +103,15 @@ describe('inference relay', () => {
     expect(resourcesOf(on.backend)[String(logGroupId)]?.Properties?.RetentionInDays).toBe(30);
   });
 
-  // R17.5 (proposal): harmful content on both sides, prompt attacks on input, no PII policy.
-  it('creates exactly the proposed guardrail and one numbered version of it', () => {
+  // R17.5 (released in 0.11.0): harmful content on both sides, prompt attacks on input, no PII policy.
+  it('creates exactly the R17.5 guardrail and one numbered version of it', () => {
     const guardrails = ofType(on.backend, 'AWS::Bedrock::Guardrail');
     expect(guardrails.map(([id]) => id)).toEqual(['InferenceGuardrail']);
     const blocked = "This message can't be processed. Please use the request form.";
     const filter = (Type: string) => ({ Type, InputStrength: 'MEDIUM', OutputStrength: 'MEDIUM' });
     expect(guardrails[0]?.[1].Properties).toEqual({
       Name: 'suas-staging-inference',
-      Description: 'SUAS STAGING intake and catalog extraction (R17.5, contributor proposal).',
+      Description: 'SUAS STAGING intake and catalog extraction (R17.5, D-064).',
       BlockedInputMessaging: blocked,
       BlockedOutputsMessaging: blocked,
       ContentPolicyConfig: {
@@ -140,7 +140,7 @@ describe('inference relay', () => {
     Object.fromEntries(Object.entries(value).reverse()) as T;
   const inOrderProps = {
     name: 'suas-staging-inference',
-    description: 'SUAS STAGING intake and catalog extraction (R17.5, contributor proposal).',
+    description: 'SUAS STAGING intake and catalog extraction (R17.5, D-064).',
     blockedInputMessaging: GUARDRAIL_BLOCKED_MESSAGE,
     blockedOutputsMessaging: GUARDRAIL_BLOCKED_MESSAGE,
     contentPolicyConfig: { filtersConfig: [...GUARDRAIL_CONTENT_FILTERS] },

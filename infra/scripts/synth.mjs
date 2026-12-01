@@ -8,7 +8,7 @@
  * are off. If anything tried to read from AWS, the synth would fail instead of calling it.
  *
  * Usage: npm run synth [-- extra cdk args]
- * Staging leaves inference disabled unless -c modelInference=bedrock (R17 proposal); chat push stays off.
+ * Staging leaves inference disabled unless -c modelInference=bedrock (R17, released in 0.11.0); chat push stays off.
  */
 
 import { spawnSync } from 'node:child_process';

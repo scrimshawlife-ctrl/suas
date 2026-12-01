@@ -1,8 +1,8 @@
 /**
  * The STAGING backend (synthetic data only): network, database, the API, the scheduled
  * job worker, the migrate function, the email relay, and the assets bucket. Inference is off unless
- * `-c modelInference=bedrock` adds the inference relay and its guardrail (R17.1/R17.3, contributor
- * proposal, not released). Chat push stays off (R6.12 is not accepted).
+ * `-c modelInference=bedrock` adds the inference relay and its guardrail (R17.1/R17.3, released
+ * in 0.11.0). Chat push stays off (R6.12 is not accepted).
  *
  * Design rules (user decisions of 2026-11-05):
  *  - The VPC has isolated subnets only. There is no NAT gateway and no internet gateway
@@ -155,7 +155,7 @@ export class BackendStack extends Stack {
     // One interface endpoint per AWS service the code calls (see README for the source files).
     // Lambda only, to invoke the email relay (suas #305) and, with vaSandbox, the VA verify
     // function (VA_CONFIRMATION_FLOW W9 item 4) and, with modelInference=bedrock, the inference
-    // relay (R17.3, proposal). No bedrock-runtime endpoint: Bedrock is reached only by the relay.
+    // relay (R17.3, released in 0.11.0). No bedrock-runtime endpoint: Bedrock is reached only by the relay.
     const interfaceEndpoints: ReadonlyArray<readonly [string, ec2.InterfaceVpcEndpointAwsService]> =
       [['LambdaEndpoint', ec2.InterfaceVpcEndpointAwsService.LAMBDA]];
     // R14.1 proposal: one zone only (the first isolated subnet). Private DNS resolves to that
@@ -403,7 +403,7 @@ export class BackendStack extends Stack {
         // non-empty allowlist makes the /app session cookie SameSite=None (src/http/routes/ui.ts).
         ...(corsOrigin !== undefined ? { SUAS_CORS_ALLOWED_ORIGINS: corsOrigin } : {}),
         ...viaEmailRelay,
-        // `disabled` unless modelInference=bedrock (R17.1, contributor proposal, not released);
+        // `disabled` unless modelInference=bedrock (R17.1, released in 0.11.0);
         // then the turns go to the inference relay, set below.
         SUAS_MODEL_INFERENCE_MODE: config.modelInference.mode,
         SUAS_OBJECT_STORAGE_MODE: 's3',
@@ -481,7 +481,7 @@ export class BackendStack extends Stack {
       });
     }
 
-    // R17.3/R17.5 (contributor proposal, not released): built only with modelInference=bedrock.
+    // R17.3/R17.5 (released in 0.11.0): built only with modelInference=bedrock.
     // The API hands each model turn to the outside-VPC relay over the Lambda endpoint; only the
     // relay's role may call Bedrock, and only the API may invoke the relay.
     let inferenceRelay: InferenceRelay | undefined;
@@ -748,7 +748,7 @@ export const GUARDRAIL_BLOCKED_MESSAGE =
   "This message can't be processed. Please use the request form.";
 
 /**
- * R17.5 (contributor proposal, not released): harmful-content filters on both sides and the
+ * R17.5 (released in 0.11.0): harmful-content filters on both sides and the
  * prompt-attack filter on input. No PII policy: the Veteran's text is not masked.
  */
 export const GUARDRAIL_CONTENT_FILTERS: readonly bedrock.CfnGuardrail.ContentFilterConfigProperty[] =
@@ -792,7 +792,7 @@ function inferenceGuardrail(
   // call, accepted under D-064). Revisit before any real data.
   const guardrailProps: bedrock.CfnGuardrailProps = {
     name: `suas-${environment}-inference`,
-    description: 'SUAS STAGING intake and catalog extraction (R17.5, contributor proposal).',
+    description: 'SUAS STAGING intake and catalog extraction (R17.5, D-064).',
     blockedInputMessaging: GUARDRAIL_BLOCKED_MESSAGE,
     blockedOutputsMessaging: GUARDRAIL_BLOCKED_MESSAGE,
     contentPolicyConfig: { filtersConfig: [...GUARDRAIL_CONTENT_FILTERS] },

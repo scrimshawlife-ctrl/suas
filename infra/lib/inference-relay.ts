@@ -1,5 +1,5 @@
 /**
- * The inference relay (R17.3, contributor proposal, not released): the one function that calls
+ * The inference relay (R17.3, released in 0.11.0): the one function that calls
  * Bedrock. The staging VPC has no route to Bedrock, so it runs outside the VPC, has no database
  * access and no secret, and its role may call one base model in its region and apply one guardrail.
  * The API invokes it with one model turn (src/aws/inference-relay-lambda.ts).
