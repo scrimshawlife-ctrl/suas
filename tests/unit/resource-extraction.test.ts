@@ -64,7 +64,7 @@ describe('extractResourceDrafts', () => {
     expect(await extractResourceDrafts(port, input)).toEqual({ ok: true, resources: [] });
   });
 
-  // R17.3 (contributor proposal, not released): one bounded call inside the 29 s API limit.
+  // R17.3 (released in 0.11.0): one bounded call inside the 29 s API limit.
   it('bounds the call: extraction purpose, 25 s deadline, 2048 output tokens', async () => {
     const port = new ScriptedModelInference().enqueue(toolCall({ resources: [] }));
     await extractResourceDrafts(port, input);
