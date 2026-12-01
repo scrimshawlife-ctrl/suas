@@ -152,10 +152,13 @@ export async function issueChallenge(
     publicSignUpPermitted(deps.stagingAccess) &&
     input.method === 'EMAIL_OTP' &&
     SIGN_UP_EMAIL_PATTERN.test(destination);
-  const demoCap =
-    user === undefined
-      ? await publicDemoCapReached(deps, input.tenantId, channel, destination)
-      : undefined;
+  const demoCap = await publicDemoCapReached(
+    deps,
+    input.tenantId,
+    channel,
+    destination,
+    user === undefined,
+  );
   const signUp = signUpEligible && demoCap === undefined;
   // A sign-up the environment policy refused (D-052) is answered like any unenrolled address,
   // but the audit marks it so operators can tell a refused sign-up from an unknown address.
@@ -292,22 +295,22 @@ export async function issueChallenge(
 }
 
 /**
- * STAGING public demo caps for an address with no account, on any email method (R16.2,
- * released in SUAS-specs 0.11.0 / owner review on #363). Over a cap: 202 and no send.
- * Each counter is its own atomic upsert; the per-address one is checked first, so a spent daily
- * cap still uses one per-address unit. Both are accepted under D-065 (review 2026-11-24).
+ * STAGING public demo caps on any email method (R16.2 follow-up and contributor's call 2,
+ * released in SUAS-specs 0.11.0). Over a cap: the same 202 and no send. Each counter is its own
+ * atomic upsert; the per-address one is checked first, so a spent daily cap still uses one unit.
  */
 async function publicDemoCapReached(
   deps: ChallengeServiceDeps,
   tenantId: string,
   channel: ChallengeChannel,
   destination: string,
+  newAddress: boolean,
 ): Promise<'ADDRESS_DAILY_CAP_REACHED' | 'SIGN_UP_CAP_REACHED' | undefined> {
   const limits = activePublicDemoLimits(deps.stagingAccess);
   if (limits === undefined || channel !== 'EMAIL') return undefined;
-  // Existing accounts never reach these caps (only the 15-minute destination limit), so nobody
-  // can lock a known user out. That leaves a small enumeration side channel (known addresses
-  // still get codes over a cap), accepted under D-065 (released in SUAS-specs 0.11.0).
+  // The per-address cap counts every address, known or not, so anonymous requests can block a
+  // known demo account's sign-in until the next UTC day (accepted residual, D-065). Only the
+  // shared sign-up cap skips known addresses, so a caller near it can tell one has an account.
   const windowSeconds = SIGN_UP_DAILY_WINDOW_SECONDS.value;
   const perAddress = await consumeRateLimit(
     deps.pool,
@@ -319,6 +322,7 @@ async function publicDemoCapReached(
     ),
   );
   if (!perAddress.allowed) return 'ADDRESS_DAILY_CAP_REACHED';
+  if (!newAddress) return undefined;
   const signUps = await consumeRateLimit(
     deps.pool,
     { bucket: 'auth.signup.daily', limit: limits.dailySignUpCap, windowSeconds },

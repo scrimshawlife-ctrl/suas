@@ -635,7 +635,7 @@ export interface SuasConfig {
 export interface PublicDemoLimits {
   /** New addresses (no account yet) that may receive a sign-up code per day, all together. */
   readonly dailySignUpCap: number;
-  /** Email challenges per day to one address with no account (`+tag` variants share it). */
+  /** Email challenges per day to one address, known or new (`+tag` variants share it). */
   readonly addressDailyCap: number;
   /** Challenge requests per minute across both challenge-issuing routes. */
   readonly routeLimitPerMinute: number;
