@@ -32,7 +32,8 @@ export interface EmailRelayDeps {
   readonly fromAddress: string | undefined;
   /**
    * The STAGING last-hop allowlist, checked again here (r263 F2, #306). The relay reads its own
-   * SUAS_PUBLIC_DEMO (R16.1, proposal), so an API in demo mode cannot open it alone.
+   * SUAS_PUBLIC_DEMO (R16.1, released in SUAS-specs 0.11.0), so an API in demo mode cannot open
+   * it alone.
    */
   readonly allowRecipient: RecipientAllowed;
   readonly transport?: FetchTransport;

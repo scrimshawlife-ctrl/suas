@@ -146,7 +146,7 @@ export async function issueChallenge(
     destination,
   );
 
-  // R16.2 (contributor proposal, not released): in the STAGING public demo every EMAIL_OTP
+  // R16.2 (released in SUAS-specs 0.11.0): in the STAGING public demo every EMAIL_OTP
   // issuance counts against one daily budget, known address or not, so the shared counter cannot
   // reveal who is enrolled. Over the budget only a new address is sent nothing.
   const overDailyCap =
@@ -455,7 +455,8 @@ export async function verifyChallenge(
       tenantId: input.tenantId,
       actorType: 'SYSTEM',
       actorId: 'auth',
-      // R16.3 (proposal, not released): with the demo flag on, issuance required the acknowledgement.
+      // R16.3 (released in SUAS-specs 0.11.0): with the demo flag on, issuance required the
+      // acknowledgement.
       payload: {
         method: 'EMAIL_OTP',
         ...(deps.stagingAccess?.publicDemo === true ? { demo_acknowledged: true } : {}),

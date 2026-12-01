@@ -389,7 +389,7 @@ const rawConfigSchema = z.object({
   SUAS_LICENCE_SYNTHETIC_IIN: optionalRaw,
   // D-052. Public self sign-up stays off unless LOCAL or TEST sets "enabled".
   SUAS_PUBLIC_SIGN_UP: optionalRaw,
-  // R16.1 (contributor proposal, not released): STAGING public demo; refused in PRODUCTION.
+  // R16.1 (released in SUAS-specs 0.11.0): STAGING public demo; refused in PRODUCTION.
   SUAS_PUBLIC_DEMO: optionalRaw,
   // Addresses the STAGING provision command may create. Not an admission list.
   SUAS_STAGING_AUTH_EMAILS: optionalRaw,
@@ -560,7 +560,7 @@ export interface SuasConfig {
   /** Public self sign-up. Startup refuses `enabled` outside LOCAL and TEST. */
   readonly publicSignUp: boolean;
   /**
-   * R16.1 (contributor proposal, not released): public demo on STAGING. Opens self sign-up,
+   * R16.1 (released in SUAS-specs 0.11.0): public demo on STAGING. Opens self sign-up,
    * the fixture gate and the recipient allowlist there; refused at startup in PRODUCTION.
    */
   readonly publicDemo: boolean;

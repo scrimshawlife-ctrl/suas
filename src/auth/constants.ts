@@ -67,7 +67,7 @@ export const CHALLENGE_VERIFY_WINDOW_SECONDS = inferred(
 );
 
 /**
- * R16.2 (contributor proposal, not released): STAGING public demo daily budget of EMAIL_OTP
+ * R16.2 (released in SUAS-specs 0.11.0): STAGING public demo daily budget of EMAIL_OTP
  * issuances, counted for every address. Over it a new address is sent nothing; accounts still are.
  */
 export const SIGN_UP_DAILY_CAP = inferred(

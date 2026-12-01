@@ -6,7 +6,7 @@
  * TEST. Server authentication on STAGING checks the principal behind an
  * existing account or session, not only a new sign-up.
  *
- * R16.1 (contributor proposal, not released; owner decision pending): STAGING public demo mode
+ * R16.1 (released in SUAS-specs 0.11.0, D-065): STAGING public demo mode
  * lifts that gate and permits self sign-up there. Startup refuses it in PRODUCTION.
  */
 
@@ -42,7 +42,7 @@ export interface StagingAccess {
    * The demo account is not inserted when this list is empty or the flag is on.
    */
   readonly fixturePrincipals: readonly StagingFixturePrincipal[];
-  /** R16.1 (proposal, not released): SUAS_PUBLIC_DEMO=enabled. Absent means off. */
+  /** R16.1 (released in SUAS-specs 0.11.0): SUAS_PUBLIC_DEMO=enabled. Absent means off. */
   readonly publicDemo?: boolean;
 }
 
@@ -58,7 +58,7 @@ export function stagingAccessFromConfig(config: SuasConfig): StagingAccess {
 }
 
 /**
- * Is STAGING running the public demo (R16.1, contributor proposal, not released)? Only STAGING
+ * Is STAGING running the public demo (R16.1, released in SUAS-specs 0.11.0)? Only STAGING
  * changes: in LOCAL and TEST the flag affects nothing but the banner and the acknowledgement.
  */
 export function publicDemoActive(access: StagingAccess | undefined): boolean {
@@ -67,7 +67,7 @@ export function publicDemoActive(access: StagingAccess | undefined): boolean {
 
 /**
  * Public self sign-up is permitted only in LOCAL and TEST, and on STAGING in public demo mode
- * (R16.1, contributor proposal, not released). A refusal is silent: the caller
+ * (R16.1, released in SUAS-specs 0.11.0). A refusal is silent: the caller
  * treats the address like any unenrolled one (the same 202), so a refusal never reveals whether
  * an address is enrolled. Released basis: AUTH.md §9.3 at 0.7.0 ("Challenge issuance remains
  * non-enumerating"), and AUTH.md §9.4 with ENVIRONMENT.md §3 / D-052, released in 0.8.0 and
@@ -83,7 +83,8 @@ export function publicSignUpPermitted(access: StagingAccess | undefined): boolea
  * True when STAGING must refuse this account. Other environment classes are
  * not gated here. Admission is the (tenant id, user id) pair. The same email
  * in another tenant, or the same tenant with a different user id, is refused.
- * An empty or missing registry admits nobody. Public demo mode (R16.1, proposal) admits all.
+ * An empty or missing registry admits nobody. Public demo mode (R16.1, released in SUAS-specs
+ * 0.11.0) admits all.
  */
 export function stagingFixturePrincipalRefused(
   access: StagingAccess,
