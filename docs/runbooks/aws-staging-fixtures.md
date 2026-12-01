@@ -135,8 +135,9 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   selected again, so repeated runs do nothing. The fixture seed's SUSPENDED publisher account is kept, although it is
   not in the registry. A wrong registry would scrub every other account, so check the registry first.
   With an empty registry the sweep scrubs no account and logs `msg: staging_demo_retention_skipped` each pass; it still deletes old orphan sign-in codes and rate-limit windows. Startup refuses `SUAS_PUBLIC_DEMO=enabled` on STAGING while the registry is empty.
-  Known gaps: consent grants owned by a scrubbed account stay `ACTIVE` (the account cannot sign in), and the
-  15-minute issue and verify limits keep the address in plain text until the `rate_limit_prune` sweep removes them.
+  Known gap: consent grants owned by a scrubbed account stay `ACTIVE` (the account cannot sign in). Rate-limit
+  counters hold only keyed `hmac1:` subjects (AUTH.md §3); a plaintext counter left from before that change is
+  deleted once its window is 2 days old.
 
 ## Note
 

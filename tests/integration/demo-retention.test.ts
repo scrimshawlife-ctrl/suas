@@ -71,6 +71,8 @@ async function leaveTrail(userId: string, email: string) {
      VALUES ($1, $2, $3, 'friend', $4)`,
     [randomUUID(), TENANT, FIXTURE, email],
   );
+  // A legacy plaintext counter, as written before subjects were keyed (AUTH.md §3); the sweep
+  // removes elapsed windows whatever their subject.
   await pool.query(
     `INSERT INTO auth_rate_limits (bucket, subject, window_start, count)
      VALUES ('auth.challenge.issue', $1, now() - interval '3 days', 1)`,

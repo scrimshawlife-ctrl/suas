@@ -230,22 +230,21 @@ describe('STAGING public demo sign-up', () => {
     expect(deliveries().lastFor(tagged('2'))).toBeDefined();
   });
 
-  // R16.5 (released in SUAS-specs 0.11.0): the day-long counter holds a digest, not the address.
-  it('stores the per-address daily counter without the address', async () => {
+  // R16.5 and AUTH.md §3 (released in SUAS-specs 0.11.0): every counter holds a keyed digest.
+  it('stores the per-address daily counter, and every other counter, without the address', async () => {
     const email = newAddress();
     expect((await issue(email, { demo_acknowledged: true })).statusCode).toBe(202);
     const daily = await appPool(app).query<{ subject: string }>(
       `SELECT subject FROM auth_rate_limits WHERE bucket = 'auth.challenge.address.daily'`,
     );
     expect(daily.rows.map((row) => row.subject)).toEqual([
-      expect.stringMatching(new RegExp(`^${SIGN_UP_TENANT}:[0-9a-f]{64}$`)),
+      expect.stringMatching(/^hmac1:[0-9a-f]{64}$/),
     ]);
-    // The 15-minute issue limit still keys on the address; it is pruned after its window.
     const plain = await appPool(app).query<{ bucket: string }>(
       `SELECT bucket FROM auth_rate_limits WHERE position($1 IN subject) > 0`,
       [email],
     );
-    expect(plain.rows.map((row) => row.bucket)).toEqual(['auth.challenge.issue']);
+    expect(plain.rows).toEqual([]);
   });
 
   // R16.2 (contributor's call, D-065): racing requests for one new address share one atomic
@@ -667,7 +666,10 @@ describe('STAGING public demo /app sign-in', () => {
 
   it('issues a code to a fixture user as before when the demo is off', async () => {
     const server = serverWith(false);
-    await appPool(app).query(`DELETE FROM auth_rate_limits WHERE subject = $1`, [FIXTURE_EMAIL]);
+    await appPool(app).query(
+      `DELETE FROM auth_rate_limits WHERE bucket = 'auth.challenge.issue' AND subject = $1`,
+      [rateLimitSubject(TEST_SESSION_SECRET, 'auth.challenge.issue', FIXTURE_EMAIL).key],
+    );
     const before = await challengeRows(FIXTURE_EMAIL);
     const response = await post(server, '/app/auth/challenges', { destination: FIXTURE_EMAIL });
     expect(response.statusCode).toBe(200);
