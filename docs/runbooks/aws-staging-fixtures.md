@@ -78,10 +78,10 @@ Synthetic addresses still work for fixtures that never need to sign in.
 
    A refusal fails the invocation (`FunctionError` in the CLI output, the message in `out.json`) and writes nothing.
 
-## Public demo mode (R16 proposal, not released)
+## Public demo mode (R16, released in SUAS-specs 0.11.0)
 
-Round 16 (R16.1–R16.5) is a contributor proposal awaiting the owner's decision. Do not deploy it before the owner
-releases it and lifts the staging maintenance hold.
+Round 16 (R16.1–R16.5) is released in SUAS-specs 0.11.0 as D-065. Do not deploy it while the STAGING maintenance
+order (SUAS-specs #113) stands; only the owner lifts it.
 
 - Turn it on with `cdk deploy Suas-Staging-Backend -c publicDemo=true`, and build the web app with
   `VITE_SUAS_PUBLIC_DEMO=enabled`. Deploying without the context turns it off again.
@@ -93,7 +93,9 @@ releases it and lifts the staging maintenance hold.
   (burst 5) each, as best-effort defence in depth. The hard bound is the app's daily budget: after 200 codes a day,
   counted over every address, new addresses are sent nothing. The answer is still `202`, the audit records
   `SIGN_UP_CAP_REACHED`, and known users still receive codes.
-- Real email addresses are then stored in the STAGING database (R16.5 owner questions on retention and VA sandbox).
+- Real email addresses are then stored in the STAGING database. R16.5 (released in SUAS-specs 0.11.0) keeps VA
+  confirmation and licence review fixture-only and scrubs demo accounts after 7 days; both are built in the
+  follow-up PRs (#366, #369).
 
 ## Note
 
