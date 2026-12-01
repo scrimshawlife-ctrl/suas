@@ -2,6 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { SendIcon } from '../../components/icons';
 import { TextArea } from '../../components/TextArea';
+import { ASSIST_THINKING, SUGGEST_LABEL, SUGGESTION_NO_ROOM, SUGGESTION_NOTE } from './copy';
+import type { ChatAssist } from './useChatAssist';
 
 export const MAX_MESSAGE_LENGTH = 2000;
 /** The character count appears only when the limit is near. */
@@ -10,30 +12,58 @@ const COUNT_FROM = 1800;
 export interface ComposerProps {
   name: string;
   onSend: (body: string) => void;
+  /** Present for a helper with assistance on (R18.1, released in SUAS-specs 0.11.0). */
+  assist?: ChatAssist | undefined;
 }
 
 /** Message box and Send. The label is for assistive tech only; the box is the board's. */
-export function Composer({ name, onSend }: ComposerProps) {
+export function Composer({ name, onSend, assist }: ComposerProps) {
   const [text, setText] = useState('');
+  const [note, setNote] = useState<string | null>(null);
+  // The box as last set, read when a suggestion arrives after the helper kept typing.
+  const latest = useRef('');
   const form = useRef<HTMLFormElement>(null);
   const body = text.trim();
+  const update = (next: string) => {
+    latest.current = next;
+    setText(next);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (body === '') return;
     onSend(body);
-    setText('');
+    update('');
+    setNote(null);
     form.current?.querySelector('textarea')?.focus();
   };
+
+  // A suggestion only fills the box: into an empty one, or on a new line after what is there.
+  // One that would not fit whole is left out, never cut (review 2026-12-01).
+  const insert = (suggestion: string) => {
+    const next = latest.current === '' ? suggestion : `${latest.current}\n${suggestion}`;
+    if (next.length > MAX_MESSAGE_LENGTH) {
+      setNote(SUGGESTION_NO_ROOM);
+      return;
+    }
+    update(next);
+    setNote(SUGGESTION_NOTE);
+  };
+  const assistStatus =
+    assist?.pending === 'SUGGEST_REPLY'
+      ? ASSIST_THINKING
+      : assist?.failure?.kind === 'SUGGEST_REPLY'
+        ? assist.failure.text
+        : null;
 
   return (
     <form
       ref={form}
       aria-label="Send a message"
       onSubmit={submit}
-      className="flex items-end gap-2.5 border-t border-line px-5 py-4 max-sm:px-4"
+      className="flex items-end gap-2.5 border-t border-line px-5 py-4 max-sm:flex-wrap max-sm:px-4"
     >
-      <div className="min-w-0 flex-1 [&_label]:sr-only">
+      <div className="min-w-0 flex-1 max-sm:basis-full [&_label]:sr-only">
         <TextArea
           label={`Message ${name}`}
           placeholder={`Message ${name}`}
@@ -41,7 +71,7 @@ export function Composer({ name, onSend }: ComposerProps) {
           maxLength={MAX_MESSAGE_LENGTH}
           value={text}
           onChange={(event) => {
-            setText(event.target.value);
+            update(event.target.value);
           }}
           className="max-h-40 text-18"
           helper={
@@ -50,7 +80,24 @@ export function Composer({ name, onSend }: ComposerProps) {
               : undefined
           }
         />
+        {note !== null ? <p className="mt-1.5 text-16 text-slate">{note}</p> : null}
+        {assist !== undefined ? (
+          <p role="status" aria-live="polite" className="mt-1.5 text-16 empty:hidden">
+            {assistStatus}
+          </p>
+        ) : null}
       </div>
+      {assist !== undefined ? (
+        <Button
+          variant="secondary"
+          disabled={assist.pending !== null}
+          onClick={() => {
+            assist.suggest(insert);
+          }}
+        >
+          {assist.pending === 'SUGGEST_REPLY' ? ASSIST_THINKING : SUGGEST_LABEL}
+        </Button>
+      ) : null}
       <Button type="submit" icon={<SendIcon />} disabled={body === ''}>
         Send
       </Button>
