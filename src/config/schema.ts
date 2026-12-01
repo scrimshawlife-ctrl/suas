@@ -80,7 +80,7 @@ export const ID_VERIFICATION_MODES = ['disabled', 'fake'] as const;
  */
 export const CHAT_PUSH_MODES = ['disabled', 'local', 'apigw'] as const;
 export type ChatPushMode = (typeof CHAT_PUSH_MODES)[number];
-/** Helper-side chat assistance (R18.7, contributor proposal, not released); off by default. */
+/** Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0); off by default. */
 export const CHAT_ASSIST_MODES = ['disabled', 'enabled'] as const;
 export type ChatAssistMode = (typeof CHAT_ASSIST_MODES)[number];
 export type IdVerificationMode = (typeof ID_VERIFICATION_MODES)[number];
@@ -896,7 +896,7 @@ function validateModelInference(
 }
 
 /**
- * Chat assistance (R18.7, contributor proposal, not released) runs on model inference: PRODUCTION
+ * Chat assistance (R18.7, released in SUAS-specs 0.11.0) runs on model inference: PRODUCTION
  * refuses it, synthetic STAGING needs the guarded bedrock relay, LOCAL/TEST need fake or bedrock.
  */
 function validateChatAssist(

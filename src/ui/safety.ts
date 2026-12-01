@@ -157,7 +157,7 @@ export function resolveImmediateResourceSlot(
 
 /**
  * The crisis notice beside a model-free CRISIS_SUPPORT answer (intake R17.4, chat assist R18.7;
- * contributor proposals, not released): the §2.1 banner in `approved` mode, else the slot's
+ * released in SUAS-specs 0.11.0): the §2.1 banner in `approved` mode, else the slot's
  * labelled placeholder. Same source as `GET /immediate-resources`; no new crisis wording.
  */
 export function crisisNotice(mode: SafetyCopyMode): string {
