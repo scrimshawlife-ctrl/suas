@@ -229,14 +229,24 @@ describe('decline backstop', () => {
     expect(h.searches).toEqual([{ outside_categories: true }]);
   });
 
-  // Review 2026-12-01: a question or an "if" clause asks or supposes; it declines nothing.
+  // A decline that ends in a question, or reads as one, still shows the notice: a spare notice
+  // is the safe error, a missed decline is not (review 2026-12-01).
+  it.each([
+    "We can't take requests for legal help, but would you like a ride instead?",
+    'Is that something we cannot take requests for?',
+    "If we can't take requests for that, I will tell you.",
+  ])('still treats "%s" as a decline (fail safe)', async (text) => {
+    const h = host();
+    const result = await run(new ScriptedModelInference().enqueue(say(text)), h);
+    expect(result.notAvailableYet).toBe(true);
+    expect(h.searches).toEqual([{ outside_categories: true }]);
+  });
+
   it.each([
     'I cannot accept this gift.',
     "I can't take the bus.",
     'When do you need it?',
     'What requests can we not take?',
-    'Is that something we cannot take requests for?',
-    "If we can't take requests for that, I will tell you.",
     "They can't take requests for that.",
     "We can take requests for food. I can't handle requests for a car.",
   ])('shows no notice for "%s"', async (text) => {
