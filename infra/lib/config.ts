@@ -51,7 +51,7 @@ export interface EnvironmentConfig {
    */
   readonly publicDemo: boolean;
   /**
-   * R16.2 (proposal, not released) / owner review on #363: the challenge-route throttle used with
+   * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the challenge-route throttle used with
    * publicDemo, from `publicDemoThrottleRate` (rps, default 2) and `publicDemoThrottleBurst` (5).
    */
   readonly publicDemoThrottle: { readonly rateLimit: number; readonly burstLimit: number };

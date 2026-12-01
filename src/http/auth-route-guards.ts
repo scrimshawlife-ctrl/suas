@@ -1,6 +1,6 @@
 /**
- * Guards on the sign-in routes that no single route owns (R16.2, contributor proposal, not
- * released / owner review on #363): a 404 for percent-encoded auth paths, which could miss the
+ * Guards on the sign-in routes that no single route owns (R16.2, released in SUAS-specs 0.11.0
+ * / owner review on #363): a 404 for percent-encoded auth paths, which could miss the
  * API Gateway route throttle, and the public demo's in-app limit on challenge requests.
  */
 
