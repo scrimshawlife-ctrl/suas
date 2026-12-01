@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { SendIcon } from '../../components/icons';
 import { TextArea } from '../../components/TextArea';
-import { ASSIST_THINKING, SUGGEST_LABEL, SUGGESTION_NOTE } from './copy';
+import { ASSIST_THINKING, SUGGEST_LABEL, SUGGESTION_NO_ROOM, SUGGESTION_NOTE } from './copy';
 import type { ChatAssist } from './useChatAssist';
 
 export const MAX_MESSAGE_LENGTH = 2000;
@@ -12,32 +12,42 @@ const COUNT_FROM = 1800;
 export interface ComposerProps {
   name: string;
   onSend: (body: string) => void;
-  /** Present for a helper with assistance on (R18.1, contributor proposal, not released). */
+  /** Present for a helper with assistance on (R18.1, released in SUAS-specs 0.11.0). */
   assist?: ChatAssist | undefined;
 }
 
 /** Message box and Send. The label is for assistive tech only; the box is the board's. */
 export function Composer({ name, onSend, assist }: ComposerProps) {
   const [text, setText] = useState('');
-  const [suggested, setSuggested] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  // The box as last set, read when a suggestion arrives after the helper kept typing.
+  const latest = useRef('');
   const form = useRef<HTMLFormElement>(null);
   const body = text.trim();
+  const update = (next: string) => {
+    latest.current = next;
+    setText(next);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (body === '') return;
     onSend(body);
-    setText('');
-    setSuggested(false);
+    update('');
+    setNote(null);
     form.current?.querySelector('textarea')?.focus();
   };
 
   // A suggestion only fills the box: into an empty one, or on a new line after what is there.
+  // One that would not fit whole is left out, never cut (review 2026-12-01).
   const insert = (suggestion: string) => {
-    setText((current) =>
-      (current === '' ? suggestion : `${current}\n${suggestion}`).slice(0, MAX_MESSAGE_LENGTH),
-    );
-    setSuggested(true);
+    const next = latest.current === '' ? suggestion : `${latest.current}\n${suggestion}`;
+    if (next.length > MAX_MESSAGE_LENGTH) {
+      setNote(SUGGESTION_NO_ROOM);
+      return;
+    }
+    update(next);
+    setNote(SUGGESTION_NOTE);
   };
   const assistStatus =
     assist?.pending === 'SUGGEST_REPLY'
@@ -61,7 +71,7 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
           maxLength={MAX_MESSAGE_LENGTH}
           value={text}
           onChange={(event) => {
-            setText(event.target.value);
+            update(event.target.value);
           }}
           className="max-h-40 text-18"
           helper={
@@ -70,7 +80,7 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
               : undefined
           }
         />
-        {suggested ? <p className="mt-1.5 text-16 text-slate">{SUGGESTION_NOTE}</p> : null}
+        {note !== null ? <p className="mt-1.5 text-16 text-slate">{note}</p> : null}
         {assist !== undefined ? (
           <p role="status" aria-live="polite" className="mt-1.5 text-16 empty:hidden">
             {assistStatus}

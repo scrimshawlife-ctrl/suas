@@ -29,7 +29,7 @@ export function threadTitle(thread: ChatThread): string {
   return thread.summary?.trim() || NEEDS[thread.category].label;
 }
 
-// R18.1–R18.3 (contributor proposal, not released): helper-side chat assistance. The helper
+// R18.1–R18.3 (released in SUAS-specs 0.11.0): helper-side chat assistance. The helper
 // sees suggestions and summaries privately; the requester sees one fixed notice line.
 export const CATCH_UP_LABEL = 'Catch me up';
 export const SUGGEST_LABEL = 'Suggest a reply';
@@ -37,6 +37,8 @@ export const ASSIST_THINKING = 'Thinking…';
 export const SUMMARY_TITLE = 'AI summary, only you can see this';
 export const SUMMARY_CLOSE = 'Close summary';
 export const SUGGESTION_NOTE = 'AI suggestion. Check it before you send.';
+export const SUGGESTION_NO_ROOM =
+  "The suggestion doesn't fit in the message box. Shorten your message and try again.";
 export const ASSIST_CRISIS_LINE =
   'Suggestions are off for this conversation. You can share these resources with the Veteran.';
 export const REQUESTER_ASSIST_NOTICE =

@@ -9,7 +9,7 @@ import { tokenStore } from '../../api/token-store';
 import ChatPage from './ChatPage';
 import { outbox } from './outbox';
 
-// R18.1–R18.3 (contributor proposal, not released): the helper's private assistance and the
+// R18.1–R18.3 (released in SUAS-specs 0.11.0): the helper's private assistance and the
 // requester's notice, driven through the chat page with the API client mocked.
 const client = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
 vi.mock('../../api/client', () => ({ api: client }));
@@ -172,6 +172,36 @@ describe('chat assistance', () => {
         ([path]) => path === '/api/v0/service-requests/{id}/chat/messages',
       ),
     ).toBe(false);
+  });
+
+  // Review 2026-12-01: a suggestion that would not fit is left out whole, never cut.
+  it('leaves the box unchanged when the suggestion does not fit', async () => {
+    mockApi({ assist: () => ({ outcome: 'SUGGESTION', text: 'Tuesday works. What time?' }) });
+    const user = userEvent.setup();
+    renderChat();
+    const typed = 'x'.repeat(1990);
+    await user.click(await screen.findByRole('textbox', { name: 'Message Marcus T.' }));
+    await user.paste(typed);
+
+    await user.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(
+      await screen.findByText(
+        "The suggestion doesn't fit in the message box. Shorten your message and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(box()).toHaveValue(typed);
+    expect(screen.queryByText('AI suggestion. Check it before you send.')).not.toBeInTheDocument();
+  });
+
+  // Review 2026-12-01: both buttons share one flight, so a second click on the other sends nothing.
+  it('sends one request when both buttons are clicked at once', async () => {
+    mockApi({ assist: () => new Promise(() => undefined) });
+    const user = userEvent.setup();
+    renderChat();
+    const suggest = await screen.findByRole('button', { name: 'Suggest a reply' });
+    const catchUp = screen.getByRole('button', { name: 'Catch me up' });
+    await Promise.all([user.click(suggest), user.click(catchUp)]);
+    expect(assistCalls()).toHaveLength(1);
   });
 
   it('shows the catch-up summary in a private card that closes', async () => {
