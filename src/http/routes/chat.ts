@@ -10,7 +10,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RouteContext } from '../route-context.js';
-import { enforceRateLimit } from '../../auth/index.js';
+import { enforceRateLimit, rateLimitSubject } from '../../auth/index.js';
 import { ResourceNotVisibleError } from '../../authz/index.js';
 import type { SafetyCopyMode } from '../../config/index.js';
 import {
@@ -202,10 +202,15 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
     if (TERMINAL_REQUEST_STATUSES.includes(serviceRequest.status)) throw requestClosed();
     const port = deps.chatAssist;
     if (port === undefined || !port.isAvailable()) throw assistUnavailable();
+    // Keyed subject (AUTH.md §3, released in 0.11.0): the helper's own bucket, never a raw id.
     await enforceRateLimit(
       deps.pool,
       CHAT_ASSIST_RATE_LIMIT,
-      `${context.tenantId}:${context.userId}`,
+      rateLimitSubject(
+        deps.sessionSecret,
+        CHAT_ASSIST_RATE_LIMIT.bucket,
+        `${context.tenantId}:${context.userId}`,
+      ),
     );
 
     const detail = await readServiceRequestDetail(deps.pool, context.tenantId, id);
