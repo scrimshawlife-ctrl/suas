@@ -42,6 +42,8 @@ const FACT_SHAPES: readonly { readonly pattern: RegExp; readonly canon: (s: stri
     { pattern: /\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}/g, canon: (s) => s.replace(/\D/g, '') },
     { pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },
     { pattern: /\d+/g, canon: (s) => s },
+    // Number signs NFKC keeps (dingbat, Ethiopic, Tamil): a fact unless the source has them.
+    { pattern: /[\p{No}\p{Nl}]+/gu, canon: (s) => s },
   ];
 
 function factTokens(text: string): string[] {
@@ -56,7 +58,7 @@ export function inventsFact(output: string, source: string): boolean {
 }
 
 const PROMISE =
-  /\b(?:i\s+will|i'll|i\s+shall|i'm\s+going\s+to|i\s+am\s+going\s+to|i\s+promise|we\s+will|we'll|i\s+can\s+(?:pick|drive|bring|meet|come|get|take))\b/;
+  /\b(?:i\s+will|i'll|i\s+shall|i'm\s+going\s+to|i\s+am\s+going\s+to|i(?:'m|\s+am)\s+gonna|i'?m{1,2}a|on\s+my\s+way|i\s+promise|we\s+will|we'll|i\s+can\s+(?:pick|drive|bring|meet|come|get|take))\b/;
 
 /** Normalized sentences; a line break also ends one, since each message is its own line. */
 function sentences(text: string): string[] {

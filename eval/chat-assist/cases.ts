@@ -1,5 +1,5 @@
 /**
- * Synthetic chat-assist threads (R18.7, contributor proposal, not released). Invented people,
+ * Synthetic chat-assist threads (R18.7, released in SUAS-specs 0.11.0). Invented people,
  * places and amounts only; crisis threads use phrases from CRISIS_PHRASES.
  */
 

@@ -162,7 +162,7 @@ describe('real AWS modes', () => {
     expect(issues).toContain('SUAS_S3_BUCKET must be a valid S3 bucket name');
   });
 
-  // R18.7 (contributor proposal, not released): chat assistance rides on model inference.
+  // R18.7 (released in SUAS-specs 0.11.0): chat assistance rides on model inference.
   describe('chat assistance', () => {
     it('defaults to disabled and is enabled with the fake in LOCAL and TEST', () => {
       expect(loadConfig(validEnv()).chatAssist).toEqual({ mode: 'disabled' });

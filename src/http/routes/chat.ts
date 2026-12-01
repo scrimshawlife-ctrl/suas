@@ -43,7 +43,7 @@ import { API_PREFIX } from '../../release/pins.js';
 export interface ChatRouteDeps extends RouteContext {
   /** Absent when realtime push is not configured; messages still work over REST. */
   readonly push: ConnectionPushPort | undefined;
-  /** Set only when SUAS_CHAT_ASSIST_MODE=enabled (R18.7, contributor proposal, not released). */
+  /** Set only when SUAS_CHAT_ASSIST_MODE=enabled (R18.7, released in SUAS-specs 0.11.0). */
   readonly chatAssist: ModelInferencePort | undefined;
   /** Picks the crisis notice, as for intake and `GET /immediate-resources` (D-012). */
   readonly safetyCopyMode: SafetyCopyMode;
@@ -187,7 +187,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
   });
 
   /**
-   * A suggested reply or catch-up for the helper (R18.7, contributor proposal, not released).
+   * A suggested reply or catch-up for the helper (R18.7, released in SUAS-specs 0.11.0).
    * Writes no message; logs the outcome only, never chat or model text.
    */
   app.post(`${API_PREFIX}/service-requests/:id/chat/assist`, async (request) => {

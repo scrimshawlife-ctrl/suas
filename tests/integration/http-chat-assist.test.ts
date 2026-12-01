@@ -1,5 +1,5 @@
 /**
- * Chat assistance over HTTP (R18.7, contributor proposal, not released; requires PostgreSQL):
+ * Chat assistance over HTTP (R18.7, released in SUAS-specs 0.11.0; requires PostgreSQL):
  * helper only, live and open requests only, crisis before the model, the hourly cap, no writes.
  */
 

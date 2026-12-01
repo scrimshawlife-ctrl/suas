@@ -27,7 +27,7 @@ export interface ServiceRequestDraft {
   readonly status: DraftStatus;
   readonly fields: IntakeDraftFields;
   readonly intakeText: string;
-  /** What the assistant last told the Veteran, read with the next message (R18.4, proposal). */
+  /** What the assistant last told the Veteran, read with the next message (R18.4). */
   readonly lastAssistantMessage: string | null;
   readonly serviceRequestId: string | undefined;
   readonly createdAt: Date;
