@@ -30,7 +30,11 @@ const secretSchema = z.object({ RESEND_API_KEY: z.string().min(1) });
 export interface EmailRelayDeps {
   readonly readSecret: () => Promise<string | undefined>;
   readonly fromAddress: string | undefined;
-  /** The STAGING last-hop allowlist, checked again here (r263 F2, #306). */
+  /**
+   * The STAGING last-hop allowlist, checked again here (r263 F2, #306). The relay reads its own
+   * SUAS_PUBLIC_DEMO and SUAS_ENV (R16.1, released in SUAS-specs 0.11.0 / owner review on #363):
+   * only both, demo on and STAGING, open it, so an API in demo mode cannot open it alone.
+   */
   readonly allowRecipient: RecipientAllowed;
   readonly transport?: FetchTransport;
 }
@@ -40,7 +44,10 @@ function defaultDeps(): EmailRelayDeps {
   const mailbox = process.env.SUAS_STAGING_FIXTURE_MAILBOX?.trim().toLowerCase();
   const client = new SecretsManagerClient({});
   return {
-    allowRecipient: stagingRecipientAllowed(mailbox === '' ? undefined : mailbox),
+    allowRecipient: stagingRecipientAllowed(
+      mailbox === '' ? undefined : mailbox,
+      process.env.SUAS_PUBLIC_DEMO === 'enabled' && process.env.SUAS_ENV === 'STAGING',
+    ),
     fromAddress: process.env.SUAS_EMAIL_FROM,
     readSecret: async () => {
       if (secretId === undefined || secretId === '') return undefined;

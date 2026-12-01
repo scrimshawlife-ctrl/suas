@@ -3369,7 +3369,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled). Not an outage; self-attestation stays available.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). Not an outage; self-attestation stays available.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4483,6 +4483,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "description": "ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -4551,7 +4561,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). That last check runs before the body is read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4660,7 +4670,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). That last check runs before the body is read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6143,6 +6153,10 @@
           "method": {
             "type": "string",
             "enum": ["MAGIC_LINK", "EMAIL_OTP", "PHONE_OTP"]
+          },
+          "demo_acknowledged": {
+            "type": "boolean",
+            "description": "R16.3 (released in SUAS-specs 0.11.0). Required and true for every address when the deployment runs the public demo (SUAS_PUBLIC_DEMO=enabled), else 400 VALIDATION_FAILED before any lookup. Optional and ignored otherwise."
           }
         }
       },

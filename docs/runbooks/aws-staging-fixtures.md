@@ -78,6 +78,67 @@ Synthetic addresses still work for fixtures that never need to sign in.
 
    A refusal fails the invocation (`FunctionError` in the CLI output, the message in `out.json`) and writes nothing.
 
+## Public demo mode (R16, released in SUAS-specs 0.11.0)
+
+Round 16 (R16.1–R16.5) is released in SUAS-specs 0.11.0 as D-065. Do not deploy it while the STAGING maintenance
+order (SUAS-specs #113) stands; only the owner lifts it.
+
+- Turn it on with `cdk deploy Suas-Staging-Backend -c publicDemo=true`, and build the web app with
+  `VITE_SUAS_PUBLIC_DEMO=enabled`. Deploying without the context turns it off again.
+- Anyone can sign up with their own address and receive a code; the fixture registry and the plus-address rule no
+  longer limit who signs in or who receives mail. Registered fixture users and their sessions keep working.
+- Every `POST /api/v0/auth/challenges` must carry `demo_acknowledged: true`, or the API answers `400` for every
+  address alike.
+- The `/app` HTML sign-in is off: `POST /app/auth/challenges` and `POST /app/auth/verify` answer `503` with a page
+  that points to the web app, and create no challenge. Sign-in and sign-up go through the web app only.
+- Abuse bounds (owner review on #363). API Gateway throttles `POST /api/v0/auth/challenges` and
+  `POST /app/auth/challenges` at `-c publicDemoThrottleRate` rps (default 2) and `-c publicDemoThrottleBurst`
+  (default 5) each, as best-effort defence in depth. The app then enforces its own settings, each a positive integer
+  (an invalid value stops startup):
+
+  | Setting                                   | Default | Bound                                                                                                                                                               |
+  | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP`       | `200`   | New addresses (no account yet) sent a sign-up code per day, all together. Existing users are never blocked by it. Audit `SIGN_UP_CAP_REACHED`.                      |
+  | `SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP`      | `5`     | Email challenges (EMAIL_OTP or MAGIC_LINK) per day to one address, with or without an account; `+tag` variants share one budget. Audit `ADDRESS_DAILY_CAP_REACHED`. |
+  | `SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE` | `120`   | Challenge requests per minute over both challenge routes. Over it: `429 RATE_LIMITED` with `Retry-After`.                                                           |
+
+  Over either daily cap the answer is still `202` and nothing is sent, for a known and a new address alike. Accepted
+  residuals under D-065: anonymous requests can block a known demo account's sign-in until the next UTC day (the
+  per-address cap), and because the shared sign-up cap counts only addresses with no account, a caller near it can
+  tell whether one address has an account.
+  Every counter subject is a keyed `hmac1:` digest (AUTH.md §3), never the address.
+
+- Any request whose path holds a `%` and, lower-cased and decoded until stable (a path still changing after 10 rounds counts as
+  one), starts with
+  `/api/v0/auth` or `/app/auth` answers `404` before routing (for example `/api/v0/auth/%63hallenges`,
+  `/api/v0/auth%2Fchallenges` or `/api/v0/auth/%2563hallenges`), so no path variant skips the API Gateway route
+  throttle.
+- VA confirmation and the licence review stay fixture-only: a non-fixture account gets
+  `503 ID_VERIFICATION_UNAVAILABLE` from `POST /api/v0/veterans/me/verification/va/confirm`, the VA sandbox OAuth
+  routes, and `GET`/`POST /api/v0/veterans/me/verification/licence` and its `commands/dispute`. On the licence
+  uploads the refusal comes before the body is read. Self-attestation still works.
+- The email relay opens its allowlist only with both `SUAS_PUBLIC_DEMO=enabled` and `SUAS_ENV=STAGING`; the
+  `publicDemo` context sets both on it.
+- Real email addresses are then stored in the STAGING database. Retention (R16.5(b), released in SUAS-specs
+  0.11.0): the job worker's `staging_demo_retention` sweep runs on every STAGING pass (each minute) and scrubs every
+  account that is not a registered fixture principal and was created more than 7 days ago. With the demo off it
+  scrubs every such account at once, whatever its age. For each account, in one transaction, it:
+  - records a `DELETION_REQUEST` Audit Event (`fulfillment: STAGING_DEMO_RETENTION`, no address);
+  - soft-deletes the user (status `REVOKED`), which releases its VA and licence identifiers, and revokes its sessions;
+  - clears `users.email`, `phone` and `display_name`, deletes its sign-in challenges, clears the destination of its
+    notifications, and marks trusted contacts it owns, joined or was invited to as `REMOVED` with a placeholder
+    invite address.
+
+  It also deletes challenges with no account (refused or over-cap sign-ups) older than 7 days and rate-limit windows
+  older than 2 days. Audit, Domain and consent events are kept. It logs counts only
+  (`msg: staging_demo_retention`, `scrubbed`, `challenges_deleted`), never an address. A scrubbed account is never
+  selected again, so repeated runs do nothing. The fixture seed's SUSPENDED publisher account is kept, although it is
+  not in the registry. A wrong registry would scrub every other account, so check the registry first.
+  With an empty registry the sweep scrubs no account and logs `msg: staging_demo_retention_skipped` each pass; it still deletes old orphan sign-in codes and rate-limit windows. Startup refuses `SUAS_PUBLIC_DEMO=enabled` on STAGING while the registry is empty.
+  Known gap: consent grants owned by a scrubbed account stay `ACTIVE` (the account cannot sign in). Rate-limit
+  counters hold only keyed `hmac1:` subjects (AUTH.md §3); a plaintext counter left from before that change is
+  deleted once its window is 2 days old.
+
 ## Note
 
 Plus-addressed codes need the STAGING email provider (Resend through the email relay, suas #305) to be

@@ -66,6 +66,20 @@ export const CHALLENGE_VERIFY_WINDOW_SECONDS = inferred(
   'Matches the issue window for operational simplicity.',
 );
 
+/**
+ * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the fixed windows of the
+ * STAGING public demo caps. The cap values are settings (`SuasConfig.publicDemoLimits`).
+ */
+export const SIGN_UP_DAILY_WINDOW_SECONDS = inferred(
+  60 * 60 * 24,
+  'One fixed daily window for the public demo sign-up and per-address caps.',
+);
+
+export const PUBLIC_DEMO_ROUTE_WINDOW_SECONDS = inferred(
+  60,
+  'The per-minute window of the public demo challenge route limit.',
+);
+
 /** AUTH.md §5: absolute session lifetime. */
 export const SESSION_ABSOLUTE_TTL_SECONDS = inferred(
   60 * 60 * 12,
@@ -100,6 +114,8 @@ export const AUTH_CONSTANTS: Readonly<Record<string, AuthConstant>> = {
   CHALLENGE_ISSUE_WINDOW_SECONDS,
   CHALLENGE_VERIFY_LIMIT,
   CHALLENGE_VERIFY_WINDOW_SECONDS,
+  SIGN_UP_DAILY_WINDOW_SECONDS,
+  PUBLIC_DEMO_ROUTE_WINDOW_SECONDS,
   SESSION_ABSOLUTE_TTL_SECONDS,
   SESSION_IDLE_TTL_SECONDS,
   MFA_ELEVATION_TTL_SECONDS,

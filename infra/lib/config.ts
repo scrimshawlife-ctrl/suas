@@ -45,6 +45,16 @@ export interface EnvironmentConfig {
    * Off by default: the API keeps SUAS_VA_CONFIRMATION_MODE=disabled and no verify function exists.
    */
   readonly vaSandbox: boolean;
+  /**
+   * R16.1 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_PUBLIC_DEMO=enabled
+   * and throttles the sign-in route. Off by default, and the template is then unchanged.
+   */
+  readonly publicDemo: boolean;
+  /**
+   * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the challenge-route throttle used with
+   * publicDemo, from `publicDemoThrottleRate` (rps, default 2) and `publicDemoThrottleBurst` (5).
+   */
+  readonly publicDemoThrottle: { readonly rateLimit: number; readonly burstLimit: number };
   /** Model inference through the outside-VPC relay (R17.1/R17.3, released in 0.11.0). */
   readonly modelInference: ModelInferenceConfig;
   /**
@@ -89,6 +99,15 @@ function hostnameWithin(root: string, key: string, value: string): string {
     );
   }
   return value;
+}
+
+function positiveInteger(node: Node, key: string, fallback: number): number {
+  const raw = text(node, key);
+  if (raw === undefined) return fallback;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new Error(`Context "${key}" must be a positive integer; got "${raw}".`);
+  }
+  return Number(raw);
 }
 
 function trueOrFalse(node: Node, key: string, fallback: 'true' | 'false'): boolean {
@@ -189,6 +208,11 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
   }
 
   const vaSandbox = trueOrFalse(node, 'vaSandbox', 'false');
+  const publicDemo = trueOrFalse(node, 'publicDemo', 'false');
+  const publicDemoThrottle = {
+    rateLimit: positiveInteger(node, 'publicDemoThrottleRate', 2),
+    burstLimit: positiveInteger(node, 'publicDemoThrottleBurst', 5),
+  };
 
   return {
     name: 'staging',
@@ -217,6 +241,8 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
       git(['show', '-s', '--format=%cI', 'HEAD']) ??
       'unknown',
     vaSandbox,
+    publicDemo,
+    publicDemoThrottle,
     modelInference,
     chatAssist,
   };
