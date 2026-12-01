@@ -6,7 +6,7 @@
 
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tryLoadConfig } from '../../src/config/index.js';
 import { createStagingApp } from '../lib/staging.js';
 import { resolveForValidation } from './helpers.js';
@@ -176,6 +176,38 @@ describe('refused contexts', () => {
       { region: 'us-east-2', availabilityZones: 'us-west-2a,us-west-2b' },
       /two us-east-2 zones/,
     );
+  });
+
+  // Review 2026-11-30 (#364): CloudFront takes only an ACM certificate in us-east-1, and ACM
+  // certificates are not shared across accounts, so synth refuses any other ARN.
+  describe('web certificate ARN', () => {
+    const arn = 'arn:aws:acm:us-east-1:123456789012:certificate/0000-1111-2222';
+    const notAcmEast1 = /must be an ACM certificate ARN in us-east-1/;
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('refuses a wrong region, a wrong service and a malformed ARN', () => {
+      refuse({ webCertificateArn: arn.replace('us-east-1', 'us-east-2') }, notAcmEast1);
+      refuse(
+        { webCertificateArn: 'arn:aws:iam::123456789012:server-certificate/web' },
+        notAcmEast1,
+      );
+      refuse(
+        { webCertificateArn: 'arn:aws:acm-pca:us-east-1:123456789012:certificate-authority/0000' },
+        notAcmEast1,
+      );
+      refuse({ webCertificateArn: 'certificate/0000-1111-2222' }, notAcmEast1);
+      refuse({ webCertificateArn: arn.replace('123456789012', '1234') }, notAcmEast1);
+      refuse({ webCertificateArn: `${arn}/extra` }, notAcmEast1);
+    });
+
+    it('refuses a certificate from another account when the deploying account is known', () => {
+      vi.stubEnv('CDK_DEFAULT_ACCOUNT', '210987654321');
+      refuse({ webCertificateArn: arn }, /deploying account 210987654321; got 123456789012/);
+      vi.stubEnv('CDK_DEFAULT_ACCOUNT', '123456789012');
+      expect(() =>
+        createStagingApp(new App({ context: { webCertificateArn: arn } })),
+      ).not.toThrow();
+    });
   });
 });
 

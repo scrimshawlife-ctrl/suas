@@ -23,9 +23,23 @@ export interface StagingStacks {
   readonly web: WebStack;
 }
 
+/**
+ * ACM certificates are not shared across accounts, so CloudFront can use only one from the
+ * deploying account. The ARN's region and shape are checked in loadEnvironmentConfig.
+ */
+function checkCertificateAccount(arn: string | undefined, account: string | undefined): void {
+  const owner = arn?.split(':')[4];
+  if (owner !== undefined && account !== undefined && owner !== account) {
+    throw new Error(
+      `Context "webCertificateArn" must be a certificate in the deploying account ${account}; got ${owner}.`,
+    );
+  }
+}
+
 export function createStagingApp(app: App): StagingStacks {
   const config = loadEnvironmentConfig(app.node);
   const env = stackEnv(config);
+  checkCertificateAccount(config.webCertificateArn, env.account);
   const permissionsBoundary = PermissionsBoundary.fromName('SuasStagingRuntimeBoundary');
   if (
     app.node.tryGetContext('deploymentPipeline') === true ||
