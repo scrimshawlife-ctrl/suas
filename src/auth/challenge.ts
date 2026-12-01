@@ -292,7 +292,7 @@ export async function issueChallenge(
 
 /**
  * STAGING public demo caps for an address with no account, on any email method (R16.2,
- * contributor proposal, not released / owner review on #363). Over a cap: 202 and no send.
+ * released in SUAS-specs 0.11.0 / owner review on #363). Over a cap: 202 and no send.
  * Each counter is its own atomic upsert; the per-address one is checked first, so a spent daily
  * cap still uses one per-address unit. Both are accepted under D-065 (review 2026-11-24).
  */
@@ -306,7 +306,7 @@ async function publicDemoCapReached(
   if (limits === undefined || channel !== 'EMAIL') return undefined;
   // Existing accounts never reach these caps (only the 15-minute destination limit), so nobody
   // can lock a known user out. That leaves a small enumeration side channel (known addresses
-  // still get codes over a cap), which the owner accepted in the PR #363 review.
+  // still get codes over a cap), accepted under D-065 (released in SUAS-specs 0.11.0).
   const windowSeconds = SIGN_UP_DAILY_WINDOW_SECONDS.value;
   const perAddress = await consumeRateLimit(
     deps.pool,
@@ -495,7 +495,8 @@ export async function verifyChallenge(
       tenantId: input.tenantId,
       actorType: 'SYSTEM',
       actorId: 'auth',
-      // R16.3 (proposal, not released): with the demo flag on, issuance required the acknowledgement.
+      // R16.3 (released in SUAS-specs 0.11.0): with the demo flag on, issuance required the
+      // acknowledgement.
       payload: {
         method: 'EMAIL_OTP',
         ...(deps.stagingAccess?.publicDemo === true ? { demo_acknowledged: true } : {}),

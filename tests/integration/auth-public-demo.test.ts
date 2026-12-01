@@ -1,5 +1,5 @@
 /**
- * R16.1–R16.3 (contributor proposal, not released; owner review on #363): STAGING public demo
+ * R16.1–R16.3 (released in SUAS-specs 0.11.0; owner review on #363): STAGING public demo
  * sign-up. Anyone may sign up after the acknowledgement, daily caps bound sends without changing
  * the answer (D-056), registered fixture users keep working, and only they reach VA confirmation.
  */

@@ -129,7 +129,7 @@ describe('D-052 sign-up and fake ID', () => {
   });
 });
 
-// R16.1 (contributor proposal, not released): STAGING public demo opens sign-up and the gate.
+// R16.1 (released in SUAS-specs 0.11.0): STAGING public demo opens sign-up and the gate.
 describe('R16.1 public demo on STAGING', () => {
   const stranger = {
     tenantId: '00000000-0000-4000-8000-000000000001',

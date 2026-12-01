@@ -1,5 +1,5 @@
 /**
- * R16.1, R16.2 (contributor proposal, not released): `-c publicDemo=true` sets SUAS_PUBLIC_DEMO on
+ * R16.1, R16.2 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_PUBLIC_DEMO on
  * the API, worker, migrate and relay functions and throttles the sign-in challenge routes. Off,
  * the template carries none of it. Offline, against the in-memory templates.
  */
