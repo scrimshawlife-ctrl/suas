@@ -9,6 +9,9 @@ const file = new URL('../bootstrap/cfn-execution-policy.yaml', import.meta.url).
 const DEFAULTS = { StagingRegion: 'us-west-2', ModelInference: 'disabled' };
 // R14.x region-restricted layout (suas #360) with R17 Bedrock; contributor proposals, not released.
 const EAST2_BEDROCK = { StagingRegion: 'us-east-2', ModelInference: 'bedrock' };
+// Review 2026-12-01 (#364): Bedrock in the default Region too, so no grant hard-codes us-east-2.
+const WEST2_BEDROCK = { StagingRegion: 'us-west-2', ModelInference: 'bedrock' };
+const BEDROCK_MATRIX = [EAST2_BEDROCK, WEST2_BEDROCK];
 
 /** Each bootstrap policy's statements for these parameters, with `Fn::If` statements resolved. */
 function loadPolicies(parameters: Record<string, string>) {
@@ -123,7 +126,7 @@ describe('staging privilege boundary', () => {
     expect(accepts({ ...request, 'aws:RequestedRegion': 'eu-west-1' })).toBe(false);
   });
   it('keeps policies within IAM size limits and contains no CloudFormation YAML aliases', () => {
-    for (const parameters of [DEFAULTS, EAST2_BEDROCK]) {
+    for (const parameters of [DEFAULTS, ...BEDROCK_MATRIX]) {
       const policies = Object.values(loadPolicies(parameters).byName);
       expect(policies).toHaveLength(4);
       for (const Statement of policies) {
@@ -133,7 +136,7 @@ describe('staging privilege boundary', () => {
     }
     expect(readFileSync(file, 'utf8')).not.toMatch(/[&*]id\d+/);
   });
-  it.each([DEFAULTS, EAST2_BEDROCK])(
+  it.each([DEFAULTS, ...BEDROCK_MATRIX])(
     'does not grant whole services or unbounded role creation (%j)',
     (parameters) => {
       for (const statement of loadPolicies(parameters).statements.filter(
@@ -230,9 +233,11 @@ describe('region-restricted bootstrap and Bedrock grants', () => {
     all
       .map((s) => s.Condition?.StringEquals?.['aws:RequestedRegion'])
       .filter((value) => Array.isArray(value));
-  const guardrails = {
-    'Fn::Sub': 'arn:${AWS::Partition}:bedrock:us-east-2:${AWS::AccountId}:guardrail/*',
-  };
+  const guardrails = (region: string) => ({
+    'Fn::Sub': `arn:\${AWS::Partition}:bedrock:${region}:\${AWS::AccountId}:guardrail/*`,
+  });
+  const bedrockOf = (all: any[]) =>
+    all.filter((s: any) => actions(s).some((a) => a.startsWith('bedrock:')));
 
   it('defaults to the us-west-2 four-stack policies with no Bedrock grant', () => {
     const template = readFileSync(file, 'utf8');
@@ -246,49 +251,83 @@ describe('region-restricted bootstrap and Bedrock grants', () => {
     const east2 = loadPolicies({ ...DEFAULTS, StagingRegion: 'us-east-2' }).statements;
     expect(JSON.stringify(east2)).not.toContain('us-west-2');
     for (const list of regionLists(east2)) expect(list).toEqual(['us-east-2', 'us-east-1']);
-    const rds = east2.find((s) => s.Sid === 'RdsEncryption');
+  });
+
+  // Review 2026-11-30 (#364): CloudFormation resolves Fn::Sub at deploy, so IAM sees the literal
+  // rds.<region>.amazonaws.com form that the KMS kms:ViaService documentation uses.
+  it.each(['us-east-2', 'us-west-2'])('scopes RDS key grants to rds.%s.amazonaws.com', (region) => {
+    const { statements: all } = loadPolicies({ ...DEFAULTS, StagingRegion: region });
+    const rds = all.find((s) => s.Sid === 'RdsEncryption');
     expect(rds.Condition.StringEquals['kms:ViaService']).toEqual({
-      'Fn::Sub': 'rds.us-east-2.amazonaws.com',
+      'Fn::Sub': `rds.${region}.amazonaws.com`,
+    });
+    expect(rds.Resource).toEqual({
+      'Fn::Sub': `arn:\${AWS::Partition}:kms:${region}:\${AWS::AccountId}:key/*`,
     });
   });
 
-  it('bounds the relay to one on-demand model in the staging Region and staging guardrails', () => {
-    expect(readFileSync(file, 'utf8')).toMatch(
-      /BedrockModelId:\n {4}Type: String\n {4}Default: qwen\.qwen3-32b-v1:0\n/,
-    );
-    const { byName } = loadPolicies(EAST2_BEDROCK);
-    const boundary = byName.SuasStagingRuntimeBoundary!;
-    const bedrock = boundary.filter((s: any) => actions(s).some((a) => a.startsWith('bedrock:')));
-    expect(bedrock).toEqual([
-      {
-        Sid: 'InvokeFoundationModel',
-        Effect: 'Allow',
-        Action: 'bedrock:InvokeModel',
-        // BedrockModelId keeps its default here, so CloudFormation fills it in at deploy.
-        Resource: {
-          'Fn::Sub': 'arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/${BedrockModelId}',
+  it.each(BEDROCK_MATRIX)(
+    'bounds the relay to one on-demand model in the staging Region and staging guardrails (%j)',
+    (parameters) => {
+      const region = parameters.StagingRegion;
+      expect(readFileSync(file, 'utf8')).toMatch(
+        /BedrockModelId:\n {4}Type: String\n {4}Default: qwen\.qwen3-32b-v1:0\n/,
+      );
+      const boundary = loadPolicies(parameters).byName.SuasStagingRuntimeBoundary!;
+      expect(bedrockOf(boundary)).toEqual([
+        {
+          Sid: 'InvokeFoundationModel',
+          Effect: 'Allow',
+          Action: 'bedrock:InvokeModel',
+          // BedrockModelId keeps its default here, so CloudFormation fills it in at deploy.
+          Resource: {
+            'Fn::Sub': `arn:\${AWS::Partition}:bedrock:${region}::foundation-model/\${BedrockModelId}`,
+          },
+          Condition: { StringEquals: { 'aws:RequestedRegion': [region] } },
         },
-        Condition: { StringEquals: { 'aws:RequestedRegion': ['us-east-2'] } },
-      },
-      {
-        Sid: 'ApplyGuardrail',
-        Effect: 'Allow',
-        Action: 'bedrock:ApplyGuardrail',
-        Resource: guardrails,
-        Condition: { StringEquals: { 'aws:RequestedRegion': 'us-east-2' } },
-      },
-    ]);
-    // The API's relay invoke comes from the existing staging grant, not a second statement.
-    const invoke = boundary.filter((s: any) => actions(s).includes('lambda:InvokeFunction'));
-    expect(invoke).toHaveLength(1);
-    expect(invoke[0].Resource).toEqual({
-      'Fn::Sub': 'arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:Suas-Staging-Backend-*',
-    });
-    expect(invoke[0].Condition.StringEquals['aws:RequestedRegion']).toEqual([
-      'us-east-2',
-      'us-east-1',
-    ]);
-  });
+        {
+          Sid: 'ApplyGuardrail',
+          Effect: 'Allow',
+          Action: 'bedrock:ApplyGuardrail',
+          Resource: guardrails(region),
+          Condition: { StringEquals: { 'aws:RequestedRegion': region } },
+        },
+      ]);
+      // The API's relay invoke comes from the existing staging grant, not a second statement.
+      const invoke = boundary.filter((s: any) => actions(s).includes('lambda:InvokeFunction'));
+      expect(invoke).toHaveLength(1);
+      expect(invoke[0].Resource).toEqual({
+        'Fn::Sub':
+          'arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:Suas-Staging-Backend-*',
+      });
+      expect(invoke[0].Condition.StringEquals['aws:RequestedRegion']).toEqual([
+        region,
+        'us-east-1',
+      ]);
+    },
+  );
+
+  // Review 2026-11-30 (#364): a cross-Region profile call needs Allow on the inference-profile
+  // (or guardrail-profile) ARN as well as each destination model; no statement names a profile,
+  // and the one model ARN is regional, not the global `bedrock:::` form, so the boundary denies it.
+  it.each(BEDROCK_MATRIX)(
+    'names no inference or guardrail profile in any Bedrock grant (%j)',
+    (parameters) => {
+      const bedrock = bedrockOf(loadPolicies(parameters).statements);
+      expect(JSON.stringify(bedrock)).not.toMatch(/inference-profile|guardrail-profile|bedrock:::/);
+      const invokes = bedrock.filter((s: any) =>
+        actions(s).some((a) => /^bedrock:(\*|Invoke)/.test(a)),
+      );
+      expect(invokes.map((s: any) => [s.Action, s.Resource])).toEqual([
+        [
+          'bedrock:InvokeModel',
+          {
+            'Fn::Sub': `arn:\${AWS::Partition}:bedrock:${parameters.StagingRegion}::foundation-model/\${BedrockModelId}`,
+          },
+        ],
+      ]);
+    },
+  );
 
   // Review 2026-11-24 (#364): the parameter is an allowlist, not a pattern, so the policy can
   // only ever name the one reviewed model; another id fails at CloudFormation parameter checks.
@@ -303,45 +342,58 @@ describe('region-restricted bootstrap and Bedrock grants', () => {
 
   // Review 2026-11-24 (#364): no Bedrock grant, in any policy, reaches us-east-1 or any Region
   // but the staging one; the edge-service us-east-1 entries stay on non-Bedrock statements.
-  it('conditions every Bedrock statement on the staging Region alone', () => {
-    const { statements: all } = loadPolicies(EAST2_BEDROCK);
-    const bedrock = all.filter((s: any) => actions(s).some((a) => a.startsWith('bedrock:')));
-    expect(bedrock.map((s: any) => s.Sid).sort()).toEqual([
-      'ApplyGuardrail',
-      'GuardrailCreate',
-      'Guardrails',
-      'InvokeFoundationModel',
-    ]);
-    for (const statement of bedrock) {
-      expect([statement.Condition.StringEquals['aws:RequestedRegion']].flat()).toEqual([
-        'us-east-2',
+  it.each(BEDROCK_MATRIX)(
+    'conditions every Bedrock statement on the staging Region alone (%j)',
+    (parameters) => {
+      const region = parameters.StagingRegion;
+      const bedrock = bedrockOf(loadPolicies(parameters).statements);
+      expect(bedrock.map((s: any) => s.Sid).sort()).toEqual([
+        'ApplyGuardrail',
+        'GuardrailCreate',
+        'Guardrails',
+        'InvokeFoundationModel',
       ]);
-      expect(JSON.stringify(statement)).not.toContain('us-east-1');
-    }
+      const other = ['us-east-1', 'us-east-2', 'us-west-2'].filter((r) => r !== region);
+      for (const statement of bedrock) {
+        expect([statement.Condition.StringEquals['aws:RequestedRegion']].flat()).toEqual([region]);
+        for (const r of other) expect(JSON.stringify(statement)).not.toContain(r);
+      }
+    },
+  );
+
+  // Review 2026-12-01 (#364): the Service Authorization Reference lists no guardrail resource type
+  // for bedrock:CreateGuardrail (only optional automated-reasoning-policy and guardrail-profile), so
+  // a guardrail/* ARN never matches it. '*' is kept for that one action, in the staging Region only.
+  it.each(BEDROCK_MATRIX)('keeps Resource * only for CreateGuardrail (%j)', (parameters) => {
+    const bedrock = bedrockOf(loadPolicies(parameters).statements);
+    expect(bedrock.filter((s: any) => [s.Resource].flat().includes('*'))).toEqual([
+      {
+        Sid: 'GuardrailCreate',
+        Effect: 'Allow',
+        Action: 'bedrock:CreateGuardrail',
+        Resource: '*',
+        Condition: { StringEquals: { 'aws:RequestedRegion': parameters.StagingRegion } },
+      },
+    ]);
   });
 
-  it('lets CloudFormation manage only staging-Region guardrails', () => {
-    const { byName } = loadPolicies(EAST2_BEDROCK);
-    const services = byName.SuasCdkServices!;
-    const region = { StringEquals: { 'aws:RequestedRegion': 'us-east-2' } };
-    expect(services.find((s: any) => s.Sid === 'GuardrailCreate')).toEqual({
-      Sid: 'GuardrailCreate',
-      Effect: 'Allow',
-      Action: 'bedrock:CreateGuardrail',
-      Resource: '*',
-      Condition: region,
-    });
-    const manage = services.find((s: any) => s.Sid === 'Guardrails');
-    expect(manage.Resource).toEqual(guardrails);
-    expect(manage.Condition).toEqual(region);
-    expect([...actions(manage)].sort()).toEqual([
-      'bedrock:CreateGuardrailVersion',
-      'bedrock:DeleteGuardrail',
-      'bedrock:GetGuardrail',
-      'bedrock:ListTagsForResource',
-      'bedrock:TagResource',
-      'bedrock:UntagResource',
-      'bedrock:UpdateGuardrail',
-    ]);
-  });
+  it.each(BEDROCK_MATRIX)(
+    'lets CloudFormation manage only staging-Region guardrails (%j)',
+    (parameters) => {
+      const services = loadPolicies(parameters).byName.SuasCdkServices!;
+      const region = { StringEquals: { 'aws:RequestedRegion': parameters.StagingRegion } };
+      const manage = services.find((s: any) => s.Sid === 'Guardrails');
+      expect(manage.Resource).toEqual(guardrails(parameters.StagingRegion));
+      expect(manage.Condition).toEqual(region);
+      expect([...actions(manage)].sort()).toEqual([
+        'bedrock:CreateGuardrailVersion',
+        'bedrock:DeleteGuardrail',
+        'bedrock:GetGuardrail',
+        'bedrock:ListTagsForResource',
+        'bedrock:TagResource',
+        'bedrock:UntagResource',
+        'bedrock:UpdateGuardrail',
+      ]);
+    },
+  );
 });

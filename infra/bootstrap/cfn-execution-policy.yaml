@@ -414,7 +414,7 @@ Resources:
                   - us-east-1
           # Handler actions from the AWS::Bedrock::Guardrail and GuardrailVersion registry schemas,
           # without KMS: the guardrail uses an AWS owned key (README "Before production").
-          # CreateGuardrail has no guardrail resource type.
+          # CreateGuardrail has no guardrail resource type (Service Authorization Reference), so '*'.
           - Fn::If:
               - BedrockInference
               - Sid: GuardrailCreate
@@ -719,8 +719,8 @@ Resources:
                 aws:RequestedRegion:
                   - Ref: StagingRegion
                   - us-east-1
-          # R17 Bedrock (contributor proposal, not released): the relay invokes one base model
-          # (Qwen3 32B by default) on demand in the staging Region only: no profile, no cross-Region.
+          # R17 Bedrock: one base model (Qwen3 32B) on demand in the staging Region. No profile ARN is
+          # granted, and a cross-Region profile call needs one, so no bedrock:InferenceProfileArn key.
           - Fn::If:
               - BedrockInference
               - Sid: InvokeFoundationModel
