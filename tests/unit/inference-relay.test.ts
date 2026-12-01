@@ -283,6 +283,18 @@ describe('token usage through the relay', () => {
     expect(await port.converse(REQUEST)).toEqual({ ok: false, failure: 'invalid' });
   });
 
+  // Review 2026-11-30 (#368): a count must be a whole number.
+  it('refuses a fractional token count', async () => {
+    const fractional = {
+      ok: true,
+      text: 'ok',
+      toolCalls: [],
+      usage: { inputTokens: 1.5, outputTokens: 2 },
+    };
+    const { port } = relayPort([invoked({ Payload: encode(fractional) })]);
+    expect(await port.converse(REQUEST)).toEqual({ ok: false, failure: 'invalid' });
+  });
+
   it('accepts a token count of exactly 1,000,000', async () => {
     const atLimit = {
       ok: true,
