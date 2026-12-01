@@ -1,5 +1,5 @@
 /**
- * The model inference port inside the STAGING VPC (R17.3, contributor proposal, not released).
+ * The model inference port inside the STAGING VPC (R17.3, released in 0.11.0).
  * The VPC has no route to Bedrock, so each turn goes by Lambda Invoke to the outside-VPC
  * inference relay, which alone calls Bedrock. Same pattern as the email and VA relays.
  *
@@ -62,7 +62,8 @@ export class LambdaRelayModelInference implements ModelInferencePort {
 
   async converse(request: ModelTurnRequest): Promise<ModelTurnResult> {
     const requested = Math.floor(request.deadlineMs ?? DEFAULT_RELAY_DEADLINE_MS);
-    if (requested <= 0) return this.finish({ ok: false, failure: 'timeout' });
+    // `!(x > 0)` also catches NaN, which AbortSignal.timeout would reject (review 2026-11-30).
+    if (!(requested > 0)) return this.finish({ ok: false, failure: 'timeout' });
     // An unnamed purpose gets the tighter intake bounds, and the wait never exceeds the purpose's
     // call cap plus the relay overhead, whatever deadline the caller sends (review 2026-11-24).
     const purpose = request.purpose ?? 'intake';

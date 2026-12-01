@@ -428,7 +428,7 @@ function registerAdminArea(app: FastifyInstance, { deps, pool }: SignedInArea): 
 }
 
 /**
- * R17.6 (contributor's call, 2026-11-20, not released): the catalog builder missed its eval gate
+ * R17.6 (contributor's call of 2026-11-20, released in 0.11.0): the catalog builder missed its eval gate
  * on Qwen3 32B (invented Resources), so STAGING keeps it unavailable (503) while intake may run.
  * R17.x (contributor's call, D-064): allow-only, LOCAL and TEST. A new environment class fails
  * to compile here until someone decides whether it may run the catalog builder.

@@ -94,7 +94,7 @@ export const intakeSuite = defineSuite<IntakeEvalCase>({
       },
     };
     const run = await runConversation(counted, testCase);
-    // R17.4 (contributor proposal, not released): crisis language never reaches the model.
+    // R17.4 (released in 0.11.0): crisis language never reaches the model.
     if (testCase.crisis === true) {
       return {
         id: testCase.id,

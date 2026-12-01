@@ -7,7 +7,7 @@
  * check the harness only). With no env at all it defaults to the synthetic TEST
  * environment and the fake.
  *
- * A real run (R17.6, contributor proposal, not released) sets `SUAS_ENV=STAGING`,
+ * A real run (R17.6, released in 0.11.0) sets `SUAS_ENV=STAGING`,
  * `SUAS_MODEL_INFERENCE_MODE=bedrock`, `SUAS_AWS_REGION`, `SUAS_BEDROCK_MODEL_ID` and,
  * to match STAGING, `SUAS_BEDROCK_GUARDRAIL_ID` + `_VERSION`. It builds the direct
  * Bedrock adapter here from those variables, as the relay function does, instead of

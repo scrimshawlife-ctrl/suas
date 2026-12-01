@@ -1,6 +1,5 @@
 /**
- * Wire contract of the outside-VPC inference relay function (R17.3, contributor proposal, not
- * released). The API sends one model turn with its purpose and remaining deadline; the relay
+ * Wire contract of the outside-VPC inference relay function (R17.3, released in 0.11.0). The API sends one model turn with its purpose and remaining deadline; the relay
  * answers with the port's own `ModelTurnResult`. Both sides parse with these schemas.
  */
 
