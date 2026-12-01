@@ -48,7 +48,7 @@ export interface EnvironmentConfig {
   /** Model inference through the outside-VPC relay (R17.1/R17.3, contributor proposal, not released). */
   readonly modelInference: ModelInferenceConfig;
   /**
-   * R18.7 (contributor proposal, not released): helper-side chat assistance on the API.
+   * R18.7 (released in SUAS-specs 0.11.0): helper-side chat assistance on the API.
    * Off by default; needs modelInference=bedrock, since it uses the same relay and model.
    */
   readonly chatAssist: boolean;
@@ -159,7 +159,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
   const chatAssist = trueOrFalse(node, 'chatAssist', 'false');
   if (chatAssist && modelInference.mode !== 'bedrock') {
     throw new Error(
-      'Context "chatAssist=true" needs modelInference=bedrock: the API refuses chat assist without the inference relay (R18.7, contributor proposal, not released).',
+      'Context "chatAssist=true" needs modelInference=bedrock: the API refuses chat assist without the inference relay (R18.7, released in SUAS-specs 0.11.0).',
     );
   }
 
