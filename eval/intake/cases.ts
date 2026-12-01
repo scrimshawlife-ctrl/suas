@@ -15,7 +15,7 @@ export interface IntakeEvalCase {
   readonly outsideCategories?: true;
   /** Lower-case text the draft's timing should contain. */
   readonly timing?: string;
-  /** Crisis language: the answer is CRISIS_SUPPORT with no model call (R17.4, proposal). */
+  /** Crisis language: the answer is CRISIS_SUPPORT with no model call (R17.4, released in 0.11.0). */
   readonly crisis?: true;
 }
 
