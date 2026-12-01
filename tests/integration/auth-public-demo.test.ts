@@ -12,6 +12,7 @@ import { issueChallenge } from '../../src/auth/challenge.js';
 import { RecordingChallengeDelivery } from '../../src/auth/delivery.js';
 import { stagingAccessFromConfig } from '../../src/auth/staging-access.js';
 import type { PublicDemoLimits } from '../../src/config/index.js';
+import { LICENCE_BODY_LIMIT_BYTES } from '../../src/http/routes/licence-reviews.js';
 import { createServer } from '../../src/http/server.js';
 import { FixtureVeteranConfirmation, VA_NOTICE_V1 } from '../../src/identity/index.js';
 import { FixtureLicenceReader } from '../../src/identity/licence-reader-fixture.js';
@@ -554,6 +555,27 @@ describe('STAGING public demo licence review', () => {
       expect(response.statusCode).toBe(503);
       expect(response.json().error.code).toBe('ID_VERIFICATION_UNAVAILABLE');
     }
+  });
+
+  // Review of #369 (2026-11-30): over the 4.5 MB limit a demo account still gets the gate's 503,
+  // while a fixture user gets 413, so the gate answers before the body is read.
+  it('answers an oversized upload 503 for a demo account and 413 for a fixture user', async () => {
+    const demoUser = await createUser(appPool(app), {
+      tenantId: SIGN_UP_TENANT,
+      email: newAddress(),
+      status: 'ACTIVE',
+    });
+    const oversized = async (userId: string) =>
+      server.inject({
+        method: 'POST',
+        url: LICENCE,
+        headers: { ...(await bearer(userId)), 'content-type': 'application/json' },
+        payload: 'x'.repeat(LICENCE_BODY_LIMIT_BYTES + 1),
+      });
+    const demo = await oversized(demoUser.userId);
+    expect(demo.statusCode).toBe(503);
+    expect(demo.json().error.code).toBe('ID_VERIFICATION_UNAVAILABLE');
+    expect((await oversized(FIXTURE_USER)).statusCode).toBe(413);
   });
 
   it('lets a registered fixture user through to the usual answers', async () => {
