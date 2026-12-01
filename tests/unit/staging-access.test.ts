@@ -5,9 +5,11 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  publicDemoActive,
   publicSignUpPermitted,
   stagingAccessFromConfig,
   stagingFixturePrincipalRefused,
+  vaConfirmationFixtureRefused,
 } from '../../src/auth/staging-access.js';
 import { loadConfig, tryLoadConfig } from '../../src/config/index.js';
 import { createIdVerificationPort } from '../../src/identity/id-verification.js';
@@ -124,5 +126,49 @@ describe('D-052 sign-up and fake ID', () => {
       stagingFixturePrincipalRefused(access, { tenantId: otherTenant, userId: otherUser }),
     ).toBe(true);
     expect(stagingFixturePrincipalRefused(access, { tenantId, userId: otherUser })).toBe(true);
+  });
+});
+
+// R16.1 (released in SUAS-specs 0.11.0): STAGING public demo opens sign-up and the gate.
+describe('R16.1 public demo on STAGING', () => {
+  const stranger = {
+    tenantId: '00000000-0000-4000-8000-000000000001',
+    userId: '00000000-0000-4000-8000-000000000002',
+  };
+  const staging = { environment: 'STAGING', publicSignUp: false, fixturePrincipals: [] } as const;
+
+  it('permits sign-up and admits an unregistered principal only with the flag on', () => {
+    expect(publicSignUpPermitted({ ...staging, publicDemo: true })).toBe(true);
+    expect(publicSignUpPermitted({ ...staging, publicDemo: false })).toBe(false);
+    expect(stagingFixturePrincipalRefused({ ...staging, publicDemo: true }, stranger)).toBe(false);
+    expect(stagingFixturePrincipalRefused({ ...staging, publicDemo: false }, stranger)).toBe(true);
+  });
+
+  it('is active on STAGING only, never in PRODUCTION', () => {
+    expect(publicDemoActive({ ...staging, publicDemo: true })).toBe(true);
+    const production = { ...staging, environment: 'PRODUCTION', publicDemo: true } as const;
+    expect(publicDemoActive(production)).toBe(false);
+    expect(publicSignUpPermitted(production)).toBe(false);
+  });
+
+  // R16.1 (contributor's call, D-065): demo mode never lifts the VA gate, so an empty
+  // registry still refuses every principal, known or not.
+  it('refuses VA confirmation for any principal when the registry is empty', () => {
+    const demo = { ...staging, publicDemo: true };
+    expect(vaConfirmationFixtureRefused(demo, stranger)).toBe(true);
+    expect(vaConfirmationFixtureRefused(demo, undefined)).toBe(true);
+  });
+});
+
+// R16.5 (contributor's call, D-065): with no access the environment is unknown, so the gates refuse.
+describe('missing staging access fails closed', () => {
+  const principal = {
+    tenantId: '00000000-0000-4000-8000-000000000001',
+    userId: '00000000-0000-4000-8000-000000000002',
+  };
+
+  it('refuses VA confirmation and the account gate without access', () => {
+    expect(vaConfirmationFixtureRefused(undefined, principal)).toBe(true);
+    expect(stagingFixturePrincipalRefused(undefined, principal)).toBe(true);
   });
 });

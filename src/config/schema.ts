@@ -80,6 +80,9 @@ export const ID_VERIFICATION_MODES = ['disabled', 'fake'] as const;
  */
 export const CHAT_PUSH_MODES = ['disabled', 'local', 'apigw'] as const;
 export type ChatPushMode = (typeof CHAT_PUSH_MODES)[number];
+/** Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0); off by default. */
+export const CHAT_ASSIST_MODES = ['disabled', 'enabled'] as const;
+export type ChatAssistMode = (typeof CHAT_ASSIST_MODES)[number];
 export type IdVerificationMode = (typeof ID_VERIFICATION_MODES)[number];
 /**
  * VA Veteran Confirmation (suas-specs #72 R9.1, released in 0.10.0): `fixture` is LOCAL and TEST
@@ -347,6 +350,11 @@ const rawConfigSchema = z.object({
   ),
   // Unset means the capability is reported unavailable: the model is not chosen.
   SUAS_BEDROCK_MODEL_ID: optionalRaw,
+  // `bedrock` from inside the STAGING VPC (R17.3, released in 0.11.0): the
+  // outside-VPC relay function calls Bedrock; the guardrail screens the Veteran's text (R17.5).
+  SUAS_MODEL_INFERENCE_RELAY_FUNCTION: optionalRaw,
+  SUAS_BEDROCK_GUARDRAIL_ID: optionalRaw,
+  SUAS_BEDROCK_GUARDRAIL_VERSION: optionalRaw,
   SUAS_OBJECT_STORAGE_MODE: optionalEnum(
     'SUAS_OBJECT_STORAGE_MODE',
     OBJECT_STORAGE_MODES,
@@ -389,6 +397,12 @@ const rawConfigSchema = z.object({
   SUAS_LICENCE_SYNTHETIC_IIN: optionalRaw,
   // D-052. Public self sign-up stays off unless LOCAL or TEST sets "enabled".
   SUAS_PUBLIC_SIGN_UP: optionalRaw,
+  // R16.1 (released in SUAS-specs 0.11.0): STAGING public demo; refused in PRODUCTION.
+  SUAS_PUBLIC_DEMO: optionalRaw,
+  // R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the demo's abuse bounds.
+  SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP: optionalRaw,
+  SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP: optionalRaw,
+  SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE: optionalRaw,
   // Addresses the STAGING provision command may create. Not an admission list.
   SUAS_STAGING_AUTH_EMAILS: optionalRaw,
   // Explicit tenant-id:user-id pairs STAGING auth admits. Empty admits nobody.
@@ -397,6 +411,7 @@ const rawConfigSchema = z.object({
   SUAS_STAGING_FIXTURE_MAILBOX: optionalRaw,
 
   SUAS_CHAT_PUSH_MODE: optionalEnum('SUAS_CHAT_PUSH_MODE', CHAT_PUSH_MODES, 'disabled'),
+  SUAS_CHAT_ASSIST_MODE: optionalEnum('SUAS_CHAT_ASSIST_MODE', CHAT_ASSIST_MODES, 'disabled'),
   // `https://{api-id}.execute-api.{region}.amazonaws.com/{stage}` of the WebSocket API.
   SUAS_CHAT_WS_ENDPOINT: optionalRaw,
   // Optional `wss://` URL clients open instead of the execute-api host, such as a custom
@@ -533,6 +548,10 @@ export interface SuasConfig {
     readonly mode: ModelInferenceMode;
     /** Unset means the capability is unavailable (model not chosen). */
     readonly bedrockModelId: string | undefined;
+    /** When set, `bedrock` calls go through this outside-VPC relay function. */
+    readonly relayFunction: string | undefined;
+    readonly guardrailId: string | undefined;
+    readonly guardrailVersion: string | undefined;
   };
   readonly objectStorage: {
     readonly mode: ObjectStorageMode;
@@ -557,6 +576,13 @@ export interface SuasConfig {
   };
   /** Public self sign-up. Startup refuses `enabled` outside LOCAL and TEST. */
   readonly publicSignUp: boolean;
+  /**
+   * R16.1 (released in SUAS-specs 0.11.0): public demo on STAGING. Opens self sign-up,
+   * the fixture gate and the recipient allowlist there; refused at startup in PRODUCTION.
+   */
+  readonly publicDemo: boolean;
+  /** R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: used only while the demo is on. */
+  readonly publicDemoLimits: PublicDemoLimits;
   /** Normalized emails the STAGING provision command may create. Not admission. */
   readonly stagingAuthEmails: readonly string[];
   /**
@@ -573,6 +599,9 @@ export interface SuasConfig {
     /** URL handed to clients when it differs from the management endpoint; `apigw` only. */
     readonly publicUrl: string | undefined;
     readonly localPort: number;
+  };
+  readonly chatAssist: {
+    readonly mode: ChatAssistMode;
   };
   readonly adapters: {
     readonly transportation: AdapterMode;
@@ -613,6 +642,39 @@ export interface SuasConfig {
    * SUAS_CORS_ALLOWED_ORIGINS.
    */
   readonly corsAllowedOrigins: readonly string[];
+}
+
+/**
+ * STAGING public demo abuse bounds (R16.2, released in SUAS-specs 0.11.0 / owner review on
+ * #363). Positive integers; an invalid value fails startup rather than falling back.
+ */
+export interface PublicDemoLimits {
+  /** New addresses (no account yet) that may receive a sign-up code per day, all together. */
+  readonly dailySignUpCap: number;
+  /** Email challenges per day to one address, known or new (`+tag` variants share it). */
+  readonly addressDailyCap: number;
+  /** Challenge requests per minute across both challenge-issuing routes. */
+  readonly routeLimitPerMinute: number;
+}
+
+const PUBLIC_DEMO_LIMIT_BOUNDS = { min: 1, max: 1_000_000 } as const;
+
+function shapePublicDemoLimits(
+  raw: z.infer<typeof rawConfigSchema>,
+  ctx: z.RefinementCtx,
+): PublicDemoLimits {
+  const limit = (
+    name:
+      | 'SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP'
+      | 'SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP'
+      | 'SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE',
+    fallback: number,
+  ) => parsePositiveInt(name, raw[name], fallback, PUBLIC_DEMO_LIMIT_BOUNDS, ctx);
+  return {
+    dailySignUpCap: limit('SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP', 200),
+    addressDailyCap: limit('SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP', 5),
+    routeLimitPerMinute: limit('SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE', 120),
+  };
 }
 
 function parsePositiveInt(
@@ -752,7 +814,8 @@ function validateAwsCapabilities(
   if (
     (awsEnabled.length > 0 ||
       raw.SUAS_EMAIL_RELAY_FUNCTION !== undefined ||
-      raw.SUAS_VA_CONFIRMATION_RELAY_FUNCTION !== undefined) &&
+      raw.SUAS_VA_CONFIRMATION_RELAY_FUNCTION !== undefined ||
+      raw.SUAS_MODEL_INFERENCE_RELAY_FUNCTION !== undefined) &&
     raw.SUAS_AWS_REGION === undefined
   ) {
     issue('SUAS_AWS_REGION is required when an AWS-backed capability mode is selected.');
@@ -803,19 +866,100 @@ function validateAwsCapabilities(
     );
   }
 
-  // SAFETY.md §6, RESOURCES.md §5.1, API.md §17: model extraction and the intake assistant
-  // are not authorized (R2.15 unapproved), so a deployed class runs with inference off.
-  if (
-    (environment === 'STAGING' || environment === 'PRODUCTION') &&
-    raw.SUAS_MODEL_INFERENCE_MODE !== 'disabled'
-  ) {
-    issue(
-      `SUAS_MODEL_INFERENCE_MODE=${raw.SUAS_MODEL_INFERENCE_MODE} is forbidden in ${environment}; ` +
-        'model inference is not authorized by the released spec (SAFETY.md §6).',
-    );
-  }
+  validateModelInference(raw, environment, issue);
+  validateChatAssist(raw, environment, issue);
   if (environment === 'PRODUCTION' && raw.SUAS_OBJECT_STORAGE_MODE === 'fake') {
     issue('SUAS_OBJECT_STORAGE_MODE=fake is forbidden in PRODUCTION (V1_PROJECT_PLAN.md §7).');
+  }
+}
+
+const BEDROCK_GUARDRAIL_ID_PATTERN =
+  /^(?:[a-z0-9]+|arn:aws[a-z-]*:bedrock:[a-z]{2}(?:-[a-z]+)+-\d:\d{12}:guardrail\/[a-z0-9]+)$/;
+const BEDROCK_GUARDRAIL_VERSION_PATTERN = /^(?:[1-9]\d{0,7}|DRAFT)$/;
+
+/**
+ * Model inference (R17.1, R17.3, R17.7: released in 0.11.0; SAFETY.md §6 at the
+ * pin still refuses it). Synthetic STAGING may run `bedrock` only through the outside-VPC relay
+ * with a guardrail; `fake` stays LOCAL/TEST and PRODUCTION allows `disabled` only.
+ */
+function validateModelInference(
+  raw: z.output<typeof rawConfigSchema>,
+  environment: EnvironmentClass,
+  issue: (message: string) => void,
+): void {
+  const mode = raw.SUAS_MODEL_INFERENCE_MODE;
+  const relay = raw.SUAS_MODEL_INFERENCE_RELAY_FUNCTION;
+  const guardrailId = raw.SUAS_BEDROCK_GUARDRAIL_ID;
+  const guardrailVersion = raw.SUAS_BEDROCK_GUARDRAIL_VERSION;
+
+  if (environment === 'PRODUCTION' && mode !== 'disabled') {
+    issue(
+      `SUAS_MODEL_INFERENCE_MODE=${mode} is forbidden in PRODUCTION; model inference is not ` +
+        'authorized there (SAFETY.md §6; R17.1, released in 0.11.0, covers STAGING only).',
+    );
+  }
+  if (environment === 'STAGING' && mode === 'fake') {
+    issue(
+      'SUAS_MODEL_INFERENCE_MODE=fake is forbidden in STAGING; STAGING allows disabled, or ' +
+        'bedrock through the inference relay (R17.1, released in 0.11.0).',
+    );
+  }
+  if (environment === 'STAGING' && mode === 'bedrock') {
+    const missing = [
+      ['SUAS_MODEL_INFERENCE_RELAY_FUNCTION', relay],
+      ['SUAS_BEDROCK_MODEL_ID', raw.SUAS_BEDROCK_MODEL_ID],
+      ['SUAS_BEDROCK_GUARDRAIL_ID', guardrailId],
+      ['SUAS_BEDROCK_GUARDRAIL_VERSION', guardrailVersion],
+    ]
+      .filter(([, value]) => value === undefined)
+      .map(([name]) => name);
+    if (missing.length > 0) {
+      issue(
+        `SUAS_MODEL_INFERENCE_MODE=bedrock in STAGING requires ${missing.join(', ')}; a direct ` +
+          'Bedrock call from the VPC is refused (R17.1, R17.3, released in 0.11.0).',
+      );
+    }
+  }
+  if (relay !== undefined) {
+    if (mode !== 'bedrock') {
+      issue(
+        'SUAS_MODEL_INFERENCE_RELAY_FUNCTION is allowed only with SUAS_MODEL_INFERENCE_MODE=bedrock.',
+      );
+    }
+    if (!LAMBDA_FUNCTION_PATTERN.test(relay)) {
+      issue('SUAS_MODEL_INFERENCE_RELAY_FUNCTION must be a Lambda function name or ARN.');
+    }
+  }
+  if ((guardrailId !== undefined || guardrailVersion !== undefined) && mode !== 'bedrock') {
+    issue('SUAS_BEDROCK_GUARDRAIL_ID and _VERSION are allowed only with bedrock.');
+  }
+  if (guardrailId !== undefined && !BEDROCK_GUARDRAIL_ID_PATTERN.test(guardrailId)) {
+    issue('SUAS_BEDROCK_GUARDRAIL_ID must be a Bedrock guardrail id or ARN.');
+  }
+  if (guardrailVersion !== undefined && !BEDROCK_GUARDRAIL_VERSION_PATTERN.test(guardrailVersion)) {
+    issue('SUAS_BEDROCK_GUARDRAIL_VERSION must be a guardrail version number or DRAFT.');
+  }
+}
+
+/**
+ * Chat assistance (R18.7, released in SUAS-specs 0.11.0) runs on model inference: PRODUCTION
+ * refuses it, synthetic STAGING needs the guarded bedrock relay, LOCAL/TEST need fake or bedrock.
+ */
+function validateChatAssist(
+  raw: z.output<typeof rawConfigSchema>,
+  environment: EnvironmentClass,
+  issue: (message: string) => void,
+): void {
+  if (raw.SUAS_CHAT_ASSIST_MODE !== 'enabled') return;
+  const inference = raw.SUAS_MODEL_INFERENCE_MODE;
+  if (environment === 'PRODUCTION') {
+    issue('SUAS_CHAT_ASSIST_MODE=enabled is forbidden in PRODUCTION (R18.7 covers STAGING only).');
+  } else if (environment === 'STAGING' && inference !== 'bedrock') {
+    issue('SUAS_CHAT_ASSIST_MODE=enabled in STAGING requires SUAS_MODEL_INFERENCE_MODE=bedrock.');
+  } else if (inference === 'disabled') {
+    issue(
+      `SUAS_CHAT_ASSIST_MODE=enabled in ${environment} requires model inference (fake or bedrock).`,
+    );
   }
 }
 
@@ -1086,6 +1230,22 @@ export const configSchema = rawConfigSchema.superRefine((raw, ctx) => {
         'STAGING and PRODUCTION fail closed.',
     });
   }
+  if (
+    raw.SUAS_PUBLIC_DEMO !== undefined &&
+    raw.SUAS_PUBLIC_DEMO !== 'enabled' &&
+    raw.SUAS_PUBLIC_DEMO !== 'disabled'
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'SUAS_PUBLIC_DEMO must be exactly "enabled" or "disabled" when set.',
+    });
+  }
+  if (raw.SUAS_PUBLIC_DEMO === 'enabled' && environment === 'PRODUCTION') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'SUAS_PUBLIC_DEMO=enabled is refused in PRODUCTION.',
+    });
+  }
 
   const stagingPrincipals = splitCsv(raw.SUAS_STAGING_AUTH_EMAILS).map((email) =>
     email.toLowerCase(),
@@ -1121,6 +1281,20 @@ export const configSchema = rawConfigSchema.superRefine((raw, ctx) => {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: registry.issue,
+    });
+  }
+  // R16.5(b) (contributor's call, D-065): the retention sweep skips while the registry is empty,
+  // so open sign-up on STAGING is refused until fixture principals are configured.
+  if (
+    raw.SUAS_PUBLIC_DEMO === 'enabled' &&
+    environment === 'STAGING' &&
+    registry.issue === undefined &&
+    registry.principals.length === 0
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        'SUAS_PUBLIC_DEMO=enabled on STAGING needs SUAS_STAGING_FIXTURE_REGISTRY: the retention sweep skips while it is empty.',
     });
   }
 
@@ -1541,6 +1715,9 @@ export function shapeConfig(
     modelInference: {
       mode: raw.SUAS_MODEL_INFERENCE_MODE,
       bedrockModelId: raw.SUAS_BEDROCK_MODEL_ID,
+      relayFunction: raw.SUAS_MODEL_INFERENCE_RELAY_FUNCTION,
+      guardrailId: raw.SUAS_BEDROCK_GUARDRAIL_ID,
+      guardrailVersion: raw.SUAS_BEDROCK_GUARDRAIL_VERSION,
     },
     objectStorage: { mode: raw.SUAS_OBJECT_STORAGE_MODE, bucket: raw.SUAS_S3_BUCKET },
     idVerification: { mode: raw.SUAS_ID_VERIFICATION_MODE },
@@ -1557,10 +1734,13 @@ export function shapeConfig(
       syntheticIin: raw.SUAS_LICENCE_SYNTHETIC_IIN,
     },
     publicSignUp: raw.SUAS_PUBLIC_SIGN_UP === 'enabled',
+    publicDemo: raw.SUAS_PUBLIC_DEMO === 'enabled',
+    publicDemoLimits: shapePublicDemoLimits(raw, ctx),
     stagingAuthEmails: splitCsv(raw.SUAS_STAGING_AUTH_EMAILS).map((email) => email.toLowerCase()),
     stagingFixturePrincipals: parseStagingFixtureRegistry(raw.SUAS_STAGING_FIXTURE_REGISTRY)
       .principals,
     stagingFixtureMailbox: raw.SUAS_STAGING_FIXTURE_MAILBOX?.toLowerCase(),
+    chatAssist: { mode: raw.SUAS_CHAT_ASSIST_MODE },
     chatPush: {
       mode: raw.SUAS_CHAT_PUSH_MODE,
       apiGatewayEndpoint: raw.SUAS_CHAT_WS_ENDPOINT,

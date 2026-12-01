@@ -90,7 +90,10 @@ export function createStagingApp(app: App): StagingStacks {
     synthesizer: new BoundedSynthesizer(),
     config,
     zone: dns?.zone,
-    description: `SUAS ${config.name} backend: VPC, RDS, API, jobs. Inference and chat push stay off.`,
+    description:
+      config.modelInference.mode === 'bedrock'
+        ? `SUAS ${config.name} backend: VPC, RDS, API, jobs, inference relay (R17, D-064). Chat push stays off.`
+        : `SUAS ${config.name} backend: VPC, RDS, API, jobs. Inference and chat push stay off.`,
   });
 
   const web = new WebStack(app, `${prefix}-Web`, {

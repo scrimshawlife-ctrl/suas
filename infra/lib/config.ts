@@ -45,7 +45,34 @@ export interface EnvironmentConfig {
    * Off by default: the API keeps SUAS_VA_CONFIRMATION_MODE=disabled and no verify function exists.
    */
   readonly vaSandbox: boolean;
+  /**
+   * R16.1 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_PUBLIC_DEMO=enabled
+   * and throttles the sign-in route. Off by default, and the template is then unchanged.
+   */
+  readonly publicDemo: boolean;
+  /**
+   * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the challenge-route throttle used with
+   * publicDemo, from `publicDemoThrottleRate` (rps, default 2) and `publicDemoThrottleBurst` (5).
+   */
+  readonly publicDemoThrottle: { readonly rateLimit: number; readonly burstLimit: number };
+  /** Model inference through the outside-VPC relay (R17.1/R17.3, released in 0.11.0). */
+  readonly modelInference: ModelInferenceConfig;
+  /**
+   * R18.7 (released in SUAS-specs 0.11.0): helper-side chat assistance on the API.
+   * Off by default; needs modelInference=bedrock, since it uses the same relay and model.
+   */
+  readonly chatAssist: boolean;
 }
+
+/** `disabled` builds nothing; `bedrock` builds the relay and guardrail for one base model. */
+export type ModelInferenceConfig =
+  { readonly mode: 'disabled' } | { readonly mode: 'bedrock'; readonly modelId: string };
+
+/**
+ * R17.x (contributor's call, D-064): the exact on-demand Bedrock base model ids the relay may
+ * invoke in the stack's region. An allowlist, so no profile, other model or case variant gets in.
+ */
+export const ALLOWED_BEDROCK_MODEL_IDS: readonly string[] = ['qwen.qwen3-32b-v1:0'];
 
 function text(node: Node, key: string): string | undefined {
   const value: unknown = node.tryGetContext(key);
@@ -72,6 +99,15 @@ function hostnameWithin(root: string, key: string, value: string): string {
     );
   }
   return value;
+}
+
+function positiveInteger(node: Node, key: string, fallback: number): number {
+  const raw = text(node, key);
+  if (raw === undefined) return fallback;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new Error(`Context "${key}" must be a positive integer; got "${raw}".`);
+  }
+  return Number(raw);
 }
 
 function trueOrFalse(node: Node, key: string, fallback: 'true' | 'false'): boolean {
@@ -138,15 +174,11 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
     text(node, 'apiHostname') ?? 'api.staging.suasqrf.com',
   );
 
-  // R2.15 is not approved. A model id must not turn inference on.
-  if (
-    text(node, 'bedrockModelId') !== undefined ||
-    text(node, 'allowPlaceholderModel') !== undefined
-  ) {
+  const modelInference = modelInferenceConfig(node);
+  const chatAssist = trueOrFalse(node, 'chatAssist', 'false');
+  if (chatAssist && modelInference.mode !== 'bedrock') {
     throw new Error(
-      'Staging leaves SUAS_MODEL_INFERENCE_MODE=disabled. R2.15 is not approved, so ' +
-        'bedrockModelId and allowPlaceholderModel are refused. The Bedrock adapter in ' +
-        'src/inference/bedrock-inference.ts stays unused by this template.',
+      'Context "chatAssist=true" needs modelInference=bedrock: the API refuses chat assist without the inference relay (R18.7, released in SUAS-specs 0.11.0).',
     );
   }
 
@@ -176,6 +208,11 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
   }
 
   const vaSandbox = trueOrFalse(node, 'vaSandbox', 'false');
+  const publicDemo = trueOrFalse(node, 'publicDemo', 'false');
+  const publicDemoThrottle = {
+    rateLimit: positiveInteger(node, 'publicDemoThrottleRate', 2),
+    burstLimit: positiveInteger(node, 'publicDemoThrottleBurst', 5),
+  };
 
   return {
     name: 'staging',
@@ -204,7 +241,42 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
       git(['show', '-s', '--format=%cI', 'HEAD']) ??
       'unknown',
     vaSandbox,
+    publicDemo,
+    publicDemoThrottle,
+    modelInference,
+    chatAssist,
   };
+}
+
+/**
+ * R17.1/R17.2 (released in 0.11.0): inference stays off unless
+ * `modelInference=bedrock` names an on-demand base model id. A model id alone never turns it on.
+ */
+function modelInferenceConfig(node: Node): ModelInferenceConfig {
+  if (text(node, 'allowPlaceholderModel') !== undefined) {
+    throw new Error(
+      'Context "allowPlaceholderModel" is refused: it selects no model and marks no template deployable.',
+    );
+  }
+  const mode = text(node, 'modelInference') ?? 'disabled';
+  const modelId = text(node, 'bedrockModelId');
+  if (mode === 'disabled') {
+    if (modelId !== undefined) {
+      throw new Error(
+        'Context "bedrockModelId" needs modelInference=bedrock (R17.1, released in 0.11.0).',
+      );
+    }
+    return { mode };
+  }
+  if (mode !== 'bedrock') {
+    throw new Error('Context "modelInference" must be disabled or bedrock.');
+  }
+  if (modelId === undefined || !ALLOWED_BEDROCK_MODEL_IDS.includes(modelId)) {
+    throw new Error(
+      `Context "bedrockModelId" must be one of the allowed on-demand Bedrock base model ids (${ALLOWED_BEDROCK_MODEL_IDS.join(', ')}); got "${modelId ?? ''}".`,
+    );
+  }
+  return { mode, modelId };
 }
 
 /** Stack env: region from context, account taken from the CLI at deploy time (never committed). */

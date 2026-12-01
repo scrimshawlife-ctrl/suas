@@ -22,7 +22,7 @@ import Fastify, {
 } from 'fastify';
 import type { Pool } from 'pg';
 import { ZodError } from 'zod';
-import type { SuasConfig } from '../config/index.js';
+import type { EnvironmentClass, SuasConfig } from '../config/index.js';
 import { API_PREFIX } from '../release/pins.js';
 import type { BuildInfo } from '../provenance/build-info.js';
 import type { ChallengeDeliveryPort, MfaPort } from '../auth/index.js';
@@ -38,6 +38,7 @@ import type { ObjectStoragePort } from '../storage/index.js';
 import { assertMfaElevated, assertSuasAdmin } from '../authz/index.js';
 import { stagingAccessFromConfig, type StagingAccess } from '../auth/staging-access.js';
 import { authenticate } from './authenticate.js';
+import { registerAuthRouteGuards } from './auth-route-guards.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAdminAdapterRoutes } from './routes/admin-adapters.js';
 import { registerAdminConsentTemplateRoutes } from './routes/admin-consent-templates.js';
@@ -166,6 +167,11 @@ export function createServer(deps: ServerDependencies): FastifyInstance {
 
   // Hooks first: the onRoute hook only sees routes registered after it.
   registerServerHooks(app, stagingAccess, apiRoutes);
+  registerAuthRouteGuards(app, {
+    stagingAccess,
+    pool: deps.pool,
+    sessionSecret: deps.config.sessionSecret,
+  });
   // Unsafe-request origin policy, preflight, and CORS response headers
   // (SUAS-specs D-038, released in 0.7.0). Registered before any route so it covers all of them.
   registerOriginPolicy(app, {
@@ -423,8 +429,34 @@ function registerAdminArea(app: FastifyInstance, { deps, pool }: SignedInArea): 
   registerAdminResourceDraftRoutes(app, {
     pool,
     sessionSecret: deps.config.sessionSecret,
-    modelInference: deps.modelInference ?? new UnavailableModelInference(),
+    modelInference: catalogExtractionPort(deps.config.environment, deps.modelInference),
   });
+}
+
+/**
+ * R17.6 (contributor's call of 2026-11-20, released in 0.11.0): the catalog builder missed its eval gate
+ * on Qwen3 32B (invented Resources), so STAGING keeps it unavailable (503) while intake may run.
+ * R17.x (contributor's call, D-064): allow-only, LOCAL and TEST. A new environment class fails
+ * to compile here until someone decides whether it may run the catalog builder.
+ */
+export function catalogExtractionPort(
+  environment: EnvironmentClass,
+  port: ModelInferencePort | undefined,
+): ModelInferencePort {
+  switch (environment) {
+    case 'LOCAL':
+    case 'TEST':
+      return port ?? new UnavailableModelInference();
+    case 'STAGING':
+    case 'PRODUCTION':
+      return new UnavailableModelInference();
+    default: {
+      // A value outside the type (a bad cast or raw input) still gets no catalog builder.
+      const _exhaustive: never = environment;
+      void _exhaustive;
+      return new UnavailableModelInference();
+    }
+  }
 }
 
 /**
@@ -489,6 +521,8 @@ function registerRequestArea(app: FastifyInstance, { deps, pool }: SignedInArea)
     pool,
     sessionSecret: deps.config.sessionSecret,
     push: deps.chatPush,
+    chatAssist: deps.config.chatAssist.mode === 'enabled' ? deps.modelInference : undefined,
+    safetyCopyMode: deps.config.safetyCopyMode,
   });
 
   registerTrustedContactRoutes(app, {
@@ -507,6 +541,7 @@ function registerRequestArea(app: FastifyInstance, { deps, pool }: SignedInArea)
       pool,
       sessionSecret: deps.config.sessionSecret,
       modelInference: deps.modelInference,
+      safetyCopyMode: deps.config.safetyCopyMode,
     });
   }
 
