@@ -32,10 +32,13 @@ interface Candidate {
 /**
  * A scrub candidate: live, not a fixture principal ($1, $2), past the window while the demo runs
  * ($3–$5) and not the publisher ($6). The scan holds no lock, so the per-account lock re-checks it.
+ * NOT EXISTS, not NOT IN, so a NULL pair could never make every row UNKNOWN (review of #369).
  */
 const CANDIDATE_CONDITION = `deleted_at IS NULL
-  AND (lower(tenant_id::text), lower(user_id::text)) NOT IN (
-        SELECT * FROM unnest($1::text[], $2::text[]))
+  AND NOT EXISTS (
+        SELECT 1 FROM unnest($1::text[], $2::text[]) AS fixture(tenant_id, user_id)
+         WHERE fixture.tenant_id = lower(users.tenant_id::text)
+           AND fixture.user_id = lower(users.user_id::text))
   AND ($3::boolean = false OR created_at < $4::timestamptz - make_interval(days => $5))
   AND (email IS NULL OR lower(email) <> lower($6))`;
 

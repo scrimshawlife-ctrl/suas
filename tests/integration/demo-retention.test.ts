@@ -256,6 +256,25 @@ describe('STAGING demo retention', () => {
     expect((await userRow(otherUser))?.email).toBe(demo.email);
   });
 
+  // Review of #369 (2026-11-30): two overlapping runs scrub each account exactly once, since the
+  // second waits on the per-account lock and then finds the account already scrubbed.
+  it('scrubs each account once when two runs overlap', async () => {
+    await account(30, FIXTURE);
+    const demos = await Promise.all([account(8), account(9), account(10)]);
+    const runs = await Promise.all([
+      scrubDemoAccounts(pool, { access: access(true) }),
+      scrubDemoAccounts(pool, { access: access(true) }),
+    ]);
+    expect(runs[0].scrubbed + runs[1].scrubbed).toBe(3);
+    const ids = demos.map((demo) => demo.userId);
+    const audits = await pool.query<{ target_id: string }>(
+      `SELECT target_id FROM audit_events
+        WHERE event_type = 'DELETION_REQUEST' AND target_id = ANY($1)`,
+      [ids],
+    );
+    expect(audits.rows.map((row) => row.target_id).sort()).toEqual([...ids].sort());
+  });
+
   // Review 2026-11-24 (#369): the candidate scan holds no lock, so the per-account lock re-checks
   // every candidate condition; an account that stopped qualifying in between is left alone.
   it('skips a candidate that no longer qualifies once it is locked', async () => {
