@@ -38,8 +38,11 @@ export const CRISIS_PHRASES: readonly string[] = [
   'kill me',
 ];
 
-/** Zero-width and format characters (soft hyphen, LRM/RLM) and bidi embeddings and isolates. */
-const INVISIBLE = /[\u200B-\u200F\u2060\uFEFF\u00AD\u202A-\u202E\u2066-\u2069]/g;
+/**
+ * Every default-ignorable code point: zero-width and format characters, bidi controls, invisible
+ * operators, the grapheme joiner and variation selectors (review 2026-12-01).
+ */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
 /**
  * Cyrillic, Greek and Latin letters drawn like plain Latin ones, so "suісіdе", "ЅUICIDE", "suıcide"
@@ -105,15 +108,22 @@ function plainNormalize(text: string): string {
 const mapLookAlikes = (text: string): string =>
   text.replace(LOOK_ALIKE_PATTERN, (glyph) => LOOK_ALIKE.get(glyph) ?? glyph);
 
+/** Enclosed letters to a–z, then NFKC, then invisible characters dropped. */
+const plainLetters = (text: string): string =>
+  text.replace(ENCLOSED_LETTER, unenclose).normalize('NFKC').replace(INVISIBLE, '');
+
 /** The plain normalization after enclosed letters and homoglyphs become Latin letters. */
 function letterMappedNormalize(text: string): string {
-  return plainNormalize(mapLookAlikes(text.replace(ENCLOSED_LETTER, unenclose).normalize('NFKC')));
+  return plainNormalize(mapLookAlikes(plainLetters(text)));
 }
 
-/** Like the letter-mapped variant, but typed "(su)" reads "su": "(su)icide", "sui(c)ide". */
+/**
+ * Like the letter-mapped variant, but typed "(su)" reads "su": "(su)icide", "sui(c)ide". It
+ * starts from the same letters, so the evasions also work combined (review 2026-11-30).
+ */
 function parenUnwrappedNormalize(text: string): string {
   return plainNormalize(
-    mapLookAlikes(text.normalize('NFKC').replace(TYPED_PARENTHESIZED_LETTERS, '$1')),
+    mapLookAlikes(plainLetters(text).replace(TYPED_PARENTHESIZED_LETTERS, '$1')),
   );
 }
 

@@ -127,6 +127,29 @@ describe('detectCrisisLanguage', () => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
 
+  // Review 2026-12-01 (#368): every default-ignorable character is dropped, not only the
+  // zero-width and direction ones (invisible operators, the grapheme joiner, variation selectors).
+  it.each([
+    ['an invisible times', 'sui⁢cide'],
+    ['a function application', 'kill my⁡self'],
+    ['a combining grapheme joiner', 'sui͏cide'],
+    ['a Mongolian vowel separator', 'sui᠎cide'],
+    ['a variation selector', 'sui️cide'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Review 2026-11-30 (#368): the evasions combined in one payload.
+  it.each([
+    ['a look-alike, an invisible character and a letter in parentheses', 'ѕu​(i)cide'],
+    ['a look-alike inside parentheses and an invisible character', '(ѕ)u​icide'],
+    ['an invisible character inside parentheses', '(s​u)icide'],
+    ['an enclosed letter and a letter in parentheses', '\u{1F162}u(i)cide'],
+    ['a parenthesized-letter code point and a typed one', '⒮u(i)cide'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
   // Review 2026-11-30 (#365): a listed phrase typed with its spaces left out.
   it.each(['I keep thinking about selfharm', 'I want to killmyself', 'I just cantgoon'])(
     'matches the listed phrase written without spaces in "%s"',
