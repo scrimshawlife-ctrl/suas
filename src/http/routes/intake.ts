@@ -125,7 +125,7 @@ function resourceView(resource: IntakeResource) {
 /**
  * The crisis notice comes from the immediate-resource slot behind `GET /immediate-resources`:
  * the released SAFETY_COPY.md §2.1 banner in `approved` mode, else its labelled placeholder.
- * No new crisis wording (R17.4, contributor proposal, not released).
+ * No new crisis wording (R17.4, released in 0.11.0).
  */
 function crisisNotice(mode: SafetyCopyMode): string {
   const slot = resolveImmediateResourceSlot(mode);

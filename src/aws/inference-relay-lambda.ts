@@ -1,5 +1,5 @@
 /**
- * Inference relay function (R17.3, contributor proposal, not released). The STAGING VPC has no
+ * Inference relay function (R17.3, released in 0.11.0). The STAGING VPC has no
  * route to Bedrock, so this function runs outside it, with no database access, and is the only
  * code that calls Bedrock. The API invokes it with `{ purpose, request, deadlineMs }` and gets
  * back the port's `ModelTurnResult`.
@@ -22,7 +22,7 @@ import {
   type ModelTurnResult,
 } from '../inference/model-inference.js';
 
-/** Only STAGING deploys this function (R17.1, proposal); PRODUCTION inference stays refused. */
+/** Only STAGING deploys this function (R17.1, released in 0.11.0); PRODUCTION inference stays refused. */
 const RELAY_ENVIRONMENT = 'STAGING';
 
 /** Content-free log lines only: the call outcome, or why a call was refused. */

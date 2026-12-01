@@ -34,8 +34,8 @@ export type ModelMessagePart =
       readonly type: 'text';
       readonly text: string;
       /**
-       * Untrusted Veteran text the provider's safety filter must screen (R17.5, contributor
-       * proposal, not released). Adapters without such a filter send it as plain text.
+       * Untrusted Veteran text the provider's safety filter must screen (R17.5, released
+       * in 0.11.0). Adapters without such a filter send it as plain text.
        */
       readonly guarded?: true;
     }
@@ -57,7 +57,7 @@ export const INFERENCE_PURPOSES = ['intake', 'extraction'] as const;
 export type InferencePurpose = (typeof INFERENCE_PURPOSES)[number];
 
 /**
- * Per-purpose output cap and per-call timeout cap (R17.3, contributor proposal, not released).
+ * Per-purpose output cap and per-call timeout cap (R17.3, released in 0.11.0).
  * Implementation bounds that keep a turn inside the 29 s HTTP API limit; not released SLOs.
  */
 export const INFERENCE_PURPOSE_LIMITS: Readonly<
