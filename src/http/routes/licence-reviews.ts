@@ -3,7 +3,7 @@
  *
  * Any signed-in person may call them; whether the path is offered is decided by the VA
  * answer. On STAGING only a registered fixture principal may, even in public demo mode (R16.1,
- * contributor proposal, not released); anyone else gets 503 ID_VERIFICATION_UNAVAILABLE.
+ * released in SUAS-specs 0.11.0); anyone else gets 503 ID_VERIFICATION_UNAVAILABLE.
  * Responses carry states, reasons and times only, never a licence field, and a validation
  * error names the field, never its content. The session and that gate are checked before the
  * upload body is read.

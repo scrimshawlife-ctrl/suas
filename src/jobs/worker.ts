@@ -202,7 +202,7 @@ const SWEEPS: readonly Sweep[] = [
       if (expired > 0) log({ msg: 'licence_reviews_expired', count: expired });
     },
   },
-  // R16.5(b) (contributor proposal, not released): STAGING demo accounts are scrubbed and
+  // R16.5(b) (released in SUAS-specs 0.11.0): STAGING demo accounts are scrubbed and
   // soft-deleted. Counts only: an address never reaches the log.
   {
     name: 'staging_demo_retention',

@@ -308,7 +308,7 @@ async function publicDemoCapReached(
   // can lock a known user out. That leaves a small enumeration side channel (known addresses
   // still get codes over a cap), accepted under D-065 (released in SUAS-specs 0.11.0).
   const windowSeconds = SIGN_UP_DAILY_WINDOW_SECONDS.value;
-  // R16.5 (contributor proposal, not released): the day-long counter keeps a keyed digest of the
+  // R16.5 (released in SUAS-specs 0.11.0): the day-long counter keeps a keyed digest of the
   // address, never the address itself.
   const perAddress = await consumeRateLimit(
     deps.pool,

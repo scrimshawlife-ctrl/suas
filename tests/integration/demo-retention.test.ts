@@ -1,5 +1,5 @@
 /**
- * R16.5(b) (contributor proposal, not released): STAGING demo retention scrubs and soft-deletes
+ * R16.5(b) (released in SUAS-specs 0.11.0): STAGING demo retention scrubs and soft-deletes
  * accounts that are not fixture principals, leaves no copy of the address, and keeps the audit.
  */
 

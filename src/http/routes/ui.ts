@@ -327,7 +327,7 @@ export function registerUiRoutes(app: FastifyInstance, deps: UiRouteDependencies
     databaseUrl: config.database.url,
   });
   const demoSignIn = demoSignInFrom(fixedOtpCodeFor);
-  // R16.1 (contributor proposal, not released): /app sign-in is off during the STAGING public
+  // R16.1 (released in SUAS-specs 0.11.0): /app sign-in is off during the STAGING public
   // demo, so a demo sign-up only goes through the web app's acknowledgement and caps.
   const demoActive = publicDemoActive(stagingAccess);
   const signInUnavailableCopy = demoActive

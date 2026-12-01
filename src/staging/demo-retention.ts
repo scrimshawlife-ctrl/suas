@@ -1,5 +1,5 @@
 /**
- * R16.5(b) (contributor proposal, not released): STAGING scrubs and soft-deletes every account that
+ * R16.5(b) (released in SUAS-specs 0.11.0): STAGING scrubs and soft-deletes every account that
  * is not a fixture principal, past the retention window while the demo runs, else all of them.
  * Events are kept (PRIVACY.md §2, §9); a scrubbed account is never selected again. The fixture
  * seed's publisher account is kept too.
