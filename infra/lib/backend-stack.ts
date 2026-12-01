@@ -503,7 +503,7 @@ export class BackendStack extends Stack {
         inferenceRelay.function.functionName,
       );
       inferenceRelay.function.grantInvoke(apiFunction);
-      // R18.7 (contributor proposal, not released): the API alone reads this; it reuses the relay
+      // R18.7 (released in SUAS-specs 0.11.0): the API alone reads this; it reuses the relay
       // with purpose chat_assist, so no IAM changes. Unset, the API defaults to disabled.
       if (config.chatAssist) apiFunction.addEnvironment('SUAS_CHAT_ASSIST_MODE', 'enabled');
     }

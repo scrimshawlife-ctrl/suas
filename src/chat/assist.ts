@@ -1,5 +1,5 @@
 /**
- * R18.7 (released in SUAS-specs 0.11.0): a suggested reply or catch-up summary for the helper.
+ * R18.1 (released in SUAS-specs 0.11.0): a suggested reply or catch-up summary for the helper.
  * It writes, stores and logs nothing; crisis language in the chat skips the model (as intake, R17.4).
  */
 

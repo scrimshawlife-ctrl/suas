@@ -1,5 +1,5 @@
 /**
- * Helper-side chat assistance (R18.7, contributor proposal, not released): `-c chatAssist=true`
+ * Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0): `-c chatAssist=true`
  * sets SUAS_CHAT_ASSIST_MODE=enabled on the API only, and only beside modelInference=bedrock.
  */
 

@@ -60,7 +60,7 @@ class ChatRealtimeUnavailableError extends Error {
   }
 }
 
-/** R18.7 refusals: chat assistance is for the helper of a live, open request only. */
+/** R18.1 refusals: chat assistance is for the helper of a live, open request only. */
 class ChatAssistError extends Error {
   constructor(
     readonly code: string,
@@ -187,7 +187,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
   });
 
   /**
-   * A suggested reply or catch-up for the helper (R18.7, released in SUAS-specs 0.11.0).
+   * A suggested reply or catch-up for the helper (R18.1, released in SUAS-specs 0.11.0).
    * Writes no message; logs the outcome only, never chat or model text.
    */
   app.post(`${API_PREFIX}/service-requests/:id/chat/assist`, async (request) => {

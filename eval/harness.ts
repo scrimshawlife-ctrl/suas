@@ -48,7 +48,7 @@ export interface EvalSuite<TCase extends { readonly id: string }> {
   readonly name: string;
   readonly description: string;
   readonly cases: readonly TCase[];
-  /** The prompt this suite scores, printed with its report (R18.5, contributor proposal). */
+  /** The prompt this suite scores, printed with its report (R18.5, released in SUAS-specs 0.11.0). */
   readonly promptVersion?: string;
   /** Fake-adapter answer for a case. Ignored when the real adapter is configured. */
   scriptedTurns?(testCase: TCase): readonly ScriptedTurn[];
