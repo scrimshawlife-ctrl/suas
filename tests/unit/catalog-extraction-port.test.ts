@@ -3,7 +3,7 @@ import type { EnvironmentClass } from '../../src/config/index.js';
 import { catalogExtractionPort } from '../../src/http/server.js';
 import { ScriptedModelInference, UnavailableModelInference } from '../../src/inference/index.js';
 
-// R17.6 (contributor's call, not released): the catalog builder stays off on STAGING.
+// R17.6 (released in 0.11.0): the catalog builder stays off on STAGING.
 describe('catalogExtractionPort', () => {
   it('is unavailable on STAGING even with a model configured', () => {
     const port = catalogExtractionPort('STAGING', new ScriptedModelInference());
