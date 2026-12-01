@@ -350,7 +350,7 @@ const rawConfigSchema = z.object({
   ),
   // Unset means the capability is reported unavailable: the model is not chosen.
   SUAS_BEDROCK_MODEL_ID: optionalRaw,
-  // `bedrock` from inside the STAGING VPC (R17.3, contributor proposal, not released): the
+  // `bedrock` from inside the STAGING VPC (R17.3, released in 0.11.0): the
   // outside-VPC relay function calls Bedrock; the guardrail screens the Veteran's text (R17.5).
   SUAS_MODEL_INFERENCE_RELAY_FUNCTION: optionalRaw,
   SUAS_BEDROCK_GUARDRAIL_ID: optionalRaw,
@@ -832,7 +832,7 @@ const BEDROCK_GUARDRAIL_ID_PATTERN =
 const BEDROCK_GUARDRAIL_VERSION_PATTERN = /^(?:[1-9]\d{0,7}|DRAFT)$/;
 
 /**
- * Model inference (R17.1, R17.3, R17.7: contributor proposal, not released; SAFETY.md §6 at the
+ * Model inference (R17.1, R17.3, R17.7: released in 0.11.0; SAFETY.md §6 at the
  * pin still refuses it). Synthetic STAGING may run `bedrock` only through the outside-VPC relay
  * with a guardrail; `fake` stays LOCAL/TEST and PRODUCTION allows `disabled` only.
  */
@@ -849,13 +849,13 @@ function validateModelInference(
   if (environment === 'PRODUCTION' && mode !== 'disabled') {
     issue(
       `SUAS_MODEL_INFERENCE_MODE=${mode} is forbidden in PRODUCTION; model inference is not ` +
-        'authorized there (SAFETY.md §6; R17.1, a contributor proposal, covers STAGING only).',
+        'authorized there (SAFETY.md §6; R17.1, released in 0.11.0, covers STAGING only).',
     );
   }
   if (environment === 'STAGING' && mode === 'fake') {
     issue(
       'SUAS_MODEL_INFERENCE_MODE=fake is forbidden in STAGING; STAGING allows disabled, or ' +
-        'bedrock through the inference relay (R17.1, contributor proposal, not released).',
+        'bedrock through the inference relay (R17.1, released in 0.11.0).',
     );
   }
   if (environment === 'STAGING' && mode === 'bedrock') {
@@ -870,7 +870,7 @@ function validateModelInference(
     if (missing.length > 0) {
       issue(
         `SUAS_MODEL_INFERENCE_MODE=bedrock in STAGING requires ${missing.join(', ')}; a direct ` +
-          'Bedrock call from the VPC is refused (R17.1, R17.3, contributor proposal, not released).',
+          'Bedrock call from the VPC is refused (R17.1, R17.3, released in 0.11.0).',
       );
     }
   }

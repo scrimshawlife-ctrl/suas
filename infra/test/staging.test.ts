@@ -13,7 +13,7 @@ import { tryLoadConfig } from '../../src/config/index.js';
 import { resolveForValidation, synthesize, type Synthesized } from './helpers.js';
 import { createStagingApp } from '../lib/staging.js';
 
-/** Inference through the relay (R17 contributor proposal), with the planned model. */
+/** Inference through the relay (R17, released in 0.11.0), with the planned model. */
 const BEDROCK_CONTEXT = {
   modelInference: 'bedrock',
   bedrockModelId: 'qwen.qwen3-32b-v1:0',
@@ -546,7 +546,7 @@ describe('IAM', () => {
     ).toBe(false);
   });
 
-  // R17.3 (contributor proposal, not released): with inference on, Bedrock is the relay's alone.
+  // R17.3 (released in 0.11.0): with inference on, Bedrock is the relay's alone.
   it('grants Bedrock only to the inference relay role, on named resources, with modelInference=bedrock', () => {
     const on = synthesize(BEDROCK_CONTEXT).backend;
     const relayRole = ofType(on, 'AWS::Lambda::Function').find(
@@ -883,7 +883,7 @@ describe('DNS and email', () => {
 });
 
 describe('configuration and hygiene', () => {
-  // R17.1/R17.2 (contributor proposal, not released): a model id alone never turns inference on.
+  // R17.1/R17.2 (released in 0.11.0): a model id alone never turns inference on.
   it('refuses a model id without modelInference=bedrock, and a bad or absent id with it', () => {
     expect(() => synthesize({ bedrockModelId: BEDROCK_CONTEXT.bedrockModelId })).toThrow(
       /needs modelInference=bedrock/,

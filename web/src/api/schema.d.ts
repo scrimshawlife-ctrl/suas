@@ -993,7 +993,7 @@ export interface paths {
         put?: never;
         /**
          * Send the first intake message
-         * @description Runs the Intake Assistant (two tools: search_resources, draft_service_request). A new Service Request Draft is stored only when the assistant answers (201). When it does not, nothing is stored and the response is 200 with outcome FALLBACK_FORM. Text with crisis language is never sent to the model: nothing is stored and the response is 200 with outcome CRISIS_SUPPORT (R17.4, contributor proposal, not released). The text is never logged. Requires a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise).
+         * @description Runs the Intake Assistant (two tools: search_resources, draft_service_request). A new Service Request Draft is stored only when the assistant answers (201). When it does not, nothing is stored and the response is 200 with outcome FALLBACK_FORM. Text with crisis language is never sent to the model: nothing is stored and the response is 200 with outcome CRISIS_SUPPORT (R17.4, released in 0.11.0). The text is never logged. Requires a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise).
          */
         post: operations["createIntakeDraft"];
         delete?: never;
@@ -2339,7 +2339,7 @@ export interface components {
         };
         IntakeTurn: {
             /**
-             * @description FALLBACK_FORM: the assistant did not answer; nothing new was stored, show the plain request form (request_form). CRISIS_SUPPORT (R17.4, contributor proposal, not released): the text has crisis language, so no model was asked and nothing new was stored; show the immediate-resource crisis copy (notice) beside the plain request form (request_form).
+             * @description FALLBACK_FORM: the assistant did not answer; nothing new was stored, show the plain request form (request_form). CRISIS_SUPPORT (R17.4, released in 0.11.0): the text has crisis language, so no model was asked and nothing new was stored; show the immediate-resource crisis copy (notice) beside the plain request form (request_form).
              * @enum {string}
              */
             outcome: "DRAFT_READY" | "NO_DRAFT" | "FALLBACK_FORM" | "CRISIS_SUPPORT";

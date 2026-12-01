@@ -83,7 +83,7 @@ Pass with `-c name=value` (or in `cdk.json`). Defaults are the values the user c
 | `rootDomain`             | `suasqrf.com`                          | Domain of the hosted zone                                                                                                       |
 | `webHostname`            | `staging.suasqrf.com`                  | Web app (CloudFront)                                                                                                            |
 | `apiHostname`            | `api.staging.suasqrf.com`              | HTTP API                                                                                                                        |
-| `modelInference`         | `disabled`                             | `bedrock` builds the inference relay and its guardrail (R17 contributor proposal, not released). See "Model inference".         |
+| `modelInference`         | `disabled`                             | `bedrock` builds the inference relay and its guardrail (R17, released in 0.11.0). See "Model inference".                        |
 | `bedrockModelId`         | none                                   | Required with `modelInference=bedrock`, refused without it. One of the allowed on-demand base model ids: `qwen.qwen3-32b-v1:0`. |
 | `allowPlaceholderModel`  | refused                                | Passing it fails synth. It does not select a model and it does not mark a deployable template.                                  |
 | `chatAssist`             | `false`                                | `true` sets `SUAS_CHAT_ASSIST_MODE=enabled` on the API (R18.7, released in SUAS-specs 0.11.0). Needs `modelInference=bedrock`.  |
@@ -182,9 +182,9 @@ only the normalized result and failure class (`src/identity/va-confirmation-lamb
   "Alarms"). Nothing fires before someone tries to confirm, so the deploy step below still checks the key.
 - Synthetic VA test identities only.
 
-### Model inference (R17 proposal)
+### Model inference (R17, released in 0.11.0)
 
-R17.1 to R17.7 are a contributor proposal, not released, and SAFETY.md §6 at the pin still refuses inference. Off
+R17.1 to R17.7 are released in SUAS-specs 0.11.0 (D-064) for synthetic STAGING only; PRODUCTION refuses inference. Off
 by default: the API runs `SUAS_MODEL_INFERENCE_MODE=disabled` and the template has no Bedrock resource or grant.
 With `-c modelInference=bedrock -c bedrockModelId=qwen.qwen3-32b-v1:0` (Qwen3 32B) the stack adds:
 
@@ -253,7 +253,7 @@ creates it if applicable. The relay role has no Marketplace permission, so it ca
 The API Gateway push adapter (`src/realtime/apigw-connection-push.ts`) stays in the repository; this template
 does not select it and creates no `execute-api` endpoint (R6.12 is not accepted). The Bedrock adapter
 (`src/inference/bedrock-inference.ts`) runs only in the inference relay, outside the VPC, so there is no
-`bedrock-runtime` endpoint either (R17.3 proposal).
+`bedrock-runtime` endpoint either (R17.3, released in 0.11.0).
 
 | Service             | SDK client               | Code that uses it                                                                       | Endpoint           |
 | ------------------- | ------------------------ | --------------------------------------------------------------------------------------- | ------------------ |

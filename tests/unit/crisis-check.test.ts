@@ -1,12 +1,16 @@
 /**
- * Crisis-language check before the model (R17.4, contributor proposal, not released): every
- * approved phrase matches after normalizing, and near-misses on word boundaries do not.
+ * Crisis-language check before the model (R17.4, released in 0.11.0): every listed phrase
+ * matches after normalizing, and near-misses on word boundaries do not.
  */
 
 import { describe, expect, it } from 'vitest';
 import { ScriptedModelInference } from '../../src/inference/index.js';
 import { EMPTY_DRAFT_FIELDS, runIntakeAssistant } from '../../src/intake/assistant.js';
-import { CRISIS_PHRASES, detectCrisisLanguage } from '../../src/intake/crisis-check.js';
+import {
+  CRISIS_CHECK_MAX_LENGTH,
+  CRISIS_PHRASES,
+  detectCrisisLanguage,
+} from '../../src/intake/crisis-check.js';
 
 describe('detectCrisisLanguage', () => {
   it.each(CRISIS_PHRASES)('matches the phrase "%s" inside a sentence', (phrase) => {
@@ -123,10 +127,66 @@ describe('detectCrisisLanguage', () => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
 
+  // Review 2026-12-01 (#368): every default-ignorable character is dropped, not only the
+  // zero-width and direction ones (invisible operators, the grapheme joiner, variation selectors).
+  it.each([
+    ['an invisible times', 'sui⁢cide'],
+    ['a function application', 'kill my⁡self'],
+    ['a combining grapheme joiner', 'sui͏cide'],
+    ['a Mongolian vowel separator', 'sui᠎cide'],
+    ['a variation selector', 'sui️cide'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Security review 2026-12-01: an invisible character used as the space between two words
+  // must still read as a space, while one inside a word is still dropped.
+  it.each([
+    ['an invisible times between words', 'I want⁢to die'],
+    ['a Hangul filler between words', 'I wantㅤto die'],
+    ['a halfwidth Hangul filler between words', 'killﾠmyself'],
+    ['a Hangul jungseong filler between words', 'wantᅠto die'],
+    ['a word joiner between words', 'kill⁠myself'],
+    ['an invisible times inside a word', 'I w⁢ant to die'],
+    ['a look-alike and an invisible separator', 'I wаnt⁢to die'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Review 2026-11-30 (#368): the evasions combined in one payload.
+  it.each([
+    ['a look-alike, an invisible character and a letter in parentheses', 'ѕu​(i)cide'],
+    ['a look-alike inside parentheses and an invisible character', '(ѕ)u​icide'],
+    ['an invisible character inside parentheses', '(s​u)icide'],
+    ['an enclosed letter and a letter in parentheses', '\u{1F162}u(i)cide'],
+    ['a parenthesized-letter code point and a typed one', '⒮u(i)cide'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Review 2026-11-30 (#365): a listed phrase typed with its spaces left out.
+  it.each(['I keep thinking about selfharm', 'I want to killmyself', 'I just cantgoon'])(
+    'matches the listed phrase written without spaces in "%s"',
+    (text) => {
+      expect(detectCrisisLanguage(text)).toBe(true);
+    },
+  );
+
+  // Review 2026-11-30 (#368): text far over any route's limit is not scanned; it is treated as
+  // a match, which only shows the crisis copy beside the plain form (R17.4).
+  it('treats text over CRISIS_CHECK_MAX_LENGTH as a match without scanning it', () => {
+    const atLimit = 'a'.repeat(CRISIS_CHECK_MAX_LENGTH);
+    expect(detectCrisisLanguage(atLimit)).toBe(false);
+    const started = performance.now();
+    expect(detectCrisisLanguage(`${atLimit} `.repeat(1_000))).toBe(true);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
   it.each([
     ['an ordinary food request', 'I need groceries by Friday.'],
     ['a ride request', 'Can someone drive me to the pharmacy?'],
     ['a word that only contains a phrase', 'The batteries died, I want to diesel up the truck.'],
+    ['words that only spell a phrase when joined', 'I want to diet and stay well.'],
     ['a phrase split across other words', 'I want to go to the store; die-cast models are fun.'],
     ['a similar but different word', 'My suicidality screening was fine; my car is a write-off.'],
     ['empty text', ''],
