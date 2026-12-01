@@ -32,7 +32,7 @@ export function CatchUpButton({ assist }: { assist: ChatAssist }) {
 
 /**
  * The helper's private summary card, or the released crisis panel when crisis language was
- * found (R18.3, contributor proposal, not released). The panel copy is SAFETY_COPY.md's own.
+ * found (R18.2, released in SUAS-specs 0.11.0). The panel copy is SAFETY_COPY.md's own.
  */
 export function AssistPanel({ assist }: { assist: ChatAssist }) {
   if (assist.crisis) {

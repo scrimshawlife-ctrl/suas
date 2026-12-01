@@ -9,7 +9,7 @@ export function isReadOnly(thread: ChatThread | undefined): boolean {
   return typeof thread?.released_at === 'string';
 }
 
-/** The live thread offers assistance (R18.3, contributor proposal, not released); the server decides. */
+/** The live thread offers assistance (R18.1, released in SUAS-specs 0.11.0); the server decides. */
 function assistOn(thread: ChatThread | undefined): thread is ChatThread {
   return thread?.chat_assist_enabled === true && !isReadOnly(thread);
 }

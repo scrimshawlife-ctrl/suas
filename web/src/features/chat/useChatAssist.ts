@@ -19,8 +19,8 @@ export interface ChatAssist {
 }
 
 /**
- * Helper-side chat assistance for one conversation (R18.1–R18.3, contributor proposal, not
- * released). One request at a time; a crisis reply turns both actions off.
+ * Helper-side chat assistance for one conversation (R18.1–R18.3, released in SUAS-specs 0.11.0).
+ * One request at a time; a crisis reply turns both actions off.
  */
 export function useChatAssist(serviceRequestId: string): ChatAssist {
   const request = useChatAssistRequest(serviceRequestId);

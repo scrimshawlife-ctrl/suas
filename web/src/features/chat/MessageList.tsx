@@ -13,7 +13,7 @@ export interface MessageListProps {
   counterpart: string;
   /** The pill above the oldest message. */
   openingLine: string;
-  /** A fixed line under the opening one, for the requester (R18.2, contributor proposal). */
+  /** A fixed line under the opening one, for the requester (R18.3, released in SUAS-specs 0.11.0). */
   noticeLine?: string | undefined;
   hasEarlier: boolean;
   loadingEarlier: boolean;
