@@ -1,5 +1,5 @@
 /**
- * Chat assistance core (R18.7, released in SUAS-specs 0.11.0): the crisis check before any
+ * Chat assistance core (R18.1 and R18.2, released in SUAS-specs 0.11.0): the crisis check before any
  * model call, the 30-message window, the request sent, and the output clean-up. No network.
  */
 

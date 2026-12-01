@@ -65,7 +65,7 @@ export const INFERENCE_PURPOSE_LIMITS: Readonly<
 > = {
   intake: { maxTokens: 800, callTimeoutCapMs: 12_000 },
   extraction: { maxTokens: 2_048, callTimeoutCapMs: 24_000 },
-  // R18.7 (contributor proposal, not released): a short helper reply or catch-up summary.
+  // R18.1 (released in SUAS-specs 0.11.0): a short helper reply or catch-up summary.
   chat_assist: { maxTokens: 300, callTimeoutCapMs: 8_000 },
 };
 
