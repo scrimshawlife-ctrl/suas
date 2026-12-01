@@ -32,7 +32,7 @@ export const RESOURCE_EXTRACTION_TOOL = 'record_resources';
 /** Longest pasted source accepted, in characters. Implementation bound, not a released limit. */
 export const MAX_SOURCE_TEXT_CHARS = 30_000;
 
-/** The one call's budget, inside the 29 s HTTP API limit (R17.3, contributor proposal). */
+/** The one call's budget, inside the 29 s HTTP API limit (R17.3, released in 0.11.0). */
 export const EXTRACTION_DEADLINE_MS = 25_000;
 
 /** Port failures, plus `invalid_output` when the model answered but not usably. */

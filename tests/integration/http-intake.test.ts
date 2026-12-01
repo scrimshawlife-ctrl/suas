@@ -67,7 +67,7 @@ const draftTool = (input: Record<string, unknown>): ModelToolCall => ({
   input,
 });
 
-/** Bedrock's answer for a turn the guardrail blocked (R17.5, contributor proposal). */
+/** Bedrock's answer for a turn the guardrail blocked (R17.5, released in 0.11.0). */
 const GUARDRAIL_BLOCKED = {
   $metadata: {},
   stopReason: 'guardrail_intervened',
@@ -485,7 +485,7 @@ describe('fallback to the plain form', () => {
   });
 });
 
-// R17.3 (contributor proposal, not released): a turn must end inside the 29 s HTTP API limit.
+// R17.3 (released in 0.11.0): a turn must end inside the 29 s HTTP API limit.
 describe('turn deadline', () => {
   it('falls back to the form within 25 s when every model call takes 9 s', async () => {
     const { headers } = await veteran();
@@ -531,7 +531,7 @@ describe('turn deadline', () => {
   });
 });
 
-// R17.5 (contributor proposal, not released): a guardrail block is a refusal, so the form.
+// R17.5 (released in 0.11.0): a guardrail block is a refusal, so the form.
 describe('guardrail block', () => {
   const blocked = () =>
     new BedrockModelInference({
@@ -574,7 +574,7 @@ describe('guardrail block', () => {
   });
 });
 
-// R17.4 (contributor proposal, not released): crisis language never reaches the model.
+// R17.4 (released in 0.11.0): crisis language never reaches the model.
 describe('crisis language before the model', () => {
   // TEST keeps placeholder_test_only, so the notice is the slot's labelled placeholder.
   const NOTICE = resolveImmediateResourceSlot('placeholder_test_only').placeholder;
@@ -744,7 +744,7 @@ describe('intake text is never logged', () => {
       model.converse = () => Promise.reject(new Error(`provider quoted ${MARKER}`));
       await post('/api/v0/intake/drafts', headers, { text: `Thrown ${MARKER}` });
       model.converse = original;
-      // Through the relay too (R17.3, proposal): its port and function log outcomes only.
+      // Through the relay too (R17.3, released in 0.11.0): its port and function log outcomes only.
       const echoed = {
         $metadata: {},
         stopReason: 'end_turn',

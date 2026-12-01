@@ -60,7 +60,7 @@ export const consoleInferenceLogger: ModelInferenceLogger = (record) => {
 /**
  * Inference port for this configuration. `disabled`, and `bedrock` with no model id, yield the
  * unavailable port so callers show the plain form. `bedrock` with a relay function goes through
- * the outside-VPC relay (STAGING, R17.3 contributor proposal, not released); `bedrock` without
+ * the outside-VPC relay (STAGING, R17.3, released in 0.11.0); `bedrock` without
  * one calls Bedrock directly, as the relay and the eval do. Config validation has already
  * refused bedrock in LOCAL/TEST and every non-disabled mode in PRODUCTION.
  */

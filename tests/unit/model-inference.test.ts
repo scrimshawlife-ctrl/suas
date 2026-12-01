@@ -124,7 +124,7 @@ describe('BedrockModelInference', () => {
     expect(client.commands[0]?.abortSignal).toBeInstanceOf(AbortSignal);
   });
 
-  // R17.2/R17.5 (contributor proposal, not released): explicit output cap, guardrail with
+  // R17.2/R17.5 (released in 0.11.0): explicit output cap, guardrail with
   // trace off, and the Veteran's text in a guardContent block.
   it('sends maxTokens, the guardrail with trace disabled, and guarded text as guardContent', async () => {
     const { client, port } = adapterWith([ENDED], [], { identifier: 'gr-test', version: '3' });
@@ -159,6 +159,16 @@ describe('BedrockModelInference', () => {
   it('answers timeout without calling Bedrock when the deadline leaves no time', async () => {
     const { client, port } = adapterWith([ENDED]);
     expect(await port.converse({ ...REQUEST, deadlineMs: 900 })).toEqual({
+      ok: false,
+      failure: 'timeout',
+    });
+    expect(client.commands).toHaveLength(0);
+  });
+
+  // Review 2026-11-30 (#365): NaN never reaches AbortSignal.timeout, whose RangeError read as unavailable.
+  it('answers timeout without calling Bedrock when the deadline is NaN', async () => {
+    const { client, port } = adapterWith([ENDED]);
+    expect(await port.converse({ ...REQUEST, deadlineMs: Number.NaN })).toEqual({
       ok: false,
       failure: 'timeout',
     });
@@ -314,7 +324,7 @@ describe('createModelInferencePort', () => {
     expect((byDefault as unknown as { logger: unknown }).logger).toBe(consoleInferenceLogger);
   });
 
-  // R17.3 (contributor proposal, not released): STAGING reaches Bedrock only through the relay.
+  // R17.3 (released in 0.11.0): STAGING reaches Bedrock only through the relay.
   it('builds the relay port for STAGING bedrock with a relay function', () => {
     const port = createModelInferencePort(
       loadConfig(
