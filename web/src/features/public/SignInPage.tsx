@@ -36,7 +36,7 @@ const ROLE_OPTIONS = [
   },
 ] as const;
 
-/** R16.3 (contributor proposal, not released): the public demo acknowledgement. */
+/** R16.3 (released in SUAS-specs 0.11.0): the public demo acknowledgement. */
 const DEMO_ACKNOWLEDGEMENT =
   "I understand this is a demo with synthetic data, nobody monitors it, and I won't enter real personal information.";
 const DEMO_ACKNOWLEDGEMENT_ERROR = 'Tick the box to continue.';

@@ -1,4 +1,4 @@
-/** R16.4 (contributor proposal, not released): the public demo is on for this web build. */
+/** R16.4 (released in SUAS-specs 0.11.0): the public demo is on for this web build. */
 export function isPublicDemo(): boolean {
   return import.meta.env.VITE_SUAS_PUBLIC_DEMO === 'enabled';
 }
@@ -12,7 +12,7 @@ export interface DemoBannerProps {
 }
 
 /**
- * Full-width public demo notice (R16.4, contributor proposal, not released). It sits under the
+ * Full-width public demo notice (R16.4, released in SUAS-specs 0.11.0). It sits under the
  * crisis strip on public pages and never replaces or covers it; signed-in screens keep EnvChip.
  */
 export function DemoBanner({ enabled = isPublicDemo() }: DemoBannerProps) {
