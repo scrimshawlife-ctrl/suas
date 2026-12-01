@@ -233,7 +233,7 @@ describe('relay function', () => {
   });
 });
 
-// R16.1 (contributor proposal, not released): the relay reads its own SUAS_PUBLIC_DEMO, so an
+// R16.1 (released in SUAS-specs 0.11.0): the relay reads its own SUAS_PUBLIC_DEMO, so an
 // API in demo mode cannot open the relay's allowlist alone (defence in depth).
 describe('relay function in public demo mode', () => {
   afterEach(() => {

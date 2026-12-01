@@ -1,5 +1,5 @@
 /**
- * R16.1–R16.3 (contributor proposal, not released): STAGING public demo sign-up. Anyone may sign
+ * R16.1–R16.3 (released in SUAS-specs 0.11.0): STAGING public demo sign-up. Anyone may sign
  * up after the demo acknowledgement, a shared daily cap bounds new-address sends without
  * changing the answer (D-056), and registered fixture users keep working.
  */

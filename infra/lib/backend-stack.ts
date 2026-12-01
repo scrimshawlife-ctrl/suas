@@ -720,7 +720,7 @@ function apiAlias(
 }
 
 /**
- * R16.2 (contributor proposal, not released): every route that issues a sign-in challenge, the
+ * R16.2 (released in SUAS-specs 0.11.0): every route that issues a sign-in challenge, the
  * JSON API and the `/app` HTML form (src/http/routes/auth.ts, src/http/routes/ui.ts).
  */
 const PUBLIC_DEMO_CHALLENGE_PATHS = ['/api/v0/auth/challenges', '/app/auth/challenges'] as const;
