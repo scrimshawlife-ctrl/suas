@@ -15,7 +15,7 @@ data or real external effects, and a deploy is not SPEC-018 evidence.
 - The AWS account layout is decided and `CDK_DEFAULT_ACCOUNT` names it (never commit it).
   Until then, follow "Deploy order (not done yet)" in [`infra/README.md`](../../infra/README.md): nothing is deployed.
 - The commit is on `main`, CI is green, and `cd infra && npm run check` passes locally.
-- Spec pin `SUAS_SPEC_VERSION=0.10.0` and `SUAS_RELEASE_MANIFEST=RELEASE_MANIFEST-0.10.0.md` (`src/release/pins.ts`).
+- Spec pin `SUAS_SPEC_VERSION=0.11.0` and `SUAS_RELEASE_MANIFEST=RELEASE_MANIFEST-0.11.0.md` (`src/release/pins.ts`).
 - `SUAS_ALLOW_REAL_EXTERNAL_EFFECTS=false`; synthetic data only (`ENVIRONMENT.md` §2).
 
 ## Deploy
