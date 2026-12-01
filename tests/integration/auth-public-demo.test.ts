@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { issueChallenge } from '../../src/auth/challenge.js';
+import { rateLimitSubject } from '../../src/auth/rate-limit.js';
 import { RecordingChallengeDelivery } from '../../src/auth/delivery.js';
 import { stagingAccessFromConfig } from '../../src/auth/staging-access.js';
 import type { PublicDemoLimits } from '../../src/config/index.js';
@@ -155,11 +156,12 @@ describe('STAGING public demo sign-up', () => {
     expect(deliveries().delivered().length).toBe(before + 1);
   });
 
-  // A later 15-minute window for `address`, so only the daily caps apply.
+  // A later 15-minute window for `address`, so only the daily caps apply. Subjects are keyed
+  // (AUTH.md §3, released in SUAS-specs 0.11.0), so the row is found by its keyed subject.
   const clearIssueWindow = (address: string) =>
     appPool(app).query(
       `DELETE FROM auth_rate_limits WHERE bucket = 'auth.challenge.issue' AND subject = $1`,
-      [address],
+      [rateLimitSubject(TEST_SESSION_SECRET, 'auth.challenge.issue', address).key],
     );
 
   it('sends no 6th code to a new address in a day and answers the same 202', async () => {
@@ -176,12 +178,24 @@ describe('STAGING public demo sign-up', () => {
     expect((await auditOutcomes(email)).at(-1)).toBe('ADDRESS_DAILY_CAP_REACHED');
   });
 
-  // Security review: anonymous requests must not lock an existing account out for a day.
-  it('keeps sending codes to an existing user past 5 requests a day', async () => {
-    for (let sent = 0; sent < 7; sent += 1) {
-      await clearIssueWindow(FIXTURE_EMAIL);
-      expect((await issueWith(FIXTURE_EMAIL)).issued).toBe(true);
-    }
+  // R16.2 follow-up and contributor's call 2 (released in SUAS-specs 0.11.0): the per-address cap
+  // counts every demo issuance, so a known address is capped too, with the same answer (D-056).
+  it('sends no 6th code to a known address in a day and answers it like a new one', async () => {
+    const sixthFor = async (address: string) => {
+      for (let sent = 0; sent < 5; sent += 1) {
+        await clearIssueWindow(address);
+        expect((await issueWith(address)).issued).toBe(true);
+      }
+      await clearIssueWindow(address);
+      return issue(address, { demo_acknowledged: true });
+    };
+    const fresh = await sixthFor(newAddress());
+    const before = deliveries().delivered().length;
+    const known = await sixthFor(FIXTURE_EMAIL);
+    expect(deliveries().delivered().length).toBe(before + 5);
+    expect(known.statusCode).toBe(202);
+    expect([known.statusCode, known.json()]).toEqual([fresh.statusCode, fresh.json()]);
+    expect((await auditOutcomes(FIXTURE_EMAIL)).at(-1)).toBe('ADDRESS_DAILY_CAP_REACHED');
     await clearIssueWindow(FIXTURE_EMAIL);
   });
 

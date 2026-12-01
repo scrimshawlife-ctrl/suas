@@ -96,15 +96,17 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   (default 5) each, as best-effort defence in depth. The app then enforces its own settings, each a positive integer
   (an invalid value stops startup):
 
-  | Setting                                   | Default | Bound                                                                                                                                                                                                    |
-  | ----------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP`       | `200`   | New addresses (no account yet) sent a sign-up code per day, all together. Existing users are never blocked by it. Audit `SIGN_UP_CAP_REACHED`.                                                           |
-  | `SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP`      | `5`     | Email challenges (EMAIL_OTP or MAGIC_LINK) per day to one address with no account; `+tag` variants share one budget. Existing accounts keep only the 15-minute limit. Audit `ADDRESS_DAILY_CAP_REACHED`. |
-  | `SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE` | `120`   | Challenge requests per minute over both challenge routes. Over it: `429 RATE_LIMITED` with `Retry-After`.                                                                                                |
+  | Setting                                   | Default | Bound                                                                                                                                                               |
+  | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP`       | `200`   | New addresses (no account yet) sent a sign-up code per day, all together. Existing users are never blocked by it. Audit `SIGN_UP_CAP_REACHED`.                      |
+  | `SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP`      | `5`     | Email challenges (EMAIL_OTP or MAGIC_LINK) per day to one address, with or without an account; `+tag` variants share one budget. Audit `ADDRESS_DAILY_CAP_REACHED`. |
+  | `SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE` | `120`   | Challenge requests per minute over both challenge routes. Over it: `429 RATE_LIMITED` with `Retry-After`.                                                           |
 
-  Over either daily cap the answer is still `202` and nothing is sent. Capping only addresses with no account leaves a
-  small enumeration side channel (known addresses still get codes over a cap), accepted under D-065. The
-  per-address counter stores a keyed digest of the address (`SUAS_SESSION_SECRET`), not the address.
+  Over either daily cap the answer is still `202` and nothing is sent, for a known and a new address alike. Accepted
+  residuals under D-065: anonymous requests can block a known demo account's sign-in until the next UTC day (the
+  per-address cap), and because the shared sign-up cap counts only addresses with no account, a caller near it can
+  tell whether one address has an account.
+  Every counter subject is a keyed `hmac1:` digest (AUTH.md §3), never the address.
 
 - Any request whose path holds a `%` and, lower-cased and decoded until stable (a path still changing after 10 rounds counts as
   one), starts with

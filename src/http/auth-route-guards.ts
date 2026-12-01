@@ -7,7 +7,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { PUBLIC_DEMO_ROUTE_WINDOW_SECONDS } from '../auth/constants.js';
-import { enforceRateLimit } from '../auth/rate-limit.js';
+import { enforceRateLimit, rateLimitSubject } from '../auth/rate-limit.js';
 import { activePublicDemoLimits, type StagingAccess } from '../auth/staging-access.js';
 import { API_PREFIX } from '../release/pins.js';
 import { errorBody } from './error-envelope.js';
@@ -47,7 +47,11 @@ export function isPercentEncodedAuthPath(rawUrl: string): boolean {
 /** Registered right after the server hooks, so the 404 comes before any other hook or handler. */
 export function registerAuthRouteGuards(
   app: FastifyInstance,
-  deps: { readonly stagingAccess: StagingAccess; readonly pool: Pool | undefined },
+  deps: {
+    readonly stagingAccess: StagingAccess;
+    readonly pool: Pool | undefined;
+    readonly sessionSecret: string | undefined;
+  },
 ): void {
   app.addHook('onRequest', async (request, reply) => {
     if (isPercentEncodedAuthPath(request.raw.url ?? request.url)) {
@@ -62,6 +66,7 @@ export function registerAuthRouteGuards(
   const { pool } = deps;
   const limits = activePublicDemoLimits(deps.stagingAccess);
   if (limits === undefined || pool === undefined) return;
+  const subject = rateLimitSubject(deps.sessionSecret, 'auth.challenge.route', 'global');
   app.addHook('preHandler', async (request) => {
     if (request.method !== 'POST' || !CHALLENGE_ROUTES.has(request.routeOptions.url ?? '')) return;
     await enforceRateLimit(
@@ -71,7 +76,7 @@ export function registerAuthRouteGuards(
         limit: limits.routeLimitPerMinute,
         windowSeconds: PUBLIC_DEMO_ROUTE_WINDOW_SECONDS.value,
       },
-      'global',
+      subject,
     );
   });
 }
