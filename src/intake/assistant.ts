@@ -64,16 +64,12 @@ const DEFAULT_DRAFT_TEXT =
 const DECLINE_PATTERN =
   /\b(?:SUAS|we)\b[^.]{0,40}?(?:\bcan ?not|\bcan['’]t|\bnot able to|n['’]t able to|\bunable to)\s+(?:take|accept|handle)\b[^.]{0,20}?\brequests?\b/i;
 
-/** A sentence that asks ("...?") or supposes ("If ...") declines nothing (review 2026-12-01). */
+/**
+ * Checked per sentence, so a subject and "requests" in different sentences do not combine.
+ * Questions and if-clauses still count: an extra notice is the safe error, a missed decline is not.
+ */
 function declinesInWords(text: string): boolean {
-  return text
-    .split(/(?<=[.!?])\s+|\n+/)
-    .some(
-      (sentence) =>
-        !sentence.trim().endsWith('?') &&
-        !/^\s*(?:if|unless|whether)\b/i.test(sentence) &&
-        DECLINE_PATTERN.test(sentence),
-    );
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => DECLINE_PATTERN.test(sentence));
 }
 
 /** Veteran-facing projection of a published Resource (RESOURCES.md §6). */
