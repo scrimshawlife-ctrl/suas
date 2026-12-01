@@ -1,5 +1,5 @@
 /**
- * Chat-assist eval (R18.7, contributor proposal, not released): scores crisis routing, invented
+ * Chat-assist eval (R18.7, released in SUAS-specs 0.11.0): scores crisis routing, invented
  * facts, promises, length and injection; raw_* and catch_up_* score the model before the guard.
  */
 

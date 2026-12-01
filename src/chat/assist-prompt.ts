@@ -1,5 +1,5 @@
 /**
- * R18.7 (contributor proposal, not released): the chat-assist system prompt, in its own file so a
+ * R18.7 (released in SUAS-specs 0.11.0): the chat-assist system prompt, in its own file so a
  * reviewer reads the exact words. The helper decides whether to send what the model writes.
  */
 

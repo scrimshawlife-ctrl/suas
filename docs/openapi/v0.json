@@ -4267,7 +4267,7 @@
     "/api/v0/service-requests/{id}/chat/assist": {
       "post": {
         "tags": ["chat"],
-        "summary": "Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, contributor proposal, not released)",
+        "summary": "Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, released in SUAS-specs 0.11.0)",
         "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
         "operationId": "assistChat",
         "security": [
@@ -8278,7 +8278,7 @@
           },
           "chat_assist_enabled": {
             "type": "boolean",
-            "description": "R18.7 (contributor proposal, not released). True when chat assistance is on and this thread is live (not released, request not closed). The requester's client uses it to say the helper may use suggested replies; only the helper can call it. Always present in responses; optional in the contract so clients written before it still type-check."
+            "description": "R18.7 (released in SUAS-specs 0.11.0). True when chat assistance is on and this thread is live (not released, request not closed). The requester's client uses it to say the helper may use suggested replies; only the helper can call it. Always present in responses; optional in the contract so clients written before it still type-check."
           }
         }
       },
