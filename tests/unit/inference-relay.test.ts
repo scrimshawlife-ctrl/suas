@@ -1,5 +1,5 @@
 /**
- * Inference relay (R17.3, contributor proposal, not released): the in-VPC port's failure
+ * Inference relay (R17.3, released in 0.11.0): the in-VPC port's failure
  * mapping, and the outside-VPC function's STAGING-only, content-free handling. No test
  * reaches AWS.
  */
@@ -93,14 +93,18 @@ describe('LambdaRelayModelInference', () => {
     expect(await port.converse(REQUEST)).toEqual({ ok: false, failure: 'refused' });
   });
 
-  it('answers timeout without invoking when no time is left', async () => {
-    const { client, port } = relayPort([]);
-    expect(await port.converse({ ...REQUEST, deadlineMs: 0 })).toEqual({
-      ok: false,
-      failure: 'timeout',
-    });
-    expect(client.commands).toHaveLength(0);
-  });
+  // Review 2026-11-30 (#365): NaN never reaches AbortSignal.timeout, whose RangeError read as unavailable.
+  it.each([0, Number.NaN])(
+    'answers timeout without invoking when the deadline is %s',
+    async (deadlineMs) => {
+      const { client, port } = relayPort([]);
+      expect(await port.converse({ ...REQUEST, deadlineMs })).toEqual({
+        ok: false,
+        failure: 'timeout',
+      });
+      expect(client.commands).toHaveLength(0);
+    },
+  );
 
   // R17.3 (contributor's call, D-064, review 2026-11-24): the relay never waits longer than the
   // purpose's call cap plus a margin, whatever deadline the caller sends or omits.

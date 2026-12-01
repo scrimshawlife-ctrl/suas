@@ -39,7 +39,7 @@ export const BEDROCK_TIMEOUT_MS = 30_000;
 /** Output cap when the request names none; Converse otherwise reserves the model maximum. */
 export const DEFAULT_MAX_TOKENS = 800;
 
-/** Left of the caller's deadline so the abort lands before the caller gives up (R17.3, proposal). */
+/** Left of the caller's deadline so the abort lands before the caller gives up (R17.3, released in 0.11.0). */
 export const DEADLINE_MARGIN_MS = 1_000;
 
 /** Content-free log record. */
@@ -59,7 +59,7 @@ export interface BedrockClientLike {
   ): Promise<ConverseCommandOutput>;
 }
 
-/** A published Bedrock Guardrail version (R17.5, contributor proposal, not released). */
+/** A published Bedrock Guardrail version (R17.5, released in 0.11.0). */
 export interface BedrockGuardrail {
   readonly identifier: string;
   readonly version: string;
@@ -91,7 +91,7 @@ export class BedrockModelInference implements ModelInferencePort {
 
   constructor(options: BedrockInferenceOptions) {
     this.modelId = options.modelId;
-    // One SDK retry, adaptive, for throttling, 5xx and model timeouts (R17.3, proposal).
+    // One SDK retry, adaptive, for throttling, 5xx and model timeouts (R17.3, released in 0.11.0).
     this.client =
       options.client ??
       new BedrockRuntimeClient({ region: options.region, maxAttempts: 2, retryMode: 'adaptive' });
@@ -106,7 +106,8 @@ export class BedrockModelInference implements ModelInferencePort {
 
   async converse(request: ModelTurnRequest): Promise<ModelTurnResult> {
     const timeoutMs = this.callTimeoutMs(request);
-    if (timeoutMs <= 0) return this.fail('timeout');
+    // `!(x > 0)` also catches a NaN deadline, which AbortSignal.timeout would reject.
+    if (!(timeoutMs > 0)) return this.fail('timeout');
     const guarded = this.guardrail !== undefined;
     let output: ConverseCommandOutput;
     try {

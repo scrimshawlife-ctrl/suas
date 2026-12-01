@@ -2319,7 +2319,7 @@ export interface components {
         };
         IntakeTurn: {
             /**
-             * @description FALLBACK_FORM: the assistant did not answer; nothing new was stored, show the plain request form (request_form). CRISIS_SUPPORT (R17.4, contributor proposal, not released): the text has crisis language, so no model was asked and nothing new was stored; show the immediate-resource crisis copy (notice) beside the plain request form (request_form).
+             * @description FALLBACK_FORM: the assistant did not answer; nothing new was stored, show the plain request form (request_form). CRISIS_SUPPORT (R17.4, released in 0.11.0): the text has crisis language, so no model was asked and nothing new was stored; show the immediate-resource crisis copy (notice) beside the plain request form (request_form).
              * @enum {string}
              */
             outcome: "DRAFT_READY" | "NO_DRAFT" | "FALLBACK_FORM" | "CRISIS_SUPPORT";
