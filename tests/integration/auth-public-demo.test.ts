@@ -368,4 +368,57 @@ describe('STAGING public demo VA confirmation', () => {
     expect(refused.statusCode).toBe(401);
     expect(refused.json().error.code).toBe('UNAUTHENTICATED');
   });
+
+  // R16.5(a) (D-065): the VA sandbox OAuth routes use the same gate (review of #366, 2026-12-01).
+  it('refuses a demo account on the VA sandbox OAuth routes and lets a fixture user in', async () => {
+    const server = createServer({
+      config: {
+        ...app.config,
+        vaSandboxOAuth: {
+          enabled: true,
+          clientId: 'synthetic-client',
+          clientSecret: 'synthetic-secret',
+          authorizationEndpoint: 'https://va.example.invalid/authorize',
+          redirectUri: 'https://suas.example.invalid/auth/va/callback',
+          tokenEndpoint: 'https://va.example.invalid/token',
+          statusEndpoint: 'https://va.example.invalid/status',
+          issuer: 'https://va.example.invalid',
+          audience: 'synthetic-audience',
+          jwksJson: '[]',
+        },
+      },
+      buildInfo: () => app.buildInfo,
+      pool: appPool(app),
+      challengeDelivery: app.challengeDelivery,
+      mfa: app.mfa,
+      logger: false,
+    });
+    const demoUser = await createUser(appPool(app), {
+      tenantId: SIGN_UP_TENANT,
+      email: newAddress(),
+      status: 'ACTIVE',
+    });
+    const get = async (userId: string, url: string) => {
+      const session = await createSession(appPool(app), TEST_SESSION_SECRET, {
+        tenantId: SIGN_UP_TENANT,
+        userId,
+      });
+      return server.inject({
+        method: 'GET',
+        url,
+        headers: { authorization: `Bearer ${session.credential}` },
+      });
+    };
+    for (const url of ['/auth/va/onboarding', '/auth/va/callback']) {
+      const refused = await get(demoUser.userId, url);
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json().error.code).toBe('ID_VERIFICATION_UNAVAILABLE');
+    }
+    // Past the gate: the fixture user is sent to the VA, and a bare callback is rejected as such.
+    expect((await get(FIXTURE_USER, '/auth/va/onboarding')).statusCode).toBe(302);
+    const callback = await get(FIXTURE_USER, '/auth/va/callback');
+    expect(callback.statusCode).toBe(400);
+    expect(callback.json().error.code).toBe('VA_SANDBOX_CALLBACK_REJECTED');
+    await server.close();
+  });
 });
