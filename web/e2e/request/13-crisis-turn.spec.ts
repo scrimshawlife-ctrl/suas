@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures';
 import { tag } from '../helpers';
 import { newVeteran } from '../people';
 
-// R17.4 (contributor proposal, not released): crisis language is answered before any model
+// R17.4 (released in 0.11.0): crisis language is answered before any model
 // call. No model turns are scripted, so a model call would come back FALLBACK_FORM instead.
 test('crisis words get the crisis panel at once, and the form stays ready below', async ({
   browser,

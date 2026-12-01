@@ -54,7 +54,7 @@ export function createStagingApp(app: App): StagingStacks {
     zone: dns?.zone,
     description:
       config.modelInference.mode === 'bedrock'
-        ? `SUAS ${config.name} backend: VPC, RDS, API, jobs, inference relay (R17 proposal). Chat push stays off.`
+        ? `SUAS ${config.name} backend: VPC, RDS, API, jobs, inference relay (R17, D-064). Chat push stays off.`
         : `SUAS ${config.name} backend: VPC, RDS, API, jobs. Inference and chat push stay off.`,
   });
 

@@ -18,15 +18,15 @@ The former `demo.html` URL remains as a compatibility redirect to the Product UI
 
 Canonical released specs:
 
-- specification stack: `0.10.0`
-- specs merge pin: `6cd437e61b11f67e04b2bd91101d33f7c09c0fce` (`src/release/pins.ts`)
-- manifest: `RELEASE_MANIFEST-0.10.0.md`
+- specification stack: `0.11.0`
+- specs merge pin: `2a3452b8e2cd41669536de5b7e6091f6b3d81e70` (`src/release/pins.ts`)
+- manifest: `RELEASE_MANIFEST-0.11.0.md`
 - implementation stage: `SPEC-017` (`IMPLEMENTATION_STAGE` in `src/release/pins.ts`); SPEC-018 is blocked. SPEC-017 evidence was recorded against pin `0.6.0`
 - implementation authority: `RELEASED_FOR_IMPLEMENTATION`
 - pilot readiness: `NOT_READY`
 - production readiness: `NOT_READY`
 - pin audit: [docs/PIN_INVENTORY.md](docs/PIN_INVENTORY.md)
-- application version: `0.2.0` (`package.json`). Tag `v0.2.0` implements SUAS-specs `0.6.0`. `main` pins the released spec `0.10.0` (tag `v0.10.0`); its application changes since `v0.2.0` are not released yet (see [CHANGELOG.md](CHANGELOG.md) `[Unreleased]` and [RELEASING.md](RELEASING.md))
+- application version: `0.2.0` (`package.json`). Tag `v0.2.0` implements SUAS-specs `0.6.0`. `main` pins the released spec `0.11.0` (tag `v0.11.0`); its application changes since `v0.2.0` are not released yet (see [CHANGELOG.md](CHANGELOG.md) `[Unreleased]` and [RELEASING.md](RELEASING.md))
 - work tracking: [SUAS Product Board](https://github.com/users/scrimshawlife-ctrl/projects/6) (all four repositories)
 
 ## Product surfaces
@@ -410,7 +410,7 @@ Logical classes are `LOCAL`, `TEST`, `STAGING`, `PRODUCTION`. LOCAL/TEST/STAGING
 
 ## Release boundary
 
-v0.10.0 authorizes implementation but not production operation.
+v0.11.0 authorizes implementation but not production operation.
 
 Production-unavailable until later decision/evidence closure:
 

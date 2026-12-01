@@ -66,7 +66,7 @@ describe('real AWS modes', () => {
     expect(config.objectStorage.bucket).toBe('suas-staging-assets');
   });
 
-  // R17.1, R17.3, R17.7 (contributor proposal, not released): STAGING may use bedrock only
+  // R17.1, R17.3, R17.7 (released in 0.11.0): STAGING may use bedrock only
   // through the relay with a guardrail; fake stays out of STAGING; PRODUCTION allows disabled.
   const stagingBedrock = {
     SUAS_MODEL_INFERENCE_MODE: 'bedrock',

@@ -45,7 +45,7 @@ export const INTAKE_TEMPERATURE = 0.2;
 
 /**
  * Whole-run budget for one Veteran message, inside the 29 s HTTP API limit, and the least
- * time worth starting another call with (R17.3, contributor proposal, not released).
+ * time worth starting another call with (R17.3, released in 0.11.0).
  */
 export const INTAKE_RUN_DEADLINE_MS = 24_000;
 export const MIN_CALL_BUDGET_MS = 3_000;
@@ -115,7 +115,7 @@ export const EMPTY_DRAFT_FIELDS: IntakeDraftFields = {
  * - `NO_DRAFT`: the assistant asked a question or the need is not available yet.
  * - `FALLBACK_FORM`: the model did not answer; the client shows the plain form.
  * - `CRISIS_SUPPORT`: crisis language was found, so no model was asked; the client shows the
- *   released crisis copy beside the plain form (R17.4, contributor proposal, not released).
+ *   released crisis copy beside the plain form (R17.4, released in 0.11.0).
  */
 export type IntakeOutcome = 'DRAFT_READY' | 'NO_DRAFT' | 'FALLBACK_FORM' | 'CRISIS_SUPPORT';
 
@@ -346,7 +346,7 @@ export async function runIntakeAssistant(
     refusedToolCalls: 0,
     searchedOutside: false,
   };
-  // Before any model call, and whether or not a model is configured (R17.4, proposal). It
+  // Before any model call, and whether or not a model is configured (R17.4, released in 0.11.0). It
   // covers every Veteran-written text the model would see: the typed text and the draft fields.
   const { summary, timing, meetingPlace, destination } = input.draft;
   const sentToModel = [input.intakeText, summary, timing, meetingPlace, destination];
@@ -355,7 +355,7 @@ export async function runIntakeAssistant(
   }
   if (!port.isAvailable()) return finish(state, '', 'unavailable');
 
-  // The Veteran's words are the untrusted part the guardrail screens (R17.5, proposal).
+  // The Veteran's words are the untrusted part the guardrail screens (R17.5, released in 0.11.0).
   const messages: ModelMessage[] = [
     { role: 'user', parts: [{ type: 'text', text: renderUserMessage(input), guarded: true }] },
   ];

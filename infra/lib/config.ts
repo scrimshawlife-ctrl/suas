@@ -45,7 +45,7 @@ export interface EnvironmentConfig {
    * Off by default: the API keeps SUAS_VA_CONFIRMATION_MODE=disabled and no verify function exists.
    */
   readonly vaSandbox: boolean;
-  /** Model inference through the outside-VPC relay (R17.1/R17.3, contributor proposal, not released). */
+  /** Model inference through the outside-VPC relay (R17.1/R17.3, released in 0.11.0). */
   readonly modelInference: ModelInferenceConfig;
   /**
    * R18.7 (released in SUAS-specs 0.11.0): helper-side chat assistance on the API.
@@ -223,7 +223,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
 }
 
 /**
- * R17.1/R17.2 (contributor proposal, not released): inference stays off unless
+ * R17.1/R17.2 (released in 0.11.0): inference stays off unless
  * `modelInference=bedrock` names an on-demand base model id. A model id alone never turns it on.
  */
 function modelInferenceConfig(node: Node): ModelInferenceConfig {
@@ -237,7 +237,7 @@ function modelInferenceConfig(node: Node): ModelInferenceConfig {
   if (mode === 'disabled') {
     if (modelId !== undefined) {
       throw new Error(
-        'Context "bedrockModelId" needs modelInference=bedrock (R17.1, contributor proposal, not released).',
+        'Context "bedrockModelId" needs modelInference=bedrock (R17.1, released in 0.11.0).',
       );
     }
     return { mode };
