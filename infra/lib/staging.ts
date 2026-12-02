@@ -6,7 +6,8 @@
  * production is gated by V1_PROJECT_PLAN.md §7.
  */
 
-import type { App } from 'aws-cdk-lib';
+import { PermissionsBoundary, type App } from 'aws-cdk-lib';
+import { BoundedSynthesizer } from './bounded-synthesizer.js';
 import { BackendStack } from './backend-stack.js';
 import { loadEnvironmentConfig, stackEnv } from './config.js';
 import { DnsStack } from './dns-stack.js';
@@ -22,15 +23,48 @@ export interface StagingStacks {
   readonly web: WebStack;
 }
 
+/**
+ * ACM certificates are not shared across accounts, so CloudFront can use only one from the
+ * deploying account. The ARN's region and shape are checked in loadEnvironmentConfig.
+ */
+function checkCertificateAccount(arn: string | undefined, account: string | undefined): void {
+  const owner = arn?.split(':')[4];
+  if (owner !== undefined && account !== undefined && owner !== account) {
+    throw new Error(
+      `Context "webCertificateArn" must be a certificate in the deploying account ${account}; got ${owner}.`,
+    );
+  }
+}
+
 export function createStagingApp(app: App): StagingStacks {
   const config = loadEnvironmentConfig(app.node);
   const env = stackEnv(config);
+  checkCertificateAccount(config.webCertificateArn, env.account);
+  const permissionsBoundary = PermissionsBoundary.fromName('SuasStagingRuntimeBoundary');
+  if (
+    app.node.tryGetContext('deploymentPipeline') === true ||
+    app.node.tryGetContext('deploymentPipeline') === 'true'
+  ) {
+    // Four custom-domain stacks in us-west-2, or the R14.x region-restricted layout (suas #360;
+    // contributor proposal, not released): us-east-2 with an imported CloudFront certificate.
+    const fourStacks = config.region === 'us-west-2' && config.webCertificateArn === undefined;
+    const regionRestricted =
+      config.region === 'us-east-2' && config.webCertificateArn !== undefined;
+    if (!config.customDomains || !(fourStacks || regionRestricted)) {
+      throw new Error(
+        'Deployment pipeline supports only us-west-2 with the four custom-domain stacks, ' +
+          'or us-east-2 with custom domains and an imported web certificate.',
+      );
+    }
+  }
   const prefix = `Suas-${config.name === 'staging' ? 'Staging' : config.name}`;
 
   // Shared by every environment: the hosted zone.
   const dns = config.customDomains
     ? new DnsStack(app, 'Suas-Dns', {
         env,
+        permissionsBoundary,
+        synthesizer: new BoundedSynthesizer(),
         rootDomain: config.rootDomain,
         crossRegionReferences: true,
         description: 'SUAS Route 53 hosted zone and mail records',
@@ -41,6 +75,8 @@ export function createStagingApp(app: App): StagingStacks {
     dns !== undefined && config.webCertificateArn === undefined
       ? new WebCertStack(app, `${prefix}-WebCert`, {
           env: { ...env, region: 'us-east-1' },
+          permissionsBoundary,
+          synthesizer: new BoundedSynthesizer(),
           crossRegionReferences: true,
           zone: dns.zone,
           webHostname: config.webHostname,
@@ -50,6 +86,8 @@ export function createStagingApp(app: App): StagingStacks {
 
   const backend = new BackendStack(app, `${prefix}-Backend`, {
     env,
+    permissionsBoundary,
+    synthesizer: new BoundedSynthesizer(),
     config,
     zone: dns?.zone,
     description:
@@ -60,6 +98,8 @@ export function createStagingApp(app: App): StagingStacks {
 
   const web = new WebStack(app, `${prefix}-Web`, {
     env,
+    permissionsBoundary,
+    synthesizer: new BoundedSynthesizer(),
     crossRegionReferences: webCert !== undefined,
     zone: dns?.zone,
     webHostname: config.webHostname,

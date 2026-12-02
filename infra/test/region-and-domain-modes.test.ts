@@ -6,7 +6,7 @@
 
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tryLoadConfig } from '../../src/config/index.js';
 import { createStagingApp } from '../lib/staging.js';
 import { resolveForValidation } from './helpers.js';
@@ -46,6 +46,10 @@ function apiConfig(backend: Record<string, any>) {
 }
 const distributionConfig = (web: Record<string, any>): Record<string, any> =>
   ofType(web, 'AWS::CloudFront::Distribution')[0]?.Properties?.DistributionConfig;
+
+const PIPELINE_REFUSAL =
+  'Deployment pipeline supports only us-west-2 with the four custom-domain stacks, ' +
+  'or us-east-2 with custom domains and an imported web certificate.';
 
 const DEFAULT_URLS = {
   region: 'us-east-2',
@@ -118,15 +122,8 @@ describe('region-restricted account on default URLs', () => {
     });
   });
 
-  it('keeps the deploy-workflow caps as Fn::If under deploymentPipeline', () => {
-    const { backend } = synth({ ...DEFAULT_URLS, deploymentPipeline: 'true' });
-    const api = JSON.stringify(fn(backend, 'run.sh').ReservedConcurrentExecutions);
-    const worker = JSON.stringify(fn(backend, 'job-worker.handler').ReservedConcurrentExecutions);
-    expect(api).toContain('Fn::If');
-    expect(api).toContain('15');
-    expect(worker).toContain('Fn::If');
-    expect(worker).toContain('2');
-    expect(fn(backend, 'migrate.handler').ReservedConcurrentExecutions).toBe(1);
+  it('refuses this unsupported layout in the deployment workflow', () => {
+    expect(() => synth({ ...DEFAULT_URLS, deploymentPipeline: 'true' })).toThrow(PIPELINE_REFUSAL);
   });
 });
 
@@ -179,5 +176,66 @@ describe('refused contexts', () => {
       { region: 'us-east-2', availabilityZones: 'us-west-2a,us-west-2b' },
       /two us-east-2 zones/,
     );
+  });
+
+  // Review 2026-11-30 (#364): CloudFront takes only an ACM certificate in us-east-1, and ACM
+  // certificates are not shared across accounts, so synth refuses any other ARN.
+  describe('web certificate ARN', () => {
+    const arn = 'arn:aws:acm:us-east-1:123456789012:certificate/0000-1111-2222';
+    const notAcmEast1 = /must be an ACM certificate ARN in us-east-1/;
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('refuses a wrong region, a wrong service and a malformed ARN', () => {
+      refuse({ webCertificateArn: arn.replace('us-east-1', 'us-east-2') }, notAcmEast1);
+      refuse(
+        { webCertificateArn: 'arn:aws:iam::123456789012:server-certificate/web' },
+        notAcmEast1,
+      );
+      refuse(
+        { webCertificateArn: 'arn:aws:acm-pca:us-east-1:123456789012:certificate-authority/0000' },
+        notAcmEast1,
+      );
+      refuse({ webCertificateArn: 'certificate/0000-1111-2222' }, notAcmEast1);
+      refuse({ webCertificateArn: arn.replace('123456789012', '1234') }, notAcmEast1);
+      refuse({ webCertificateArn: `${arn}/extra` }, notAcmEast1);
+    });
+
+    it('refuses a certificate from another account when the deploying account is known', () => {
+      vi.stubEnv('CDK_DEFAULT_ACCOUNT', '210987654321');
+      refuse({ webCertificateArn: arn }, /deploying account 210987654321; got 123456789012/);
+      vi.stubEnv('CDK_DEFAULT_ACCOUNT', '123456789012');
+      expect(() =>
+        createStagingApp(new App({ context: { webCertificateArn: arn } })),
+      ).not.toThrow();
+    });
+  });
+});
+
+describe('deployment workflow layout', () => {
+  const webCertificateArn = 'arn:aws:acm:us-east-1:123456789012:certificate/0000-1111-2222';
+
+  // R14.x region-restricted layout (suas #360; contributor proposal, not released).
+  it('accepts us-east-2 with custom domains and an imported certificate as three stacks', () => {
+    const s = synth({
+      region: 'us-east-2',
+      rootDomain: 'staging.suasqrf.com',
+      webCertificateArn,
+      deploymentPipeline: 'true',
+    });
+    expect(s.stacks.webCert).toBeUndefined();
+    expect(s.stacks.dns?.region).toBe('us-east-2');
+    expect(s.stacks.backend.region).toBe('us-east-2');
+    expect(s.stacks.web.region).toBe('us-east-2');
+    expect(s.backend.Parameters).toHaveProperty('DeploymentMode');
+    expect(distributionConfig(s.web).ViewerCertificate.AcmCertificateArn).toBe(webCertificateArn);
+  });
+
+  it.each<Record<string, string>>([
+    { region: 'us-east-2' },
+    { customDomains: 'false' },
+    { webCertificateArn },
+    { region: 'us-east-1', webCertificateArn },
+  ])('rejects unsupported context %j before synthesizing stacks', (context) => {
+    expect(() => synth({ ...context, deploymentPipeline: 'true' })).toThrow(PIPELINE_REFUSAL);
   });
 });
