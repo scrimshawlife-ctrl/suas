@@ -38,6 +38,8 @@ Resources:
     Type: AWS::IAM::ManagedPolicy
     Properties:
       ManagedPolicyName: SuasCdkExecution
+      # Unchanged since the first bootstrap: a new description would force replacing this named policy.
+      Description: Permissions CloudFormation uses to create the SUAS synthetic-STAGING stacks
       PolicyDocument:
         Version: '2012-10-17'
         Statement:

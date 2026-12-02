@@ -125,6 +125,17 @@ describe('staging privilege boundary', () => {
     expect(accepts({ ...request, 'acm:ValidationMethod': 'EMAIL' })).toBe(false);
     expect(accepts({ ...request, 'aws:RequestedRegion': 'eu-west-1' })).toBe(false);
   });
+  it('keeps the original execution policy description so an existing bootstrap updates in place', () => {
+    // IAM cannot change a managed policy's description, so CloudFormation must replace the policy
+    // when it changes, and a policy with a fixed name cannot be replaced. Accounts bootstrapped
+    // before #361 have this description (read back on 2026-12-02).
+    const resource = readFileSync(file, 'utf8').split(/^  SuasCdkExecutionPolicy:$/m)[1]!;
+    const properties = resource.split(/^      PolicyDocument:$/m)[0]!;
+    expect(properties).toContain('ManagedPolicyName: SuasCdkExecution\n');
+    expect(properties).toMatch(
+      /^      Description: Permissions CloudFormation uses to create the SUAS synthetic-STAGING stacks$/m,
+    );
+  });
   it('keeps policies within IAM size limits and contains no CloudFormation YAML aliases', () => {
     for (const parameters of [DEFAULTS, ...BEDROCK_MATRIX]) {
       const policies = Object.values(loadPolicies(parameters).byName);
