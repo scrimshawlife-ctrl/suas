@@ -73,9 +73,13 @@ test.describe('deployed public boundary', () => {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const response = await request.post('/api/v0/auth/challenges', {
         data: {
-          tenant_id: '00000000-0000-4000-8000-000000000001',
+          // Not the sign-up tenant, so the address can never sign up and no code is sent,
+          // with or without the public demo (src/http/routes/auth.ts tenantForSignIn).
+          tenant_id: '00000000-0000-4000-8000-0000000000ff',
           destination,
           method: 'EMAIL_OTP',
+          // Required with SUAS_PUBLIC_DEMO=enabled (R16.3), optional otherwise.
+          demo_acknowledged: true,
         },
       });
       if (response.status() === 429) {
