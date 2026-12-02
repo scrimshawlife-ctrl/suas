@@ -226,6 +226,50 @@ describe('staging privilege boundary', () => {
     expect(JSON.stringify(publish.Condition.StringEquals)).toContain('aws:SourceAccount');
     expect(JSON.stringify(publish.Condition.ArnLike)).toContain('alarm:Suas-');
   });
+  it('scopes secret grants to the names CloudFormation actually generates', () => {
+    // An unnamed AWS::SecretsManager::Secret is named `<first 27 characters of its logical
+    // id>-<12 random>`, with no stack prefix (read back from the region-restricted account,
+    // 2026-12-02). A grant on `Suas-Staging-Backend-*` matches none of them.
+    const secretArn = (pattern: string) =>
+      `arn:\${AWS::Partition}:secretsmanager:*:\${AWS::AccountId}:secret:${pattern}`;
+    const sampleArn = (logicalId: string) =>
+      secretArn(`${logicalId.slice(0, 27)}-AbCdEfGhIjKl-XyZ123`);
+    const globMatches = (glob: string, value: string) =>
+      new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(
+        value,
+      );
+    const patterns = (statement: any): string[] =>
+      [statement.Resource].flat().map((r: any) => (typeof r === 'string' ? r : r['Fn::Sub']));
+
+    for (const parameters of [DEFAULTS, ...BEDROCK_MATRIX]) {
+      const { byName, statements: all } = loadPolicies(parameters);
+      const generated = all.filter((s) => s.Sid === 'GeneratedSecrets');
+      expect(generated).toHaveLength(1);
+      const runtime = byName.SuasStagingRuntimeBoundary!.find((s) => s.Sid === 'RuntimeSecrets');
+      for (const pattern of [...patterns(generated[0]), ...patterns(runtime)]) {
+        expect(pattern).not.toMatch(/secret:\*?$/);
+      }
+
+      const s = synthesize({ deploymentPipeline: 'true', vaSandbox: 'true' });
+      const secrets = s.backend.findResources('AWS::SecretsManager::Secret');
+      expect(Object.keys(secrets).length).toBeGreaterThanOrEqual(5);
+      for (const [logicalId, secret] of Object.entries(secrets)) {
+        expect(secret.Properties.Name).toBeUndefined();
+        expect(patterns(generated[0]).some((p) => globMatches(p, sampleArn(logicalId)))).toBe(true);
+      }
+
+      // The email relay reads its key at run time, so the boundary must allow that one secret.
+      const relay = Object.values(s.backend.findResources('AWS::Lambda::Function')).find(
+        (f: any) => f.Properties.Environment?.Variables?.SUAS_EMAIL_SECRET_ID !== undefined,
+      );
+      const relaySecret = relay!.Properties.Environment.Variables.SUAS_EMAIL_SECRET_ID.Ref;
+      expect(Object.keys(secrets)).toContain(relaySecret);
+      expect(patterns(runtime).some((p) => globMatches(p, sampleArn(relaySecret)))).toBe(true);
+      for (const other of Object.keys(secrets).filter((id) => id !== relaySecret)) {
+        expect(patterns(runtime).some((p) => globMatches(p, sampleArn(other)))).toBe(false);
+      }
+    }
+  });
 });
 
 describe('region-restricted bootstrap and Bedrock grants', () => {
