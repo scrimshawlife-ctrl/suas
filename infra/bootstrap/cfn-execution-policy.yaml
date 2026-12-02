@@ -338,8 +338,16 @@ Resources:
               - secretsmanager:GetResourcePolicy
               - secretsmanager:TagResource
               - secretsmanager:UntagResource
+            # CloudFormation names an unnamed secret `<first 27 characters of its logical id>-<random>`,
+            # with no stack prefix, so each generated secret is listed by that name. VaVerifyApiKey is the
+            # stack-managed VA key from before #364; it is listed so the update can delete it.
             Resource:
-              Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:Suas-Staging-Backend-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:SessionSecretC41FBD23-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:FingerprintKeySecret361CDBB-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:ScryApiTokenSecret97DE29A4-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:EmailRelayApiKey3F45549A-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:SuasStagingBackendDatabaseS-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:VaVerifyApiKey1D586D74-*
             Condition:
               StringEquals:
                 aws:RequestedRegion:
@@ -613,7 +621,7 @@ Resources:
               - secretsmanager:GetSecretValue
               - secretsmanager:DescribeSecret
             Resource:
-              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:Suas-Staging-Backend-EmailRelay*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:EmailRelayApiKey3F45549A-*
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:suas/staging/*
             Condition:
               StringEquals:
