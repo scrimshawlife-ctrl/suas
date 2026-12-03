@@ -574,6 +574,22 @@ Resources:
               - iam:ListEntitiesForPolicy
             Resource:
               - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/SuasStagingRuntimeBoundary
+          # API Gateway sets up the stage's access-log delivery with the caller's credentials.
+          # These actions have no resource-level scope.
+          - Sid: AccessLogDelivery
+            Effect: Allow
+            Action:
+              - logs:CreateLogDelivery
+              - logs:GetLogDelivery
+              - logs:UpdateLogDelivery
+              - logs:DeleteLogDelivery
+              - logs:ListLogDeliveries
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:RequestedRegion:
+                  - Ref: StagingRegion
+                  - us-east-1
           - Sid: HttpApi
             Effect: Allow
             Action:

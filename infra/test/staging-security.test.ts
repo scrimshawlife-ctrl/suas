@@ -373,6 +373,14 @@ describe('staging privilege boundary', () => {
         `arn:\${AWS::Partition}:logs:*:${acct}:log-group:Suas-Staging-Backend-ApiFunctionLogs0D7A2434-VagNYjsqng7k`,
       ],
       ['iam:GetPolicy', `arn:\${AWS::Partition}:iam::${acct}:policy/SuasStagingRuntimeBoundary`],
+      // API Gateway sets up a stage's access-log delivery with the caller's credentials. Without
+      // these, a stage update fails part-way with "The settings for the Route with key ... does
+      // not exist", and its rollback with "not authorized to perform: logs:CreateLogDelivery".
+      ['logs:CreateLogDelivery', '*'],
+      ['logs:UpdateLogDelivery', '*'],
+      ['logs:DeleteLogDelivery', '*'],
+      ['logs:GetLogDelivery', '*'],
+      ['logs:ListLogDeliveries', '*'],
       [
         'iam:ListEntitiesForPolicy',
         `arn:\${AWS::Partition}:iam::${acct}:policy/SuasStagingRuntimeBoundary`,
