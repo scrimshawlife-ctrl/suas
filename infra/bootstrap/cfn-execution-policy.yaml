@@ -122,6 +122,7 @@ Resources:
               - lambda:DeleteFunction
               - lambda:GetFunction*
               - lambda:UpdateFunction*
+              - lambda:GetRuntimeManagementConfig
               - lambda:PublishVersion
               - lambda:ListVersionsByFunction
               - lambda:AddPermission
@@ -321,8 +322,10 @@ Resources:
               - sns:GetSubscriptionAttributes
               - sns:SetSubscriptionAttributes
               - sns:Unsubscribe
+            # SNS authorizes these on the topic or on the subscription ARN, `<topic ARN>:<id>`.
             Resource:
-              Fn::Sub: arn:${AWS::Partition}:sns:*:${AWS::AccountId}:Suas-Staging-Alarms
+              - Fn::Sub: arn:${AWS::Partition}:sns:*:${AWS::AccountId}:Suas-Staging-Alarms
+              - Fn::Sub: arn:${AWS::Partition}:sns:*:${AWS::AccountId}:Suas-Staging-Alarms:*
             Condition:
               StringEquals:
                 aws:RequestedRegion:
@@ -390,6 +393,35 @@ Resources:
               - ssm:GetParameters
             Resource:
               - Fn::Sub: arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/hnb659fds/version
+            Condition:
+              StringEquals:
+                aws:RequestedRegion:
+                  - Ref: StagingRegion
+                  - us-east-1
+          # Lambda code and layer content that CDK publishes; CloudFormation fetches it with this role.
+          - Sid: PublishedAssets
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:GetObjectVersion
+            Resource:
+              - Fn::Sub: arn:${AWS::Partition}:s3:::cdk-hnb659fds-assets-${AWS::AccountId}-*/*
+            Condition:
+              StringEquals:
+                s3:ResourceAccount:
+                  Ref: AWS::AccountId
+                aws:RequestedRegion:
+                  - Ref: StagingRegion
+                  - us-east-1
+          # The AWS CLI layers of the web stack's BucketDeployments.
+          - Sid: DeploymentLayers
+            Effect: Allow
+            Action:
+              - lambda:PublishLayerVersion
+              - lambda:GetLayerVersion
+              - lambda:DeleteLayerVersion
+            Resource:
+              - Fn::Sub: arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:layer:Site*AwsCliLayer*
             Condition:
               StringEquals:
                 aws:RequestedRegion:
@@ -521,6 +553,27 @@ Resources:
                 aws:RequestedRegion:
                   - Ref: StagingRegion
                   - us-east-1
+          # Reads the Logs and IAM handlers make on create; they tolerate a denial today.
+          - Sid: HandlerReads
+            Effect: Allow
+            Action:
+              - logs:DescribeResourcePolicies
+              - logs:DescribeIndexPolicies
+            Resource:
+              - Fn::Sub: arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:Suas-*
+              - Fn::Sub: arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/Suas-*
+            Condition:
+              StringEquals:
+                aws:RequestedRegion:
+                  - Ref: StagingRegion
+                  - us-east-1
+          - Sid: BoundaryRead
+            Effect: Allow
+            Action:
+              - iam:GetPolicy
+              - iam:ListEntitiesForPolicy
+            Resource:
+              - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/SuasStagingRuntimeBoundary
           - Sid: HttpApi
             Effect: Allow
             Action:
@@ -529,6 +582,8 @@ Resources:
               - apigateway:PATCH
               - apigateway:PUT
               - apigateway:DELETE
+              - apigateway:TagResource
+              - apigateway:UntagResource
             Resource:
               - Fn::Sub: arn:${AWS::Partition}:apigateway:*::/apis*
               - Fn::Sub: arn:${AWS::Partition}:apigateway:*::/domainnames*
@@ -664,6 +719,8 @@ Resources:
               - s3:ListBucketVersions
               - s3:PutObjectTagging
               - s3:GetObjectTagging
+              # The auto-delete helper reads the bucket's aws-cdk:auto-delete-objects tag.
+              - s3:GetBucketTagging
             Resource:
               - Fn::Sub: arn:${AWS::Partition}:s3:::suas-staging-*
               - Fn::Sub: arn:${AWS::Partition}:s3:::suas-staging-*/*
