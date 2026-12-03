@@ -327,6 +327,83 @@ describe('staging privilege boundary', () => {
       expect(patterns).not.toContain('*');
     }
   });
+  it('grants the calls CloudFormation made while deploying the staging stacks', () => {
+    // Each call was denied to the execution role on 2026-12-03, on Suas-Staging-Backend or on a
+    // throwaway probe stack built from the same resource types under these policies.
+    const acct = '${AWS::AccountId}';
+    const calls: [string, string][] = [
+      // Lambda code and layer content are fetched from the CDK assets bucket.
+      [
+        's3:GetObject',
+        `arn:\${AWS::Partition}:s3:::cdk-hnb659fds-assets-${acct}-us-east-2/7b6dc467.zip`,
+      ],
+      [
+        's3:GetObjectVersion',
+        `arn:\${AWS::Partition}:s3:::cdk-hnb659fds-assets-${acct}-us-west-2/7b6dc467.zip`,
+      ],
+      [
+        'lambda:GetRuntimeManagementConfig',
+        `arn:\${AWS::Partition}:lambda:*:${acct}:function:Suas-Staging-Backend-EmailRelayFunction9CAE0345-uwDyvBRz4hNz`,
+      ],
+      [
+        'lambda:PublishLayerVersion',
+        `arn:\${AWS::Partition}:lambda:*:${acct}:layer:SiteFilesAwsCliLayer5D1C20DE`,
+      ],
+      [
+        'lambda:DeleteLayerVersion',
+        `arn:\${AWS::Partition}:lambda:*:${acct}:layer:SiteAssetsAwsCliLayerB2FA4609:1`,
+      ],
+      ['apigateway:TagResource', 'arn:${AWS::Partition}:apigateway:*::/apis/ye48gw9p52/stages'],
+      // SNS authorizes subscription calls on the topic and on `<topic>:<subscription id>`.
+      ['sns:Unsubscribe', `arn:\${AWS::Partition}:sns:*:${acct}:Suas-Staging-Alarms`],
+      [
+        'sns:Unsubscribe',
+        `arn:\${AWS::Partition}:sns:*:${acct}:Suas-Staging-Alarms:2519316d-46a1-4dbb-86f3-f2ea446629ad`,
+      ],
+      [
+        'sns:GetSubscriptionAttributes',
+        `arn:\${AWS::Partition}:sns:*:${acct}:Suas-Staging-Alarms:2519316d-46a1-4dbb-86f3-f2ea446629ad`,
+      ],
+      [
+        'logs:DescribeIndexPolicies',
+        `arn:\${AWS::Partition}:logs:*:${acct}:log-group:Suas-Staging-Backend-ApiFunctionLogs0D7A2434-VagNYjsqng7k`,
+      ],
+      [
+        'logs:DescribeResourcePolicies',
+        `arn:\${AWS::Partition}:logs:*:${acct}:log-group:Suas-Staging-Backend-ApiFunctionLogs0D7A2434-VagNYjsqng7k`,
+      ],
+      ['iam:GetPolicy', `arn:\${AWS::Partition}:iam::${acct}:policy/SuasStagingRuntimeBoundary`],
+    ];
+    const globMatches = (glob: string, value: string) =>
+      new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(
+        value,
+      );
+    const grants = (statement: any, action: string, arn: string) =>
+      statement.Effect === 'Allow' &&
+      actions(statement).some((a) => globMatches(a, action)) &&
+      [statement.Resource]
+        .flat()
+        .map((r: any) => (typeof r === 'string' ? r : r['Fn::Sub']))
+        .some((r: string) => r === '*' || globMatches(r, arn));
+
+    for (const parameters of [DEFAULTS, ...BEDROCK_MATRIX]) {
+      const { byName } = loadPolicies(parameters);
+      const execution = ['SuasCdkExecution', 'SuasCdkServices', 'SuasCdkEdge'].flatMap(
+        (name) => byName[name]!,
+      );
+      for (const [action, arn] of calls) {
+        expect(
+          execution.some((s) => grants(s, action, arn)),
+          `${action} on ${arn}`,
+        ).toBe(true);
+      }
+      // The auto-delete helper reads the bucket tag under the runtime boundary.
+      const site = `arn:\${AWS::Partition}:s3:::suas-staging-web-sitebucket397a1860-vszagofrqkha`;
+      expect(
+        byName.SuasStagingRuntimeBoundary!.some((s) => grants(s, 's3:GetBucketTagging', site)),
+      ).toBe(true);
+    }
+  });
 });
 
 describe('region-restricted bootstrap and Bedrock grants', () => {
