@@ -571,6 +571,7 @@ Resources:
             Effect: Allow
             Action:
               - iam:GetPolicy
+              - iam:ListEntitiesForPolicy
             Resource:
               - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/SuasStagingRuntimeBoundary
           - Sid: HttpApi

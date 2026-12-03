@@ -373,6 +373,10 @@ describe('staging privilege boundary', () => {
         `arn:\${AWS::Partition}:logs:*:${acct}:log-group:Suas-Staging-Backend-ApiFunctionLogs0D7A2434-VagNYjsqng7k`,
       ],
       ['iam:GetPolicy', `arn:\${AWS::Partition}:iam::${acct}:policy/SuasStagingRuntimeBoundary`],
+      [
+        'iam:ListEntitiesForPolicy',
+        `arn:\${AWS::Partition}:iam::${acct}:policy/SuasStagingRuntimeBoundary`,
+      ],
     ];
     const globMatches = (glob: string, value: string) =>
       new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(
