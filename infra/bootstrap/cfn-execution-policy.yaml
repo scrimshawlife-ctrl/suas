@@ -382,6 +382,19 @@ Resources:
                 aws:RequestedRegion:
                   - Ref: StagingRegion
                   - us-east-1
+          # Every CDK stack's BootstrapVersion parameter; CloudFormation reads it with this role.
+          - Sid: BootstrapVersion
+            Effect: Allow
+            Action:
+              - ssm:GetParameter
+              - ssm:GetParameters
+            Resource:
+              - Fn::Sub: arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/hnb659fds/version
+            Condition:
+              StringEquals:
+                aws:RequestedRegion:
+                  - Ref: StagingRegion
+                  - us-east-1
           - Sid: Scheduler
             Effect: Allow
             Action:
