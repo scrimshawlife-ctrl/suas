@@ -281,6 +281,52 @@ describe('staging privilege boundary', () => {
       }
     }
   });
+  it('lets CloudFormation resolve every SSM-typed stack parameter', () => {
+    // CloudFormation reads an `AWS::SSM::Parameter::Value` parameter's default with the
+    // execution role when it creates a change set. Every CDK stack has one, `BootstrapVersion`
+    // (`/cdk-bootstrap/hnb659fds/version`); without a grant, every diff and deploy fails with
+    // "not authorized to perform: ssm:GetParameters" (region-restricted account, 2026-12-03).
+    const globMatches = (glob: string, value: string) =>
+      new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(
+        value,
+      );
+    const s = synthesize({ deploymentPipeline: 'true', vaSandbox: 'true' });
+    const names = new Set<string>();
+    for (const template of [s.dns, s.webCert, s.backend, s.web]) {
+      for (const parameter of Object.values<any>(template.toJSON().Parameters ?? {})) {
+        if (String(parameter.Type).startsWith('AWS::SSM::Parameter::Value')) {
+          names.add(parameter.Default);
+        }
+      }
+    }
+    expect([...names].sort()).toEqual([
+      '/cdk-bootstrap/hnb659fds/version',
+      '/suas/staging/email-from',
+      '/suas/staging/fixture-mailbox',
+      '/suas/staging/fixture-registry',
+    ]);
+
+    for (const parameters of [DEFAULTS, ...BEDROCK_MATRIX]) {
+      const { byName } = loadPolicies(parameters);
+      const execution = ['SuasCdkExecution', 'SuasCdkServices', 'SuasCdkEdge'].flatMap(
+        (name) => byName[name]!,
+      );
+      const readers = execution.filter(
+        (st) => st.Effect === 'Allow' && actions(st).includes('ssm:GetParameters'),
+      );
+      const patterns = readers.flatMap((st) =>
+        [st.Resource].flat().map((r: any) => (typeof r === 'string' ? r : r['Fn::Sub'])),
+      );
+      for (const name of names) {
+        const arn = `arn:\${AWS::Partition}:ssm:${parameters.StagingRegion}:\${AWS::AccountId}:parameter${name}`;
+        expect(
+          patterns.some((p) => globMatches(p, arn)),
+          `${name} under ${JSON.stringify(parameters)}`,
+        ).toBe(true);
+      }
+      expect(patterns).not.toContain('*');
+    }
+  });
 });
 
 describe('region-restricted bootstrap and Bedrock grants', () => {
