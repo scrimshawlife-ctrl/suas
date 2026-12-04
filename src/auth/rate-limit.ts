@@ -78,7 +78,7 @@ export interface RateLimitOutcome {
 }
 
 /**
- * Count one attempt against a fixed window and report whether it is allowed.
+ * Count `units` attempts (one by default) against a fixed window and report whether they fit.
  *
  * The window start is computed in the database from `now()`, so instances with
  * skewed clocks share one window boundary. A plaintext counter for the same window, written
@@ -92,6 +92,7 @@ export async function consumeRateLimit(
   db: Queryable,
   policy: RateLimitPolicy,
   subject: RateLimitSubject,
+  units = 1,
 ): Promise<RateLimitOutcome> {
   const result = await db.query<{ count: number; retry_after: number }>(
     `WITH window_bounds AS (
@@ -105,7 +106,7 @@ export async function consumeRateLimit(
      ),
      bumped AS (
        INSERT INTO auth_rate_limits (bucket, subject, window_start, count)
-       SELECT $1, $2, window_start, 1 + (SELECT COALESCE(sum(count), 0) FROM legacy)::int
+       SELECT $1, $2, window_start, $5::int + (SELECT COALESCE(sum(count), 0) FROM legacy)::int
        FROM window_bounds
        ON CONFLICT (bucket, subject, window_start)
          DO UPDATE SET count = auth_rate_limits.count + EXCLUDED.count, updated_at = now()
@@ -115,7 +116,7 @@ export async function consumeRateLimit(
             ceil(extract(epoch FROM (window_start + make_interval(secs => $3)) - now()))::int
               AS retry_after
      FROM bumped`,
-    [policy.bucket, subject.key, policy.windowSeconds, subject.legacy],
+    [policy.bucket, subject.key, policy.windowSeconds, subject.legacy, units],
   );
 
   const row = result.rows[0];
@@ -132,13 +133,14 @@ export async function consumeRateLimit(
 }
 
 /**
- * Report whether one more attempt would be allowed, without counting it. Same window as
+ * Report whether `units` more attempts would be allowed, without counting them. Same window as
  * `consumeRateLimit`, with a not-yet-folded plaintext counter added in.
  */
 export async function readRateLimit(
   db: Queryable,
   policy: RateLimitPolicy,
   subject: RateLimitSubject,
+  units = 1,
 ): Promise<RateLimitOutcome> {
   const result = await db.query<{ count: number; retry_after: number }>(
     `WITH window_bounds AS (
@@ -160,7 +162,7 @@ export async function readRateLimit(
   }
 
   return {
-    allowed: row.count < policy.limit,
+    allowed: row.count + units <= policy.limit,
     count: row.count,
     limit: policy.limit,
     retryAfterSeconds: Math.max(row.retry_after, 1),

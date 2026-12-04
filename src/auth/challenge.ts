@@ -377,15 +377,18 @@ interface ChallengeRow {
   expires_at: Date;
 }
 
-/** Live challenges compared per verify: well above the issue limit, so none is crowded out. */
-const VERIFY_LIVE_CHALLENGE_SCAN = 10;
+/**
+ * Live challenges compared per verify. Three issues per fixed 15-minute window and a 15-minute
+ * TTL leave at most six live codes, spread across two windows.
+ */
+const VERIFY_LIVE_CHALLENGE_SCAN = 6;
 
 /**
  * Verify a challenge and return the authenticated user.
  *
- * Any live code for the address verifies, newest first (R19.6, proposed). One transaction locks
- * every live row `FOR UPDATE`, so two verifies of one challenge give at most one consumption
- * (AUTH.md §3), and verifies of one address check and spend the budget one at a time.
+ * Any live code for the address verifies, newest first (R19.6, proposed). A miss spends one
+ * budget unit per code compared, so a window allows at most CHALLENGE_VERIFY_LIMIT comparisons.
+ * Live rows are locked `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3).
  */
 export async function verifyChallenge(
   deps: ChallengeServiceDeps,
@@ -404,6 +407,10 @@ export async function verifyChallenge(
   const budgetSubject = rateLimitSubject(deps.sessionSecret, verifyPolicy.bucket, destination);
 
   const outcome = await withTransaction(deps.pool, async (tx) => {
+    // Serializes check-and-spend per address, whether or not any code is live.
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `${verifyPolicy.bucket}:${budgetSubject.key}`,
+    ]);
     const result = await tx.query<ChallengeRow>(
       `SELECT auth_challenge_id, user_id, secret_hash, status, attempts, max_attempts, expires_at
        FROM auth_challenges
@@ -416,8 +423,9 @@ export async function verifyChallenge(
     );
     const live = result.rows;
 
-    // Read under the row locks, so parallel guesses cannot all pass one remaining unit.
-    const budget = await readRateLimit(tx, verifyPolicy, budgetSubject);
+    // Refused before any compare unless the budget covers every live code (one unit with none).
+    const units = Math.max(live.length, 1);
+    const budget = await readRateLimit(tx, verifyPolicy, budgetSubject, units);
     if (!budget.allowed) {
       throw new RateLimitExceededError(verifyPolicy.bucket, budget.retryAfterSeconds);
     }
@@ -431,7 +439,7 @@ export async function verifyChallenge(
           ? undefined
           : { tenantId: enrolled.tenantId, userId: enrolled.userId };
       if (stagingFixturePrincipalRefused(deps.stagingAccess, principal)) {
-        await consumeRateLimit(tx, verifyPolicy, budgetSubject);
+        await consumeRateLimit(tx, verifyPolicy, budgetSubject, units);
         return 'REFUSED' as const;
       }
     }
@@ -440,7 +448,8 @@ export async function verifyChallenge(
       credentialMatches(deps.sessionSecret, input.secret, row.secret_hash),
     );
     if (challenge === undefined) {
-      // A miss counts against every live row (each revoked at max_attempts) and the budget.
+      // A miss counts against every live row (each revoked at max_attempts) and spends a budget
+      // unit per code compared.
       await tx.query(
         `UPDATE auth_challenges
            SET attempts = attempts + 1,
@@ -448,7 +457,7 @@ export async function verifyChallenge(
          WHERE auth_challenge_id = ANY($1::uuid[])`,
         [live.map((row) => row.auth_challenge_id)],
       );
-      await consumeRateLimit(tx, verifyPolicy, budgetSubject);
+      await consumeRateLimit(tx, verifyPolicy, budgetSubject, units);
       return 'MISS' as const;
     }
 

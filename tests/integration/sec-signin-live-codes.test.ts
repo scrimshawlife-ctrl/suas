@@ -126,6 +126,53 @@ describe('TEST: live codes and the failed-verify budget', () => {
     );
     expect(rows.rows).toEqual([{ attempts: CHALLENGE_VERIFY_LIMIT.value }]);
   });
+
+  /** Issues `count` codes, clearing the issue budget (3 per window) so more can be live. */
+  async function issueLiveCodes(email: string, count: number): Promise<string[]> {
+    const codes: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      await appPool(app).query(
+        `DELETE FROM auth_rate_limits WHERE bucket = 'auth.challenge.issue'`,
+      );
+      codes.push(await issueCode(email));
+    }
+    return codes;
+  }
+
+  const attemptsOf = async (email: string) =>
+    (
+      await appPool(app).query<{ attempts: number }>(
+        'SELECT attempts FROM auth_challenges WHERE destination = $1 ORDER BY issued_at',
+        [email],
+      )
+    ).rows.map((row) => row.attempts);
+
+  it('a miss over three live codes spends three units, so a second miss is refused', async () => {
+    const email = await enrol();
+    await issueLiveCodes(email, 3);
+    expect((await verify(email, WRONG)).statusCode).toBe(401);
+    // 3 of 5 units spent; the next miss would compare three more codes.
+    expect((await verify(email, WRONG)).statusCode).toBe(429);
+    expect(await attemptsOf(email)).toEqual([1, 1, 1]);
+  });
+
+  it('with six live codes a guess is refused before any compare', async () => {
+    const email = await enrol();
+    const codes = await issueLiveCodes(email, 6);
+    expect((await verify(email, WRONG)).statusCode).toBe(429);
+    expect((await verify(email, codes[0] ?? '')).statusCode).toBe(429);
+    expect(await attemptsOf(email)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('parallel wrong guesses with no live code are serialized per address', async () => {
+    const email = await enrol();
+    const guesses = await Promise.all(
+      Array.from({ length: CHALLENGE_VERIFY_LIMIT.value + 1 }, () => verify(email, WRONG)),
+    );
+    const statuses = guesses.map((response) => response.statusCode);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(CHALLENGE_VERIFY_LIMIT.value);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
+  });
 });
 
 describe('STAGING public demo: a PHONE_OTP issue', () => {
