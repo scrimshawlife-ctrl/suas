@@ -2393,6 +2393,8 @@ export interface components {
         };
         ChatMessageSent: components["schemas"]["ChatMessage"] & {
             replayed: boolean;
+            /** @description R19.7 (D-071, proposal; not released). Present only when the stored message body has crisis language: the immediate-resource copy from the same source as GET /api/v0/immediate-resources (D-012), as in the intake turn. Sent to the sender only, on a replay too; never in the push to the other participant. */
+            notice?: string;
         };
         ChatMessagePage: {
             messages: components["schemas"]["ChatMessage"][];

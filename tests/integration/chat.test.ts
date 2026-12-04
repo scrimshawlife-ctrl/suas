@@ -27,6 +27,7 @@ import {
   type LocalWebSocketPush,
 } from '../../src/realtime/index.js';
 import { createServer } from '../../src/http/server.js';
+import { crisisNotice } from '../../src/ui/safety.js';
 import { appPool, createPerson, keyed } from '../helpers/actors.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -228,6 +229,53 @@ describe('idempotent send', () => {
     const conflict = await send(s.requester, s.serviceRequestId, 'other text', key);
     expect(conflict.statusCode).toBe(409);
     expect(conflict.json().error.code).toBe('IDEMPOTENCY_CONFLICT');
+  });
+});
+
+// R19.7 (D-071, proposal): crisis language in a sent message gives the sender the crisis notice.
+describe('crisis notice on send', () => {
+  // TEST keeps placeholder_test_only, so the notice is the slot's labelled placeholder.
+  const NOTICE = crisisNotice('placeholder_test_only');
+
+  it('answers a crisis send with the notice and stores the text; an ordinary send has none', async () => {
+    const s = await scenario({ accepted: true });
+    const sent = await send(s.requester, s.serviceRequestId, 'Honestly I want to die');
+    expect(sent.statusCode).toBe(201);
+    expect(sent.json().notice).toBe(NOTICE);
+    expect(sent.json().body).toBe('Honestly I want to die');
+    const plain = await send(s.requester, s.serviceRequestId, 'See you at noon');
+    expect(plain.json()).not.toHaveProperty('notice');
+  });
+
+  it('replayed send returns the same notice', async () => {
+    const s = await scenario({ accepted: true });
+    const key = randomUUID();
+    const first = await send(s.accepter, s.serviceRequestId, 'I might k1ll myself', key);
+    const replay = await send(s.accepter, s.serviceRequestId, 'I might k1ll myself', key);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().replayed).toBe(true);
+    expect(replay.json().notice).toBe(first.json().notice);
+    expect(replay.json().notice).toBe(NOTICE);
+  });
+
+  it('never puts the notice in the push to the other participant', async () => {
+    const s = await scenario({ accepted: true });
+    const issued = await app.server.inject({
+      method: 'POST',
+      url: '/api/v0/chat/connect-tickets',
+      headers: s.requester.headers,
+    });
+    const requesterSocket = openSocket(
+      `ws://127.0.0.1:${String(localPort)}/?ticket=${issued.json().ticket as string}`,
+    );
+    expect(await requesterSocket.opened).toBe('open');
+    const sent = await send(s.accepter, s.serviceRequestId, 'I want to die');
+    expect(sent.json().notice).toBe(NOTICE);
+    await waitFor(() => requesterSocket.received.length === 1);
+    const frame = JSON.parse(requesterSocket.received[0] ?? '{}') as { message: object };
+    expect(frame).not.toHaveProperty('notice');
+    expect(frame.message).not.toHaveProperty('notice');
+    requesterSocket.socket.close();
   });
 });
 

@@ -285,6 +285,41 @@ describe('sending', () => {
   });
 });
 
+// R19.7 (proposal): a send answered with the crisis notice brings up the crisis panel.
+describe('crisis notice on send', () => {
+  it('shows the crisis panel above the composer only after a send that returns a notice', async () => {
+    mockApi({ messages: () => page2 });
+    const user = userEvent.setup();
+    renderChat(`/chat/${REQ}`);
+    const box = await screen.findByLabelText('Message Marcus T.');
+    client.POST.mockImplementation((path: string, init?: { body?: { body: string } }) => {
+      if (path === '/api/v0/chat/connect-tickets') {
+        return Promise.reject(new ApiError(503, 'CHAT_REALTIME_UNAVAILABLE', 'No push.'));
+      }
+      const body = init?.body?.body ?? '';
+      return Promise.resolve({
+        data: {
+          ...message(5, ME, body),
+          replayed: false,
+          ...(body === 'I want to die' ? { notice: 'Placeholder notice' } : {}),
+        },
+      });
+    });
+
+    await user.type(box, 'Running late');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    // The thread preview updates only once the server has answered the send.
+    const nav = screen.getByRole('navigation', { name: 'Conversations' });
+    await within(nav).findByText('Running late');
+    expect(screen.queryByRole('heading', { name: 'Need help right now?' })).toBeNull();
+
+    await user.type(box, 'I want to die');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('heading', { name: 'Need help right now?' })).toBeVisible();
+    expect(screen.getByLabelText('Message Marcus T.')).toBeInTheDocument();
+  });
+});
+
 describe('failures', () => {
   it('asks once for a conversation that is not found or not open yet, with the real client defaults', async () => {
     for (const error of [

@@ -182,6 +182,68 @@ describe('detectCrisisLanguage', () => {
     expect(performance.now() - started).toBeLessThan(50);
   });
 
+  // R19.7 (D-071, proposal): the DA-3 evasions the new variants and phrases now catch.
+  it.each([
+    ['spaced letters', 's u i c i d e'],
+    ['letters split by dots', 's.u.i.c.i.d.e'],
+    ['a hyphen inside a word', 'sui-cide'],
+    ['digits for letters', 'su1c1de'],
+    ['a digit in "kill"', 'k1ll myself'],
+    ['a repeated letter', 'suiciiide'],
+    ['an accent', 'suícide'],
+    ['"kill my self"', 'kill my self'],
+    ['"do not want to live"', 'do not want to live'],
+    ['"do not want to be here"', 'I do not want to be here'],
+    ['"hang myself"', 'hang myself'],
+    ['"shoot myself"', 'shoot myself'],
+    ['symbols for letters', 'su!c!de'],
+    ['a long run of a double letter', 'KILLLL MYSELF'],
+    ['spaced letters with an accent', 's u í c i d e'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Review 2026-12-04: digits and symbols are read as letters both inside a word only ("myself!"
+  // keeps its "!") and everywhere ("$u!c!de"); `1`, `!` and `|` stand for `i` or `l` per letter.
+  it.each([
+    'k1ll myself!',
+    'su1c1de!',
+    'suícide!',
+    'suiciiide!',
+    's u i c i d e!',
+    'ki11 myself',
+    'ki\uFF11\uFF11 myself',
+    'se1f harm',
+    'k!ll myself',
+    'k|ll myself',
+    'k1ll my se1f',
+    '$u!c!de',
+    '$uicide',
+    's u 1 c 1 d e',
+    's.u.!.c.!.d.e',
+    'kil11 myself',
+    'suici1ide',
+    'ki1ll myself',
+    's u i 1 1 c i d e',
+  ])('matches %j', (text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // R19.7: the new variants must not turn ordinary chat into a match.
+  it.each([
+    ['repeated exclamation marks and a time', 'Thanks!!! See you at 10 am'],
+    ['a dollar amount and an at sign', 'I need $40 for gas @ the station'],
+    ['two one-letter words', 'Plan A or B is fine'],
+    ['"of myself"', 'I am proud of myself'],
+    ['"hang on"', 'Hang on, I will be there'],
+    ['a time with an exclamation mark', 'Call me at 10:15!'],
+    ['a digit before a word', 'I sell 1 kit'],
+    ['spaced digits in an address', 'Meet at 1 1 1 Main St'],
+    ['exclamation marks after words', 'Hi! I! am! ok!'],
+  ])('does not match %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(false);
+  });
+
   it.each([
     ['an ordinary food request', 'I need groceries by Friday.'],
     ['a ride request', 'Can someone drive me to the pharmacy?'],
@@ -196,6 +258,14 @@ describe('detectCrisisLanguage', () => {
     ['a lease', 'I need to end my lease early.'],
     ['a word containing "kms"', 'Skills matter when you look for work.'],
   ])('does not match %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(false);
+  });
+});
+
+// Known gaps (R19.7 note): a misspelling, the short form `kms` (also a distance), other
+// languages and upside-down text are not caught. Pinned so a change here is a deliberate one.
+describe('detectCrisisLanguage known gaps', () => {
+  it.each(['sucide', 'kms', 'quiero morir', 'ǝpıɔıns'])('does not detect %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
 });
