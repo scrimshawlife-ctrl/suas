@@ -4756,7 +4756,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
-            /** @description ALREADY_CLAIMED: someone else accepted first. HELPER_ACCEPT_LIMIT: the caller already holds 3 requests that are not finished (CLOSED, CANCELLED, EXPIRED or UNFULFILLABLE); proposal R19.2 / D-068, not released. */
+            /** @description ALREADY_CLAIMED: someone else accepted first. HELPER_ACCEPT_LIMIT: the caller already holds 3 requests in ACCEPTED or IN_PROGRESS in their cases' current cycles (FULFILLED, CONFIRMED and ESCALATED do not count); proposal R19.2 / D-068, not released. */
             409: {
                 headers: {
                     [name: string]: unknown;

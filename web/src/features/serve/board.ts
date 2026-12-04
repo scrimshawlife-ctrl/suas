@@ -94,7 +94,7 @@ export type AcceptFailure =
 export const TAKEN_MESSAGE = 'Someone else took this one.';
 export const GONE_MESSAGE = 'That request is no longer open.';
 export const LIMIT_MESSAGE =
-  "You're already helping with as many requests as one person can hold. Finish or release one first.";
+  "You're already helping with as many requests as one person can hold. Mark one done or release it first.";
 const TRY_AGAIN_MESSAGE = 'That did not go through. Try again.';
 
 /**
