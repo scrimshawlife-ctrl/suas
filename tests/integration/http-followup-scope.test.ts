@@ -1,0 +1,233 @@
+/**
+ * R19.4 (proposed, D-070): on a case shared by two helpers, follow-ups and the contact log
+ * neither bind nor reveal the other helper or their request. Ported from the DA-1 security
+ * leads; synthetic people only, LOCAL test database.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startApp, type StartedApp } from '../../src/app.js';
+import { createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { testDatabaseUrl, validEnv } from '../helpers/env.js';
+
+let app: StartedApp;
+
+beforeAll(async () => {
+  app = await startApp({
+    env: validEnv({ SUAS_MIGRATIONS_MODE: 'apply', DATABASE_URL: testDatabaseUrl() }),
+    listen: false,
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+type Method = 'GET' | 'POST';
+
+function call(method: Method, url: string, headers: Record<string, string>, payload?: object) {
+  return app.server.inject({
+    method,
+    url: `/api/v0${url}`,
+    headers,
+    ...(payload !== undefined ? { payload: payload as Record<string, unknown> } : {}),
+  });
+}
+
+/** Setup steps must succeed; they are not the behaviour under test. */
+async function ok(method: Method, url: string, headers: Record<string, string>, payload?: object) {
+  const reply = await call(method, url, headers, payload);
+  if (reply.statusCode >= 300)
+    throw new Error(`${method} ${url}: ${reply.statusCode} ${reply.body}`);
+  return reply;
+}
+
+async function submittedRequest(vet: Actor, caseId: string, category: string): Promise<string> {
+  const created = await ok('POST', `/cases/${caseId}/service-requests`, keyed(vet), {
+    category,
+    details: { summary: 'Synthetic summary', meeting_place: 'Synthetic meeting place' },
+  });
+  const id = created.json().service_request_id as string;
+  await ok('POST', `/service-requests/${id}/commands/submit`, keyed(vet), {});
+  return id;
+}
+
+/** One Veteran's live case with two requests held by two different helpers. */
+async function twoHelperCase() {
+  const tenantId = randomUUID();
+  const vet = await createPerson(app, { tenantId, label: 'vet', verified: true });
+  const caseId = (await ok('POST', '/cases', keyed(vet))).json().case_id as string;
+  const person = (label: string) =>
+    createPerson(app, {
+      tenantId,
+      label,
+      county: 'SANTA_CLARA',
+      displayName: `Synthetic ${label}`,
+    });
+  const [h1, h2, outsider] = [await person('h1'), await person('h2'), await person('outsider')];
+  const r1 = await submittedRequest(vet, caseId, 'PEER_SUPPORT');
+  const r2 = await submittedRequest(vet, caseId, 'FOOD');
+  await ok('POST', `/service-requests/${r1}/accept`, h1.headers);
+  await ok('POST', `/service-requests/${r2}/accept`, h2.headers);
+  return { vet, caseId, h1, h2, outsider, r1, r2 };
+}
+
+const later = () => new Date(Date.now() + 86_400_000).toISOString();
+
+function followUp(who: Actor, body: Record<string, unknown>) {
+  return call('POST', '/follow-ups', keyed(who), { due_at: later(), ...body });
+}
+
+describe('R19.4: follow-ups bind only the caller and the requests they hold', () => {
+  it('refuses a follow-up on a request another helper holds', async () => {
+    const { vet, caseId, h1, r2 } = await twoHelperCase();
+    const created = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'VETERAN',
+      responsible_id: vet.userId,
+      service_request_id: r2,
+    });
+    expect(created.statusCode, created.body).toBe(400);
+  });
+
+  it('refuses naming anyone but the caller as the responsible USER', async () => {
+    const { caseId, h1, h2, outsider } = await twoHelperCase();
+    for (const other of [outsider, h2]) {
+      const created = await followUp(h1, {
+        case_id: caseId,
+        responsible_type: 'USER',
+        responsible_id: other.userId,
+      });
+      expect(created.statusCode, created.body).toBe(400);
+    }
+  });
+
+  it('refuses a SYSTEM-responsible follow-up over HTTP', async () => {
+    const { caseId, h1 } = await twoHelperCase();
+    const created = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'SYSTEM',
+      responsible_id: randomUUID(),
+    });
+    expect(created.statusCode, created.body).toBe(400);
+  });
+
+  it("refuses completing another helper's follow-up on another request", async () => {
+    const { caseId, h1, h2, r2 } = await twoHelperCase();
+    const own = await followUp(h2, {
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h2.userId,
+      service_request_id: r2,
+      resolution_disposition: 'BLOCKING',
+    });
+    expect(own.statusCode, own.body).toBe(201);
+    const id = own.json().follow_up_id as string;
+    const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(h1), {});
+    expect(completed.statusCode, completed.body).toBe(404);
+  });
+
+  it('lets a holder bind and complete a follow-up on their own request', async () => {
+    const { caseId, h1, r1 } = await twoHelperCase();
+    const own = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h1.userId,
+      service_request_id: r1,
+    });
+    expect(own.statusCode, own.body).toBe(201);
+    const id = own.json().follow_up_id as string;
+    const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(h1), {});
+    expect(completed.statusCode, completed.body).toBe(200);
+    expect(completed.json()).toMatchObject({ status: 'COMPLETED', responsible_id: h1.userId });
+  });
+
+  it("does not let the Veteran complete a helper's follow-up", async () => {
+    const { vet, caseId, h1 } = await twoHelperCase();
+    const own = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h1.userId,
+    });
+    const id = own.json().follow_up_id as string;
+    const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(vet), {});
+    expect(completed.statusCode, completed.body).toBe(403);
+  });
+});
+
+describe('R19.4: lists do not reveal the other helper on the case', () => {
+  it("hides the other helper's follow-up, request id and user id", async () => {
+    const { caseId, h1, h2, r2 } = await twoHelperCase();
+    await ok('POST', '/follow-ups', keyed(h2), {
+      due_at: later(),
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h2.userId,
+      service_request_id: r2,
+    });
+    // An unbound follow-up stays listed, but without h2's id.
+    await ok('POST', '/follow-ups', keyed(h2), {
+      due_at: later(),
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h2.userId,
+    });
+    const listed = await ok('GET', `/cases/${caseId}/follow-ups`, h1.headers);
+    expect(listed.json().follow_ups).toHaveLength(1);
+    expect(listed.json().follow_ups[0]).toMatchObject({
+      service_request_id: null,
+      responsible_id: null,
+    });
+    expect(listed.body).not.toContain(r2);
+    expect(listed.body).not.toContain(h2.userId);
+  });
+
+  it("shows a contact attempt's logger only to that logger", async () => {
+    const { caseId, h1, h2 } = await twoHelperCase();
+    await ok('POST', `/cases/${caseId}/commands/log-contact-attempt`, keyed(h2), {
+      channel: 'PHONE',
+    });
+    const forH1 = await ok('GET', `/cases/${caseId}/contact-attempts`, h1.headers);
+    expect(forH1.body).not.toContain(h2.userId);
+    expect(forH1.json().contact_attempts[0].logged_by_user_id).toBeNull();
+    const forH2 = await ok('GET', `/cases/${caseId}/contact-attempts`, h2.headers);
+    expect(forH2.json().contact_attempts[0].logged_by_user_id).toBe(h2.userId);
+  });
+
+  it('gives the Veteran a settlement whose remaining follow-ups have no responsible_id', async () => {
+    const tenantId = randomUUID();
+    const vet = await createPerson(app, { tenantId, label: 'vet', verified: true });
+    const caseId = (await ok('POST', '/cases', keyed(vet))).json().case_id as string;
+    const h1 = await createPerson(app, { tenantId, label: 'h1', county: 'SANTA_CLARA' });
+    const r1 = await submittedRequest(vet, caseId, 'PEER_SUPPORT');
+    await ok('POST', `/service-requests/${r1}/accept`, h1.headers);
+    await ok('POST', '/follow-ups', keyed(h1), {
+      due_at: later(),
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h1.userId,
+      resolution_disposition: 'CARRIED_FORWARD',
+    });
+    for (const [who, command] of [
+      [h1, 'start'],
+      [h1, 'fulfill'],
+      [vet, 'confirm'],
+      [h1, 'close'],
+    ] as const) {
+      await ok('POST', `/service-requests/${r1}/commands/${command}`, keyed(who), {});
+    }
+    await ok('POST', `/cases/${caseId}/commands/activate`, keyed(h1), {});
+    await ok('POST', `/cases/${caseId}/commands/resolve`, keyed(h1), {
+      requested: { note: 'synthetic' },
+      occurred: { note: 'synthetic' },
+      fulfilled: { note: 'synthetic' },
+      unresolved: {},
+    });
+    const settlements = (await ok('GET', `/cases/${caseId}/settlements`, vet.headers)).json()
+      .settlements as { remaining_follow_ups: Record<string, unknown>[] }[];
+    const remaining = settlements.flatMap((settlement) => settlement.remaining_follow_ups);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).not.toHaveProperty('responsible_id');
+    expect(JSON.stringify(settlements)).not.toContain(h1.userId);
+  });
+});
