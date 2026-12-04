@@ -10,7 +10,7 @@ import { ProgressTrack } from '../../components/ProgressTrack';
 import { StatusChip, type ChipMarker } from '../../components/StatusChip';
 import { cardCopy, hasProgressTrack, progressSteps } from './card-copy';
 import type { RequestCard } from './request-card';
-import { CancelRequest, ConfirmDone } from './RequestActions';
+import { ApproveHelper, CancelRequest, ConfirmDone } from './RequestActions';
 
 export interface RequestStatusCardProps {
   /** `home` is the QrfActive card; `detail` is the QrfStates card on /requests/:id. */
@@ -25,6 +25,8 @@ export interface RequestStatusCardProps {
   /** ISO time the request was recorded. */
   createdAt?: string | undefined;
   cancellable: boolean;
+  /** The person who accepted waits for the requester's approval (R19.3). */
+  awaitingApproval?: boolean | undefined;
 }
 
 /** The home card's title: the QRF name for peer support, the category's own label otherwise. */
@@ -88,8 +90,17 @@ function Chip({ card, variant }: { card: RequestCard; variant: 'home' | 'detail'
  * card comes from `resolveRequestCard`, so nothing later than recorded is ever shown.
  */
 export function RequestStatusCard(props: RequestStatusCardProps) {
-  const { variant, card, requestId, category, status, counterpartName, createdAt, cancellable } =
-    props;
+  const {
+    variant,
+    card,
+    requestId,
+    category,
+    status,
+    counterpartName,
+    createdAt,
+    cancellable,
+    awaitingApproval,
+  } = props;
   const copy = cardCopy(card, counterpartName);
   const home = variant === 'home';
   const accepted = card === 'ACCEPTED';
@@ -143,6 +154,10 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
         ) : null}
         {confirmed ? <p className="font-bold">You confirmed this request is done.</p> : null}
       </div>
+
+      {accepted && status === 'ACCEPTED' && awaitingApproval === true ? (
+        <ApproveHelper requestId={requestId} helperName={counterpartName} />
+      ) : null}
 
       {showTrack ? (
         <ProgressTrack

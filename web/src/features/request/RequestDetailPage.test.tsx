@@ -5,8 +5,8 @@ import { ApiError } from '../../api/errors';
 import RequestDetailPage from './RequestDetailPage';
 import { renderScreen } from './test-utils';
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('../../api/client', () => ({ api: { GET: get, POST: vi.fn() } }));
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../../api/client', () => ({ api: { GET: get, POST: post } }));
 
 const ID = '11111111-1111-4111-8111-111111111111';
 
@@ -25,6 +25,7 @@ function detail(viewer_role: 'REQUESTER' | 'ACCEPTER', overrides: Record<string,
     counterpart_display_name: 'Marcus T.',
     destination: null,
     viewer_role,
+    helper_approved: true,
     ...overrides,
   };
 }
@@ -40,6 +41,25 @@ function backend(role: 'REQUESTER' | 'ACCEPTER', overrides: Record<string, unkno
 
 beforeEach(() => {
   get.mockReset();
+  post.mockReset();
+});
+
+describe('RequestDetailPage helper approval (R19.3)', () => {
+  it('posts APPROVE with an idempotency key when the requester approves a waiting helper', async () => {
+    backend('REQUESTER', { helper_approved: false });
+    post.mockResolvedValue({ data: { service_request_id: ID, helper_approved: true } });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(post).toHaveBeenCalledTimes(1);
+    const [path, options] = post.mock.calls[0] as [
+      string,
+      { params: unknown; body: unknown; headers: Record<string, string> },
+    ];
+    expect(path).toBe('/api/v0/service-requests/{id}/helper-approval');
+    expect(options.params).toEqual({ path: { id: ID } });
+    expect(options.body).toEqual({ decision: 'APPROVE' });
+    expect(options.headers['Idempotency-Key']).toMatch(/\S/);
+  });
 });
 
 describe('RequestDetailPage viewer role', () => {

@@ -32,6 +32,7 @@ export function ActiveRequest({ active }: { active: ActiveQrf }) {
       counterpartName={detail?.counterpart_display_name}
       createdAt={detail?.created_at}
       cancellable={cancellable}
+      awaitingApproval={detail?.helper_approved === false}
     />
   );
 }

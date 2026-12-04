@@ -229,6 +229,34 @@ export function useRequestCommand(requestId: string, command: OwnerCommand) {
   });
 }
 
+export type HelperDecision = Schemas['HelperApprovalRequest']['decision'];
+
+/**
+ * POST /service-requests/{id}/helper-approval: the requester approves or declines the person who
+ * accepted (R19.3). Key: one per decision, kept across retries and renewed after a success.
+ */
+export function useHelperApproval(requestId: string) {
+  const queryClient = useQueryClient();
+  const key = useBodyIdempotencyKey();
+  return useMutation({
+    mutationFn: async (decision: HelperDecision) => {
+      const { data } = await api.POST('/api/v0/service-requests/{id}/helper-approval', {
+        params: { path: { id: requestId } },
+        body: { decision },
+        headers: key.headers({ decision }),
+      });
+      return requireData(data, 'request');
+    },
+    onSuccess: async () => {
+      key.renew();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+      ]);
+    },
+  });
+}
+
 export type RequestEdit = Schemas['ServiceRequestEditRequest'];
 
 /**
