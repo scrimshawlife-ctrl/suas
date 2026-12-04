@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { API_URL } from '../config';
-import { bearer, requestHelp, tag } from '../helpers';
+import { bearer, requestHelp, requesterOf, tag } from '../helpers';
 
 export const PHONE = { width: 390, height: 844 };
 
@@ -34,11 +34,24 @@ export function takeButton(page: Page, summary: string): Locator {
   return page.getByRole('button', { name: new RegExp(`Take this request: .*${summary}`) });
 }
 
-/** The helper takes the request from the open list and lands on its case page. */
-export async function take(helper: Page, summary: string, requestId: string): Promise<void> {
+/**
+ * The helper takes the request from the open list and lands on its case page. Unless `approve`
+ * is false, the requester then approves them through the API (R19.3), as the next step of the
+ * peer flow, and the case page re-reads so the helper can start.
+ */
+export async function take(
+  helper: Page,
+  summary: string,
+  requestId: string,
+  options: { approve?: boolean } = {},
+): Promise<void> {
   await helper.goto('/serve');
   await takeButton(helper, summary).click();
   await expect(helper).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
+  const requester = requesterOf(requestId);
+  if (options.approve === false || requester === undefined) return;
+  await approveHelper(helper.request, requester, requestId);
+  await helper.reload();
 }
 
 export function progress(page: Page): Locator {
@@ -79,6 +92,23 @@ export async function cancelOwnRequest(requester: Page, requestId: string): Prom
  * oldest first. Each is started and marked done at once: a helper may hold only 3 requests they
  * can still move (R19.2), and FULFILLED ones stay on their lists without using a place.
  */
+/**
+ * The requester approves the helper who took `id` (R19.3), through the API, so the helper sees
+ * where to meet and may start. The approve card itself is exercised in its own specs.
+ */
+export async function approveHelper(
+  request: APIRequestContext,
+  requester: Page | Record<string, string>,
+  id: string,
+): Promise<void> {
+  const auth = 'goto' in requester ? await bearer(requester as Page) : requester;
+  const approved = await request.post(`${API_URL}/api/v0/service-requests/${id}/helper-approval`, {
+    headers: { ...auth, 'Idempotency-Key': randomUUID() },
+    data: { decision: 'APPROVE' },
+  });
+  expect(approved.ok(), await approved.text()).toBe(true);
+}
+
 /** One holder command through the API, for seeding. */
 export async function finishStep(
   request: APIRequestContext,
@@ -115,6 +145,7 @@ export async function seedAcceptedRequests(
       headers: { ...asHelper, 'Idempotency-Key': randomUUID() },
     });
     expect(accepted.ok(), await accepted.text()).toBe(true);
+    await approveHelper(request, asRequester, id);
     await finishStep(request, asHelper, id, 'start');
     await finishStep(request, asHelper, id, 'fulfill');
     summaries.push(summary);
