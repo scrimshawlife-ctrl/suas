@@ -8,6 +8,8 @@
 
 import { execFile } from 'node:child_process';
 import { consumeRateLimit, rateLimitSubject } from '../../src/auth/rate-limit.js';
+import { CHAT_SEND_RATE_LIMIT } from '../../src/chat/index.js';
+import { INTAKE_TURN_RATE_LIMIT } from '../../src/intake/limits.js';
 import {
   INVITE_LIMIT_PER_VETERAN,
   INVITE_LIMIT_PER_ADDRESS,
@@ -332,6 +334,27 @@ describe('job-worker --once time-driven sweeps', () => {
     );
     expect(left.rows).toEqual([{ count: 1 }]);
   });
+
+  // R19.9 (proposed D-073): the intake and chat-send buckets are registered, so they are pruned.
+  it.each([INTAKE_TURN_RATE_LIMIT, CHAT_SEND_RATE_LIMIT])(
+    'prunes elapsed $bucket windows and keeps the current one',
+    async (policy) => {
+      const subject = `prune-${randomUUID()}`;
+      await pool.query(
+        `INSERT INTO auth_rate_limits (bucket, subject, window_start, count)
+         VALUES ($1, $2, now() - make_interval(secs => $3 * 2), 3), ($1, $2, now(), 1)`,
+        [policy.bucket, subject, policy.windowSeconds],
+      );
+
+      await drainOnce();
+
+      const left = await pool.query<{ count: number }>(
+        'SELECT count FROM auth_rate_limits WHERE subject = $1',
+        [subject],
+      );
+      expect(left.rows).toEqual([{ count: 1 }]);
+    },
+  );
 });
 
 describe('job-worker --once and the Check-In idle sweep', () => {
