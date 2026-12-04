@@ -133,14 +133,13 @@ export async function consumeRateLimit(
 }
 
 /**
- * Report whether `units` more attempts would be allowed, without counting them. Same window as
+ * Report whether one more attempt would be allowed, without counting it. Same window as
  * `consumeRateLimit`, with a not-yet-folded plaintext counter added in.
  */
 export async function readRateLimit(
   db: Queryable,
   policy: RateLimitPolicy,
   subject: RateLimitSubject,
-  units = 1,
 ): Promise<RateLimitOutcome> {
   const result = await db.query<{ count: number; retry_after: number }>(
     `WITH window_bounds AS (
@@ -162,7 +161,7 @@ export async function readRateLimit(
   }
 
   return {
-    allowed: row.count + units <= policy.limit,
+    allowed: row.count < policy.limit,
     count: row.count,
     limit: policy.limit,
     retryAfterSeconds: Math.max(row.retry_after, 1),

@@ -386,9 +386,10 @@ const VERIFY_LIVE_CHALLENGE_SCAN = 6;
 /**
  * Verify a challenge and return the authenticated user.
  *
- * Any live code for the address verifies, newest first (R19.6, proposed). A miss spends one
- * budget unit per code compared, so a window allows at most CHALLENGE_VERIFY_LIMIT comparisons.
- * Live rows are locked `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3).
+ * Any live code the remaining budget affords verifies, newest first (R19.6, proposed). A miss
+ * spends one unit per code compared, so a window allows at most CHALLENGE_VERIFY_LIMIT
+ * comparisons and the newest code verifies while any budget remains. Live rows are locked
+ * `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3).
  */
 export async function verifyChallenge(
   deps: ChallengeServiceDeps,
@@ -423,12 +424,13 @@ export async function verifyChallenge(
     );
     const live = result.rows;
 
-    // Refused before any compare unless the budget covers every live code (one unit with none).
-    const units = Math.max(live.length, 1);
-    const budget = await readRateLimit(tx, verifyPolicy, budgetSubject, units);
+    const budget = await readRateLimit(tx, verifyPolicy, budgetSubject);
     if (!budget.allowed) {
       throw new RateLimitExceededError(verifyPolicy.bucket, budget.retryAfterSeconds);
     }
+    // Compare only the newest codes the remaining budget covers; spend one unit with none live.
+    const affordable = live.slice(0, budget.limit - budget.count);
+    const units = Math.max(affordable.length, 1);
 
     // STAGING refuses a non-fixture account after the budget check and spends a unit, so fixture
     // and non-fixture addresses both reach 429 alike (ENVIRONMENT.md §3; AUTH.md §9.5).
@@ -444,18 +446,18 @@ export async function verifyChallenge(
       }
     }
 
-    const challenge = live.find((row) =>
+    const challenge = affordable.find((row) =>
       credentialMatches(deps.sessionSecret, input.secret, row.secret_hash),
     );
     if (challenge === undefined) {
-      // A miss counts against every live row (each revoked at max_attempts) and spends a budget
-      // unit per code compared.
+      // A miss counts against every compared row (each revoked at max_attempts) and spends a
+      // budget unit per code compared.
       await tx.query(
         `UPDATE auth_challenges
            SET attempts = attempts + 1,
                status = CASE WHEN attempts + 1 >= max_attempts THEN 'REVOKED' ELSE status END
          WHERE auth_challenge_id = ANY($1::uuid[])`,
-        [live.map((row) => row.auth_challenge_id)],
+        [affordable.map((row) => row.auth_challenge_id)],
       );
       await consumeRateLimit(tx, verifyPolicy, budgetSubject, units);
       return 'MISS' as const;

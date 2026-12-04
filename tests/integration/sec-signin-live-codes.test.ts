@@ -147,21 +147,36 @@ describe('TEST: live codes and the failed-verify budget', () => {
       )
     ).rows.map((row) => row.attempts);
 
-  it('a miss over three live codes spends three units, so a second miss is refused', async () => {
+  it('a miss over three live codes spends three units, the next compares only two', async () => {
     const email = await enrol();
     await issueLiveCodes(email, 3);
     expect((await verify(email, WRONG)).statusCode).toBe(401);
-    // 3 of 5 units spent; the next miss would compare three more codes.
-    expect((await verify(email, WRONG)).statusCode).toBe(429);
     expect(await attemptsOf(email)).toEqual([1, 1, 1]);
+    // 3 of 5 units spent: the next miss compares the two newest codes and spends 2.
+    expect((await verify(email, WRONG)).statusCode).toBe(401);
+    expect(await attemptsOf(email)).toEqual([1, 2, 2]);
+    expect((await verify(email, WRONG)).statusCode).toBe(429);
+    expect(await attemptsOf(email)).toEqual([1, 2, 2]);
   });
 
-  it('with six live codes a guess is refused before any compare', async () => {
+  it('with six live codes the newest correct code verifies', async () => {
     const email = await enrol();
     const codes = await issueLiveCodes(email, 6);
-    expect((await verify(email, WRONG)).statusCode).toBe(429);
-    expect((await verify(email, codes[0] ?? '')).statusCode).toBe(429);
-    expect(await attemptsOf(email)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect((await verify(email, codes[5] ?? '')).statusCode).toBe(201);
+  });
+
+  it('with six live codes a miss compares the five newest and spends the whole budget', async () => {
+    const email = await enrol();
+    const codes = await issueLiveCodes(email, 6);
+    expect((await verify(email, WRONG)).statusCode).toBe(401);
+    expect(await attemptsOf(email)).toEqual([0, 1, 1, 1, 1, 1]);
+    expect((await verify(email, codes[5] ?? '')).statusCode).toBe(429);
+  });
+
+  it('the oldest live code verifies when the budget covers it', async () => {
+    const email = await enrol();
+    const codes = await issueLiveCodes(email, 3);
+    expect((await verify(email, codes[0] ?? '')).statusCode).toBe(201);
   });
 
   it('parallel wrong guesses with no live code are serialized per address', async () => {
