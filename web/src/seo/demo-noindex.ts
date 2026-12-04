@@ -11,9 +11,19 @@ export const DEMO_ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 
 const NOINDEX_META = '<meta name="robots" content="noindex, nofollow" />';
 
-/** index.html with one robots noindex meta just before `</head>`. */
+/** Only the exact value the demo banner uses (R16.4) marks a public demo build. */
+export function isPublicDemoBuild(flag: string | undefined): boolean {
+  return flag === 'enabled';
+}
+
+/** index.html with one robots noindex meta just before `</head>`; throws if there is none. */
 export function withNoindexMeta(html: string): string {
   if (html.includes(NOINDEX_META)) return html;
+  if (!html.includes('</head>')) {
+    throw new Error(
+      'demo-noindex: index.html has no </head>, so the noindex meta cannot be added.',
+    );
+  }
   return html.replace('</head>', `  ${NOINDEX_META}\n  </head>`);
 }
 
