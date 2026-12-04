@@ -546,7 +546,7 @@ describe('Cancelled request (R19.1)', () => {
     }
     await userEvent.click(within(card).getByRole('button', { name: 'Wrap up' }));
     await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
-    expect(client.POST.mock.calls.map((call) => call[0])).toEqual([
+    expect(client.POST.mock.calls.map((call): unknown => call[0])).toEqual([
       '/api/v0/cases/{id}/commands/activate',
       '/api/v0/cases/{id}/commands/resolve',
     ]);

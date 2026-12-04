@@ -164,12 +164,18 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
         counterpart_display_name: null,
       }),
     ]);
+    // The case list carries only ids, category and status, for the owner and the helper alike.
     const caseList = await call('GET', `/cases/${caseId}/service-requests`, helper.headers);
     expect(caseList.statusCode).toBe(200);
+    const ref = { service_request_id: requestId, case_id: caseId, category: 'TRANSPORTATION' };
+    expect(caseList.json().service_requests).toEqual([{ ...ref, status: 'CANCELLED' }]);
     for (const listed of [mine.body, caseList.body]) {
       expect(listed).not.toContain('Synthetic summary');
+      expect(listed).not.toContain('Synthetic meeting place');
       expect(listed).not.toContain('Synthetic Vet');
     }
+    const ownerList = await call('GET', `/cases/${caseId}/service-requests`, vet.headers);
+    expect(ownerList.json().service_requests).toEqual([{ ...ref, status: 'CANCELLED' }]);
     // The Veteran's own list keeps the text.
     const requested = await call('GET', '/service-requests?ownership=requested', vet.headers);
     expect(requested.body).toContain('Synthetic summary');

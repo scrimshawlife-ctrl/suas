@@ -4,8 +4,9 @@
  * Plan citations: V1_PROJECT_PLAN.md §2.1 "Peer flow" (a thread exists only between the
  * requester and the person who accepted), §4.3 F7. A person sees only threads they are
  * a participant of. A released thread stays listed for the requester, with `releasedAt`; the
- * released helper, or the helper of a cancelled request (R19.1, proposal), no longer sees it. The last message body is sensitive free text: it is shortened here,
- * returned to the participant, and never logged.
+ * released helper, or the helper of a cancelled request (R19.1, proposal), no longer sees it.
+ * The last message body is sensitive free text: it is shortened here, returned to the
+ * participant, and never logged.
  */
 
 import type { Queryable } from '../db/index.js';
