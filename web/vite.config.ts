@@ -1,12 +1,18 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { demoNoindex } from './src/build/demo-noindex';
 
 // The API's default SUAS_HTTP_PORT (.env.example); the e2e stack passes its own port.
 const apiPort = process.env['SUAS_API_PORT'] ?? '3000';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  // A public demo build (R16) stays out of search engines: noindex meta and robots.txt.
+  plugins: [
+    react(),
+    tailwindcss(),
+    demoNoindex(process.env['VITE_SUAS_PUBLIC_DEMO'] === 'enabled'),
+  ],
   server: {
     host: '127.0.0.1',
     port: 5123,
