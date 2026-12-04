@@ -11,16 +11,23 @@
  * `{"action": "seed-staging-fixtures", "fixtures": [...]}` runs the STAGING fixture seed
  * instead (R11.5, src/staging/fixture-seed.ts). The database is in isolated subnets, and
  * this is the operator's one way into it.
+ *
+ * `{"action": "publish-check-in-questionnaire"}` publishes the released `qv-001` on STAGING
+ * (src/staging/check-in-questionnaire.ts), which has no administrator to publish it.
  */
 
 import { loadConfig } from '../config/index.js';
 import { createPool } from '../db/index.js';
 import { runMigrations } from '../db/migrator.js';
 import { RELEASE_MANIFEST, SPEC_VERSION } from '../release/pins.js';
+import {
+  publishStagingCheckInQuestionnaire,
+  type CheckInQuestionnaireResult,
+} from '../staging/check-in-questionnaire.js';
 import { seedStagingFixtures, type StagingFixtureSeedResult } from '../staging/fixture-seed.js';
 
 export interface MigrateLambdaEvent {
-  /** `migrate` (the default) or `seed-staging-fixtures`. */
+  /** `migrate` (the default), `seed-staging-fixtures` or `publish-check-in-questionnaire`. */
   readonly action?: string;
   /** Seed only: `[{ "user_id": "<registry user id>", "email": "<synthetic address>" }]`. */
   readonly fixtures?: unknown;
@@ -40,12 +47,19 @@ export interface SeedLambdaResult extends StagingFixtureSeedResult {
   readonly environment: string;
 }
 
+export interface QuestionnaireLambdaResult extends CheckInQuestionnaireResult {
+  readonly action: 'publish-check-in-questionnaire';
+  readonly environment: string;
+}
+
+const ACTIONS = ['migrate', 'seed-staging-fixtures', 'publish-check-in-questionnaire'] as const;
+
 export async function handler(
   event: MigrateLambdaEvent = {},
-): Promise<MigrateLambdaResult | SeedLambdaResult> {
+): Promise<MigrateLambdaResult | SeedLambdaResult | QuestionnaireLambdaResult> {
   const action = event.action ?? 'migrate';
-  if (action !== 'migrate' && action !== 'seed-staging-fixtures') {
-    throw new Error('Unknown action. Use "migrate" or "seed-staging-fixtures".');
+  if (!(ACTIONS as readonly string[]).includes(action)) {
+    throw new Error(`Unknown action. Use ${ACTIONS.map((a) => `"${a}"`).join(', ')}.`);
   }
   const config = loadConfig(process.env);
   const pool = createPool(config);
@@ -53,6 +67,10 @@ export async function handler(
     if (action === 'seed-staging-fixtures') {
       const seeded = await seedStagingFixtures(pool, config, event.fixtures);
       return { action, environment: config.environment, ...seeded };
+    }
+    if (action === 'publish-check-in-questionnaire') {
+      const published = await publishStagingCheckInQuestionnaire(pool, config);
+      return { action, environment: config.environment, ...published };
     }
     const result = await runMigrations(pool, {
       mode: 'apply',

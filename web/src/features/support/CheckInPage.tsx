@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { hasApiCode } from '../../api/errors';
+import { hasApiCode, isApiError } from '../../api/errors';
 import { paths } from '../../app/paths';
 import { Button } from '../../components/Button';
 import { CrisisPanel } from '../../components/CrisisPanel';
@@ -28,6 +28,11 @@ import {
 } from './check-in-flow';
 import { EXPIRED_TEXT, INCOMPLETE_TEXT, NOT_A_DIAGNOSIS, resultCopy } from './check-in-result';
 import { ErrorNotice } from './errors';
+
+/** A start refused as unprocessable: there is no input to blame, so Check-Ins are unavailable. */
+function startRefused(error: unknown): boolean {
+  return isApiError(error) && (error.status === 400 || error.status === 422);
+}
 
 function Segments({ total, index }: { total: number; index: number }) {
   return (
@@ -319,6 +324,11 @@ export default function CheckInPage() {
     ? {
         error: start.error,
         doing: 'start your Check-In',
+        // Starting sends no input, so a 400 or 422 means Check-Ins cannot start here
+        // (for example no published questionnaire, CHECKINS.md §5), not a fix for the person.
+        message: startRefused(start.error)
+          ? 'Check-Ins are not available right now. Try again later.'
+          : undefined,
         retry: () => {
           startFlight(() => start.mutateAsync());
         },
@@ -335,7 +345,12 @@ export default function CheckInPage() {
   return (
     <Page width="narrow">
       {failed ? (
-        <ErrorNotice error={failed.error} doing={failed.doing} onRetry={failed.retry} />
+        <ErrorNotice
+          error={failed.error}
+          doing={failed.doing}
+          message={'message' in failed ? failed.message : undefined}
+          onRetry={failed.retry}
+        />
       ) : (
         <p role="status" className="text-slate">
           Opening your Check-In…

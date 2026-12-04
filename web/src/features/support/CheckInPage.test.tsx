@@ -218,6 +218,23 @@ describe('CheckInPage', () => {
     expect(startCalls()).toHaveLength(2);
   });
 
+  it.each([
+    [422, 'UNPROCESSABLE'],
+    [400, 'VALIDATION_FAILED'],
+  ])(
+    'says Check-Ins are unavailable, not that the input is wrong, when the start gets %i',
+    async (status, code) => {
+      // STAGING answered 422 "No published questionnaire version exists" (CHECKINS.md §5).
+      // Starting sends no input, so the person must not be told to fix what they entered.
+      route(completed());
+      client.POST.mockRejectedValueOnce(new ApiError(status, code, 'refused'));
+      renderPage();
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Check-Ins are not available right now. Try again later.');
+      expect(alert).not.toHaveTextContent('needs another look');
+    },
+  );
+
   it('starts a new Check-In exactly once when none is unfinished', async () => {
     route(completed());
     renderPage(true);

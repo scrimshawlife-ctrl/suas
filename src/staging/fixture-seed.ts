@@ -203,7 +203,8 @@ async function ensureFixtureUser(tx: Queryable, planned: Planned): Promise<'crea
   return 'created';
 }
 
-async function ensurePublisher(tx: Queryable, tenantId: string): Promise<string> {
+/** The synthetic SUSPENDED account that publishes STAGING fixture content (never signs in). */
+export async function ensurePublisher(tx: Queryable, tenantId: string): Promise<string> {
   const existing = await findUserByDestination(tx, tenantId, PUBLISHER_EMAIL);
   if (existing !== undefined) return existing.userId;
   const created = await createUser(tx, { tenantId, email: PUBLISHER_EMAIL, status: 'SUSPENDED' });

@@ -42,11 +42,14 @@ export function errorSentence(error: unknown, doing: string): string {
 export function ErrorNotice({
   error,
   doing,
+  message,
   onRetry,
 }: {
   error: unknown;
   /** Verb phrase that completes "We could not …", for example "load your consents". */
   doing: string;
+  /** A sentence that replaces the generic one, when the caller knows better. */
+  message?: string;
   onRetry?: () => void;
 }) {
   const target = gateTarget(error);
@@ -57,7 +60,7 @@ export function ErrorNotice({
       className="flex flex-wrap items-center gap-3 rounded-8 border-2 border-ink bg-white px-4 py-3"
     >
       <AlertCircleIcon />
-      <p className="flex-1 font-bold">{errorSentence(error, doing)}</p>
+      <p className="flex-1 font-bold">{message ?? errorSentence(error, doing)}</p>
       {onRetry ? (
         <Button size="small" variant="secondary" onClick={onRetry}>
           Try again
