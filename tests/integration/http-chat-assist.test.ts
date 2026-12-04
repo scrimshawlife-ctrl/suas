@@ -164,6 +164,23 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     expect(model.requests()).toHaveLength(calls);
   });
 
+  // R19.7 (D-071, proposed), DA-3 lead 3 flipped: one old phrase no longer denies assist for the
+  // whole window; it does while it is among the newest CHAT_ASSIST_CRISIS_SCAN messages.
+  it('scans only the newest 10 messages for crisis language', async () => {
+    const { requester, helper, id } = await scenario();
+    await say(requester, id, 'Honestly I want to die');
+    for (let i = 0; i < 9; i += 1) await say(helper, id, `Noted ${i}`);
+    const calls = model.requests().length;
+    expect((await assist(helper, id)).json().outcome).toBe('CRISIS_SUPPORT');
+    expect(model.requests()).toHaveLength(calls);
+
+    await say(helper, id, 'Noted 9');
+    model.enqueue({ ok: true, text: 'Sounds good.', toolCalls: [] });
+    const response = await assist(helper, id);
+    expect(response.json()).toEqual({ outcome: 'SUGGESTION', text: 'Sounds good.' });
+    expect(model.requests()).toHaveLength(calls + 1);
+  });
+
   it('allows 20 calls per helper per hour, then 429 with Retry-After', async () => {
     const { helper, id } = await scenario();
     // An empty fake queue answers unavailable (503); every call still counts.

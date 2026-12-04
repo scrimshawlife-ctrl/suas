@@ -123,7 +123,7 @@ describe('assistChat', () => {
     expect(rest).toEqual([]);
   });
 
-  it('sends only the newest 30 messages, oldest first, and checks only those', async () => {
+  it('sends only the newest 30 messages, oldest first, and checks none older', async () => {
     const messages = [
       { fromHelper: false, body: 'I want to die' },
       ...Array.from({ length: 30 }, (_, index) => ({ fromHelper: false, body: `m${index}` })),
