@@ -9,8 +9,10 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { handler } from '../../src/aws/migrate-lambda.js';
+import { loadConfig, type SuasConfig } from '../../src/config/index.js';
 import { createUser } from '../../src/identity/index.js';
 import { currentPublishedVersion, startCheckIn } from '../../src/signals/check-ins.js';
+import { publishStagingCheckInQuestionnaire } from '../../src/staging/check-in-questionnaire.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -65,6 +67,38 @@ describe('publish-check-in-questionnaire', () => {
     const second = await handler({ action: 'publish-check-in-questionnaire' });
     expect(second).toMatchObject({ questionnaire_version: 'qv-001', published_now: false });
     expect(await currentPublishedVersion(pool)).toMatchObject({ questionnaireVersion: 'qv-001' });
+  });
+
+  it('refuses in TEST', async () => {
+    useEnv({ SUAS_ENV: 'TEST' });
+    await expect(handler({ action: 'publish-check-in-questionnaire' })).rejects.toThrow(
+      /STAGING only, not TEST/,
+    );
+  });
+
+  it('refuses a PRODUCTION configuration before touching the database', async () => {
+    // A PRODUCTION Lambda never loads this test environment, so call the guard directly.
+    useEnv({ SUAS_ENV: 'TEST' });
+    const production = { ...loadConfig(process.env), environment: 'PRODUCTION' } as SuasConfig;
+    const untouched = { query: vi.fn(), connect: vi.fn() } as unknown as Pool;
+    await expect(publishStagingCheckInQuestionnaire(untouched, production)).rejects.toThrow(
+      /STAGING only, not PRODUCTION/,
+    );
+    expect(
+      (untouched as unknown as { query: ReturnType<typeof vi.fn> }).query,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('refuses in STAGING with an empty fixture registry', async () => {
+    useEnv({
+      SUAS_ENV: 'STAGING',
+      SUAS_PUBLIC_SIGN_UP: 'disabled',
+      SUAS_ID_VERIFICATION_MODE: 'disabled',
+      SUAS_STAGING_FIXTURE_REGISTRY: '',
+    });
+    await expect(handler({ action: 'publish-check-in-questionnaire' })).rejects.toThrow(
+      /FIXTURE_REGISTRY is empty/,
+    );
   });
 
   it('refuses outside STAGING without writing', async () => {
