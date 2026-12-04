@@ -131,6 +131,42 @@ export async function consumeRateLimit(
   };
 }
 
+/**
+ * Report whether one more attempt would be allowed, without counting it. Same window as
+ * `consumeRateLimit`, with a not-yet-folded plaintext counter added in.
+ */
+export async function readRateLimit(
+  db: Queryable,
+  policy: RateLimitPolicy,
+  subject: RateLimitSubject,
+): Promise<RateLimitOutcome> {
+  const result = await db.query<{ count: number; retry_after: number }>(
+    `WITH window_bounds AS (
+       SELECT to_timestamp(floor(extract(epoch FROM now()) / $3) * $3) AS window_start
+     )
+     SELECT COALESCE(sum(r.count), 0)::int AS count,
+            ceil(extract(epoch FROM (w.window_start + make_interval(secs => $3)) - now()))::int
+              AS retry_after
+     FROM window_bounds w
+     LEFT JOIN auth_rate_limits r
+       ON r.bucket = $1 AND r.subject IN ($2, $4) AND r.window_start = w.window_start
+     GROUP BY w.window_start`,
+    [policy.bucket, subject.key, policy.windowSeconds, subject.legacy],
+  );
+
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new Error('Rate limit read did not return a row.');
+  }
+
+  return {
+    allowed: row.count < policy.limit,
+    count: row.count,
+    limit: policy.limit,
+    retryAfterSeconds: Math.max(row.retry_after, 1),
+  };
+}
+
 /** Consume one attempt and throw when the policy is exceeded. */
 export async function enforceRateLimit(
   db: Queryable,

@@ -33,6 +33,8 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- Sign-in codes (R19.6, contributor's proposal, not released): any live, unexpired code for the address verifies, newest first, so a second request for the same address (anyone may send one, by email or `PHONE_OTP`) no longer voids a code already sent. A wrong code adds an attempt to every live code (each is revoked at 5) and spends one unit of the 5-per-15-minutes verify budget; a correct code spends none. The budget is read and spent under the live codes' row locks, so parallel guesses cannot pass one remaining unit. Statuses stay `202`/`401`/`429`, and STAGING still spends a unit for a non-fixture address. After five failed verifies a correct code still answers `429` until the window ends (accepted residual, D-036).
+
 - Draft staging OIDC binding (SUAS-specs #112, HOLD): the manual entry now calls `staging-deploy-verified.yml`, so credentialed jobs emit the reusable-workflow claim required by both role trusts. A pre-credential gate rejects another caller, event, branch or scope. Both protected environments, reviewers, release artifact, verification and recovery steps remain required. Tests exercise missing claims and the real caller guard. No workflow was dispatched.
 
 - Draft staging creation permissions (SUAS-specs #112, HOLD): grant CloudFront creation with the required wildcard resource and valid IAM action names. Resolve the ACM documentation conflict with a separate DNS-only certificate request grant restricted to two required staging hostname parameters and the supported regions; retain account-scoped existing-certificate operations. No bootstrap or deployment is performed.
