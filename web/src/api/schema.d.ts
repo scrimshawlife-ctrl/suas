@@ -1957,13 +1957,20 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
+            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null (R19.4, proposed). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
-            /** Format: uuid */
-            authored_by: string;
-            /** Format: uuid */
-            accepted_by_user_id: string;
+            /**
+             * Format: uuid
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             */
+            authored_by: string | null;
+            /**
+             * Format: uuid
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             */
+            accepted_by_user_id: string | null;
             /** Format: uuid */
             veteran_confirmed_by: string | null;
             /** Format: date-time */

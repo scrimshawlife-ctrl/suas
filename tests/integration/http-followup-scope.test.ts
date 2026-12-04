@@ -74,6 +74,28 @@ async function twoHelperCase() {
 
 const later = () => new Date(Date.now() + 86_400_000).toISOString();
 
+/** The holder runs the request to CLOSED, with the Veteran confirming. */
+async function closeRequest(vet: Actor, holder: Actor, requestId: string): Promise<void> {
+  for (const [who, command] of [
+    [holder, 'start'],
+    [holder, 'fulfill'],
+    [vet, 'confirm'],
+    [holder, 'close'],
+  ] as const) {
+    await ok('POST', `/service-requests/${requestId}/commands/${command}`, keyed(who), {});
+  }
+}
+
+async function resolveCase(holder: Actor, caseId: string): Promise<void> {
+  await ok('POST', `/cases/${caseId}/commands/activate`, keyed(holder), {});
+  await ok('POST', `/cases/${caseId}/commands/resolve`, keyed(holder), {
+    requested: { note: 'synthetic' },
+    occurred: { note: 'synthetic' },
+    fulfilled: { note: 'synthetic' },
+    unresolved: {},
+  });
+}
+
 function followUp(who: Actor, body: Record<string, unknown>) {
   return call('POST', '/follow-ups', keyed(who), { due_at: later(), ...body });
 }
@@ -208,26 +230,50 @@ describe('R19.4: lists do not reveal the other helper on the case', () => {
       responsible_id: h1.userId,
       resolution_disposition: 'CARRIED_FORWARD',
     });
-    for (const [who, command] of [
-      [h1, 'start'],
-      [h1, 'fulfill'],
-      [vet, 'confirm'],
-      [h1, 'close'],
-    ] as const) {
-      await ok('POST', `/service-requests/${r1}/commands/${command}`, keyed(who), {});
-    }
-    await ok('POST', `/cases/${caseId}/commands/activate`, keyed(h1), {});
-    await ok('POST', `/cases/${caseId}/commands/resolve`, keyed(h1), {
-      requested: { note: 'synthetic' },
-      occurred: { note: 'synthetic' },
-      fulfilled: { note: 'synthetic' },
-      unresolved: {},
-    });
+    await closeRequest(vet, h1, r1);
+    await resolveCase(h1, caseId);
     const settlements = (await ok('GET', `/cases/${caseId}/settlements`, vet.headers)).json()
       .settlements as { remaining_follow_ups: Record<string, unknown>[] }[];
     const remaining = settlements.flatMap((settlement) => settlement.remaining_follow_ups);
     expect(remaining).toHaveLength(1);
     expect(remaining[0]).not.toHaveProperty('responsible_id');
     expect(JSON.stringify(settlements)).not.toContain(h1.userId);
+  });
+
+  it("gives a second helper a settlement without the resolving helper's id", async () => {
+    const { vet, caseId, h1, h2, r1, r2 } = await twoHelperCase();
+    await ok('POST', '/follow-ups', keyed(h1), {
+      due_at: later(),
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h1.userId,
+      resolution_disposition: 'CARRIED_FORWARD',
+    });
+    await closeRequest(vet, h1, r1);
+    await closeRequest(vet, h2, r2);
+    await resolveCase(h1, caseId);
+
+    const forH2 = await ok('GET', `/cases/${caseId}/settlements`, h2.headers);
+    const [settlement] = forH2.json().settlements as Record<string, unknown>[];
+    expect(settlement).toMatchObject({
+      authored_by: null,
+      accepted_by_user_id: null,
+      remaining_follow_ups: [{ responsible_type: 'USER', responsible_id: null }],
+    });
+    expect(forH2.body).not.toContain(h1.userId);
+    const one = await ok(
+      'GET',
+      `/cases/${caseId}/settlements/${settlement!.settlement_id as string}`,
+      h2.headers,
+    );
+    expect(one.body).not.toContain(h1.userId);
+
+    // The resolving helper still reads their own ids.
+    const forH1 = await ok('GET', `/cases/${caseId}/settlements`, h1.headers);
+    expect(forH1.json().settlements[0]).toMatchObject({
+      authored_by: h1.userId,
+      accepted_by_user_id: h1.userId,
+      remaining_follow_ups: [{ responsible_id: h1.userId }],
+    });
   });
 });

@@ -6918,18 +6918,21 @@
           },
           "remaining_follow_ups": {
             "type": "array",
+            "description": "Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null (R19.4, proposed).",
             "items": {
               "type": "object",
               "additionalProperties": true
             }
           },
           "authored_by": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed)."
           },
           "accepted_by_user_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed)."
           },
           "veteran_confirmed_by": {
             "type": ["string", "null"],
