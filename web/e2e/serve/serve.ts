@@ -76,8 +76,23 @@ export async function cancelOwnRequest(requester: Page, requestId: string): Prom
 /**
  * Seeds `count` peer-support requests from `requester` and has `helper` accept each, through
  * the API (POST /service-requests, POST /service-requests/{id}/accept). Returns the summaries,
- * oldest first.
+ * oldest first. Each is started and marked done at once: a helper may hold only 3 requests they
+ * can still move (R19.2), and FULFILLED ones stay on their lists without using a place.
  */
+/** One holder command through the API, for seeding. */
+export async function finishStep(
+  request: APIRequestContext,
+  asHelper: Record<string, string>,
+  id: string,
+  command: 'start' | 'fulfill',
+): Promise<void> {
+  const response = await request.post(
+    `${API_URL}/api/v0/service-requests/${id}/commands/${command}`,
+    { headers: { ...asHelper, 'Idempotency-Key': randomUUID() }, data: {} },
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
 export async function seedAcceptedRequests(
   request: APIRequestContext,
   requester: Page,
@@ -100,6 +115,8 @@ export async function seedAcceptedRequests(
       headers: { ...asHelper, 'Idempotency-Key': randomUUID() },
     });
     expect(accepted.ok(), await accepted.text()).toBe(true);
+    await finishStep(request, asHelper, id, 'start');
+    await finishStep(request, asHelper, id, 'fulfill');
     summaries.push(summary);
   }
   return summaries;

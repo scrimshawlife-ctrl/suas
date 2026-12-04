@@ -18,10 +18,16 @@
  * state (not cancelled, not already past matching)? On success the holder is recorded on
  * the request, the chat thread is created and the request moves to `ACCEPTED`, all in
  * one transaction. A first accept on an `OPEN` case also moves the case to `ASSIGNED`.
+ * (4) does the caller already hold `MAX_ACTIVE_HELPER_ACCEPTS` requests they can still move (R19.2)?
  */
 
 import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from '../db/transaction.js';
+import {
+  countActiveHelperSlots,
+  HelperAcceptLimitError,
+  MAX_ACTIVE_HELPER_ACCEPTS,
+} from './accept-limits.js';
 import { lockCase, recordRequestAcceptedOnCase, type SupportCase } from './cases.js';
 import { createChatThreadInTx } from './chat-threads.js';
 import {
@@ -122,6 +128,15 @@ export async function acceptServiceRequest(
       [input.tenantId, input.serviceRequestId],
     );
     if ((open.rowCount ?? 0) === 0) throw new ServiceRequestNotFoundError();
+
+    // The helper's row lock serializes their accepts on different cases, so two at the cap
+    // minus one cannot both count the same total and both pass.
+    await tx.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`, [
+      input.tenantId,
+      input.acceptedByUserId,
+    ]);
+    const held = await countActiveHelperSlots(tx, input.tenantId, input.acceptedByUserId);
+    if (held >= MAX_ACTIVE_HELPER_ACCEPTS) throw new HelperAcceptLimitError();
 
     return acceptRequestInTx(tx, {
       tenantId: input.tenantId,
