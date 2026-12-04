@@ -512,6 +512,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v0/service-requests/{id}/helper-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or decline the helper who accepted (requester only)
+         * @description R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, and lets them run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required.
+         */
+        post: operations["decideHelperApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v0/service-requests/{id}/commands/{command}": {
         parameters: {
             query?: never;
@@ -523,7 +543,7 @@ export interface paths {
         put?: never;
         /**
          * Execute a released service-request command
-         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (proposal R19.5, not released). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.
+         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (proposal R19.5, not released). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). START and FULFILL by the accepter also need the requester's approval (POST /service-requests/{id}/helper-approval): 409 HELPER_NOT_APPROVED before it (proposal R19.3 / D-069, not released). A release also clears the approval. An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.
          */
         post: operations["executeServiceRequestCommand"];
         delete?: never;
@@ -896,7 +916,7 @@ export interface paths {
         put?: never;
         /**
          * Accept an open service request (first accept wins)
-         * @description Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The accepter then runs START, FULFILL; the requester runs CONFIRM.
+         * @description Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The requester gets an in-app notice (`service_request_helper_offered`) and approves or declines the accepter (POST /service-requests/{id}/helper-approval, proposal R19.3 / D-069, not released); until then the accepter sees no meeting place, destination or requester name and cannot START. The accepter then runs START, FULFILL; the requester runs CONFIRM.
          */
         post: operations["acceptServiceRequest"];
         delete?: never;
@@ -2023,6 +2043,14 @@ export interface components {
         ServiceRequestCommandResult: components["schemas"]["ServiceRequestRef"] & {
             replayed: boolean;
         };
+        HelperApprovalRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "DECLINE";
+        };
+        HelperApprovalResult: components["schemas"]["ServiceRequestRef"] & {
+            helper_approved: boolean;
+            replayed: boolean;
+        };
         /** @description SUBMIT, CANCEL and CONFIRM belong to the requester; START, FULFILL, CLOSE and RELEASE belong to the person who accepted (proposal R19.5). Every other command is 403 over HTTP. */
         ServiceRequestCommandRequest: {
             reason?: string;
@@ -2073,7 +2101,7 @@ export interface components {
             county?: components["schemas"]["ServiceCounty"];
             /** @description ownership=open and mine only. */
             widened?: boolean;
-            /** @description ownership=mine only: the requester display name. */
+            /** @description ownership=mine only: the requester display name, null until the requester approves the caller (proposal R19.3 / D-069, not released). */
             counterpart_display_name?: string | null;
             /**
              * Format: date-time
@@ -2107,8 +2135,9 @@ export interface components {
         ServiceRequestDetail: components["schemas"]["ServiceRequestRef"] & {
             summary: string | null;
             timing: string | null;
+            /** @description Shown to the requester, and to the accepter only once the requester has approved them (helper_approved; proposal R19.3 / D-069, not released). null for the accepter before that. */
             meeting_place: string | null;
-            /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and the user recorded as having accepted, never in lists, logs or events. */
+            /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and, once approved, the user recorded as having accepted, never in lists, logs or events. */
             destination: string | null;
             /** Format: date-time */
             created_at: string;
@@ -2119,13 +2148,15 @@ export interface components {
             accepted_at: string | null;
             widened: boolean;
             county: components["schemas"]["ServiceCounty"] | null;
-            /** @description For the requester: the display name of the person who accepted (null until accepted or if unnamed). For the accepter: the requester display name. */
+            /** @description For the requester: the display name of the person who accepted (null until accepted or if unnamed). For the accepter: the requester display name, null until the requester approves them (proposal R19.3 / D-069, not released). */
             counterpart_display_name: string | null;
             /**
              * @description The caller side of this request.
              * @enum {string}
              */
             viewer_role: "REQUESTER" | "ACCEPTER";
+            /** @description The requester approved the current accepter (proposal R19.3 / D-069, not released). false with no accepter; a release or decline clears it, so a new accept starts unapproved. */
+            helper_approved: boolean;
         };
         CaseServiceRequestList: {
             service_requests: components["schemas"]["ServiceRequestRef"][];
@@ -2408,6 +2439,7 @@ export interface components {
             chat_thread_id?: string;
             category: components["schemas"]["ServiceCategory"];
             summary: string | null;
+            /** @description The other person's display name. For the accepter, null until the requester approves them (proposal R19.3 / D-069, not released). */
             counterpart_display_name: string | null;
             /** @description Truncated to 140 characters; null when no message was sent yet. */
             last_message_body: string | null;
@@ -3932,6 +3964,40 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+        };
+    };
+    decideHelperApproval: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelperApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description Request after the decision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperApprovalResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     executeServiceRequestCommand: {
