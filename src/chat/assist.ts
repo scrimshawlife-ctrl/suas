@@ -24,8 +24,8 @@ export type ChatAssistKind = (typeof CHAT_ASSIST_KINDS)[number];
 /** How many of the newest messages the model sees. */
 export const CHAT_ASSIST_WINDOW = 30;
 /**
- * R19.7 (D-071, proposed): how many of the newest messages the crisis check scans, so one old
- * phrase cannot deny assist for the whole window. The request fields are always scanned.
+ * R19.7 (D-071, proposed): crisis language here or in the request denies assist. An older message
+ * with crisis language is dropped from what the model and guard see, so it never reaches the model.
  */
 export const CHAT_ASSIST_CRISIS_SCAN = 10;
 export const CHAT_ASSIST_TEMPERATURE = 0.2;
@@ -69,7 +69,7 @@ export interface ChatAssistInput {
 
 /**
  * - `SUGGESTION` / `CATCH_UP`: `text` holds the answer for that kind.
- * - `CRISIS_SUPPORT`: the request or a message matched the crisis list; no model was asked.
+ * - `CRISIS_SUPPORT`: the request or a recent message matched the crisis list; no model was asked.
  * - `UNAVAILABLE`: no model, a model failure, an empty answer, or one the output guard dropped.
  */
 export interface ChatAssistResult {
@@ -150,15 +150,18 @@ export async function assistChat(
   port: ModelInferencePort,
   input: ChatAssistInput,
 ): Promise<ChatAssistResult> {
-  const window = input.messages.slice(-CHAT_ASSIST_WINDOW);
   // R18.6 (D-066): the helper's messages too, since a helper may quote the Veteran ("Veteran said:
-  // I want to die"). R19.7 (D-071, proposed): only the newest CHAT_ASSIST_CRISIS_SCAN of them.
+  // I want to die"). R19.7 (D-071, proposed): see CHAT_ASSIST_CRISIS_SCAN.
   const { summary, timing, meetingPlace, destination } = input.request;
   const fields = [summary, timing, meetingPlace, destination].filter((text) => text !== null);
-  const recent = window.slice(-CHAT_ASSIST_CRISIS_SCAN).map((message) => message.body);
-  if ([...fields, ...recent].some((text) => detectCrisisLanguage(text))) {
+  const scanned = input.messages
+    .slice(-CHAT_ASSIST_WINDOW)
+    .map((message) => ({ message, crisis: detectCrisisLanguage(message.body) }));
+  const recentCrisis = scanned.slice(-CHAT_ASSIST_CRISIS_SCAN).some(({ crisis }) => crisis);
+  if (recentCrisis || fields.some((text) => detectCrisisLanguage(text))) {
     return { outcome: 'CRISIS_SUPPORT' };
   }
+  const window = scanned.filter(({ crisis }) => !crisis).map(({ message }) => message);
   if (!port.isAvailable()) return UNAVAILABLE;
 
   const limits = INFERENCE_PURPOSE_LIMITS.chat_assist;

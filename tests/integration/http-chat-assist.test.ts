@@ -164,8 +164,8 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     expect(model.requests()).toHaveLength(calls);
   });
 
-  // R19.7 (D-071, proposed), DA-3 lead 3 flipped: one old phrase no longer denies assist for the
-  // whole window; it does while it is among the newest CHAT_ASSIST_CRISIS_SCAN messages.
+  // R19.7 (D-071, proposed), DA-3 lead 3 flipped: a phrase among the newest CHAT_ASSIST_CRISIS_SCAN
+  // messages denies assist; an older one is dropped from the prompt instead.
   it('scans only the newest 10 messages for crisis language', async () => {
     const { requester, helper, id } = await scenario();
     await say(requester, id, 'Honestly I want to die');
@@ -179,6 +179,11 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     const response = await assist(helper, id);
     expect(response.json()).toEqual({ outcome: 'SUGGESTION', text: 'Sounds good.' });
     expect(model.requests()).toHaveLength(calls + 1);
+    // The older crisis message is dropped, never sent to the model.
+    const parts = model.requests().at(-1)?.messages[0]?.parts ?? [];
+    expect(parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n')).not.toContain(
+      'want to die',
+    );
   });
 
   it('allows 20 calls per helper per hour, then 429 with Retry-After', async () => {
