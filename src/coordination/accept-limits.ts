@@ -12,6 +12,7 @@ export const MAX_ACTIVE_HELPER_ACCEPTS = 3;
 /**
  * The statuses that use a place: the helper can still clear them by START, FULFILL or RELEASE.
  * FULFILLED, CONFIRMED and ESCALATED wait on someone else, so they never lock a helper out.
+ * The cap relies on R19.3 approval gating START and FULFILL; without it a helper frees places alone.
  */
 export const HELPER_SLOT_STATUSES: readonly ServiceRequestStatus[] = ['ACCEPTED', 'IN_PROGRESS'];
 
