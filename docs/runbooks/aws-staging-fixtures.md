@@ -139,6 +139,22 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   counters hold only keyed `hmac1:` subjects (AUTH.md §3); a plaintext counter left from before that change is
   deleted once its window is 2 days old.
 
+## Check-In questionnaire
+
+A Check-In starts only against a published questionnaire (SUAS-specs CHECKINS.md §5). The released
+`qv-001` is published by the local seeds, and STAGING has no administrator to publish it. Without it,
+every Check-In start answers `422`. Publish it once with the migrate function; it needs no fixture
+addresses, and a second run changes nothing:
+
+```sh
+aws lambda invoke --region us-east-2 --function-name "$MIGRATE_FUNCTION" \
+  --cli-binary-format raw-in-base64-out --payload '{"action":"publish-check-in-questionnaire"}' out.json
+```
+
+Expect `{"action":"publish-check-in-questionnaire","environment":"STAGING","questionnaire_version":"qv-001","published_now":true}`
+the first time, and `"published_now":false` after. It refuses outside STAGING and with an empty registry. The
+publisher is the synthetic fixture publisher account that owns the fixture Resources.
+
 ## Note
 
 Plus-addressed codes need the STAGING email provider (Resend through the email relay, suas #305) to be
