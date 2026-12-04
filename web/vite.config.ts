@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
-import { demoNoindex } from './src/build/demo-noindex';
+import { demoNoindex } from './src/seo/demo-noindex';
 
 // The API's default SUAS_HTTP_PORT (.env.example); the e2e stack passes its own port.
 const apiPort = process.env['SUAS_API_PORT'] ?? '3000';
