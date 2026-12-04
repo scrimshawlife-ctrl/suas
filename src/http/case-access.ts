@@ -9,9 +9,9 @@
  *   existence leakage to anyone outside the relationship.
  *
  * Two levels. A Service Request is touched by its requester, and by the helper who
- * accepted it only while that request is in the case's current cycle
- * (`resolveRequestAccess`). Closing the case, or reopening it, ends that helper's
- * standing. A case-level action (contact log, follow-ups, case commands, resolve) uses
+ * accepted it only while that request is in the case's current cycle and not cancelled
+ * (`resolveRequestAccess`, R19.1 proposal). Closing the case, or reopening it, ends that
+ * helper's standing. A case-level action (contact log, follow-ups, case commands, resolve) uses
  * the same cycle (`resolveCaseAccess`). Anyone else gets a 404, the same as a case
  * that does not exist; there is no tenant-wide role that reads other people's cases.
  */
@@ -80,6 +80,7 @@ export async function resolveRequestAccess(
       context.tenantId,
       serviceRequest.serviceRequestId,
       context.userId,
+      { excludeCancelled: true },
     ));
   if (!owner && !holder) throw new ResourceNotVisibleError();
   return { supportCase, owner, holder };
