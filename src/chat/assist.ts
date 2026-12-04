@@ -24,10 +24,12 @@ export type ChatAssistKind = (typeof CHAT_ASSIST_KINDS)[number];
 /** How many of the newest messages the model sees. */
 export const CHAT_ASSIST_WINDOW = 30;
 /**
- * R19.7 (D-071, proposed): crisis language here or in the request denies assist. An older message
- * with crisis language is dropped from what the model and guard see, so it never reaches the model.
+ * R19.7 (D-071, proposed): crisis language in the request or these newest messages denies a
+ * suggested reply; an older one is withheld from the model. A catch-up is denied for any in the window.
  */
 export const CHAT_ASSIST_CRISIS_SCAN = 10;
+/** Stands in for an older crisis message in a suggested reply's prompt; its text is never sent. */
+const WITHHELD = '[message withheld]';
 export const CHAT_ASSIST_TEMPERATURE = 0.2;
 /** Per helper per hour; shared with the worker so it prunes the same window. */
 export const CHAT_ASSIST_RATE_LIMIT = {
@@ -69,7 +71,8 @@ export interface ChatAssistInput {
 
 /**
  * - `SUGGESTION` / `CATCH_UP`: `text` holds the answer for that kind.
- * - `CRISIS_SUPPORT`: the request or a recent message matched the crisis list; no model was asked.
+ * - `CRISIS_SUPPORT`: the request or a message matched the crisis list (see
+ *   {@link CHAT_ASSIST_CRISIS_SCAN}); no model was asked.
  * - `UNAVAILABLE`: no model, a model failure, an empty answer, or one the output guard dropped.
  */
 export interface ChatAssistResult {
@@ -157,11 +160,15 @@ export async function assistChat(
   const scanned = input.messages
     .slice(-CHAT_ASSIST_WINDOW)
     .map((message) => ({ message, crisis: detectCrisisLanguage(message.body) }));
-  const recentCrisis = scanned.slice(-CHAT_ASSIST_CRISIS_SCAN).some(({ crisis }) => crisis);
-  if (recentCrisis || fields.some((text) => detectCrisisLanguage(text))) {
+  // A catch-up must never stand in for reading a thread that holds a disclosure.
+  const denying = input.kind === 'CATCH_UP' ? scanned : scanned.slice(-CHAT_ASSIST_CRISIS_SCAN);
+  if (denying.some(({ crisis }) => crisis) || fields.some((text) => detectCrisisLanguage(text))) {
     return { outcome: 'CRISIS_SUPPORT' };
   }
-  const window = scanned.filter(({ crisis }) => !crisis).map(({ message }) => message);
+  const window = scanned.map(({ message, crisis }) =>
+    crisis ? { ...message, body: WITHHELD } : message,
+  );
+  const factMessages = scanned.filter(({ crisis }) => !crisis).map(({ message }) => message);
   if (!port.isAvailable()) return UNAVAILABLE;
 
   const limits = INFERENCE_PURPOSE_LIMITS.chat_assist;
@@ -187,7 +194,7 @@ export async function assistChat(
   const { text: kept, ...guard } = guardAssistText(
     input.kind,
     raw,
-    assistGuardSources(input.request, window),
+    assistGuardSources(input.request, factMessages),
   );
   const text = capOnWord(kept, CHAT_ASSIST_TEXT_MAX[input.kind]);
   if (text === '') return { ...UNAVAILABLE, guard };

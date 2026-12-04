@@ -1,7 +1,7 @@
 /**
- * R19.7 and R19.8 (D-071, D-072, proposed in Round 19): crisis language denies assist only in the
- * request or newest 10 messages, older crisis messages never reach the model, and each fact must
- * come from its own source. DA-3 leads 3 and 4, flipped.
+ * R19.7 and R19.8 (D-071, D-072, proposed in Round 19): crisis language denies a suggested reply
+ * only in the request or newest 10 messages and a catch-up anywhere in the window; crisis text never
+ * reaches the model; each fact must come from its own source. DA-3 leads 3 and 4, flipped.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -56,23 +56,29 @@ describe('assist crisis scan window', () => {
     expect(port.requests()).toHaveLength(0);
   });
 
-  // SAFETY.md and R17.4: crisis text never reaches the model, so an older one is dropped.
-  it('drops a crisis message 15 back from the prompt and the guard sources', async () => {
-    const old = 'I want to die, I owe $300';
-    const messages = [veteran(old), ...filler(14)];
+  const olderCrisis = [veteran('I want to die, I owe $300'), ...filler(14)];
+
+  // SAFETY.md and R17.4: crisis text never reaches the model, so an older one is withheld.
+  it('withholds a crisis message 15 back from a suggested reply and its guard sources', async () => {
     const port = new ScriptedModelInference()
       .enqueue(answer('Sounds good.'))
       .enqueue(answer('Is $300 enough?'));
-    const result = await assistChat(port, { kind: 'SUGGEST_REPLY', request: REQUEST, messages });
-    expect(result.outcome).toBe('SUGGESTION');
-    const parts = port.requests()[0]?.messages[0]?.parts;
-    // Request part, the 14 newer messages, task line.
-    expect(parts).toHaveLength(16);
-    expect(textOf(parts)).not.toContain('want to die');
-    // The dropped message is no source either: its amount counts as invented.
-    const reused = await assistChat(port, { kind: 'SUGGEST_REPLY', request: REQUEST, messages });
-    expect(reused.guard?.blockedFact).toBe(true);
-    expect(textOf(port.requests()[1]?.messages[0]?.parts)).not.toContain('$300');
+    const input = { kind: 'SUGGEST_REPLY' as const, request: REQUEST, messages: olderCrisis };
+    expect((await assistChat(port, input)).outcome).toBe('SUGGESTION');
+    const prompt = textOf(port.requests()[0]?.messages[0]?.parts);
+    expect(prompt).toContain('Veteran:\n<message>\n[message withheld]\n</message>');
+    expect(prompt).not.toContain('want to die');
+    expect(prompt).not.toContain('$300');
+    // The withheld message is no fact source either: its amount counts as invented.
+    expect((await assistChat(port, input)).guard?.blockedFact).toBe(true);
+  });
+
+  // A catch-up must not summarise a thread whose disclosure it would leave out.
+  it('denies a catch-up for a crisis message 15 back', async () => {
+    const port = new ScriptedModelInference();
+    const input = { kind: 'CATCH_UP' as const, request: REQUEST, messages: olderCrisis };
+    expect(await assistChat(port, input)).toEqual({ outcome: 'CRISIS_SUPPORT' });
+    expect(port.requests()).toHaveLength(0);
   });
 
   it('always scans the request fields', async () => {
