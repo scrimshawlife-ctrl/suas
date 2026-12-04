@@ -19,6 +19,7 @@ import {
   INVITE_EMAIL_CAP_PER_RECIPIENT,
 } from '../consent/invite-limits.js';
 import { CHAT_ASSIST_RATE_LIMIT } from '../chat/assist.js';
+import { CHAT_SEND_RATE_LIMIT } from '../chat/send.js';
 import type { SuasConfig } from '../config/index.js';
 import { expireDueGrants } from '../consent/index.js';
 import { expireDueRequests } from '../coordination/expiry.js';
@@ -31,6 +32,7 @@ import {
   LICENCE_CLOSE_JOB_TYPE,
   LICENCE_READ_JOB_TYPE,
 } from '../identity/licence-review.js';
+import { INTAKE_TURN_RATE_LIMIT } from '../intake/limits.js';
 import { createChannelRegistry, deliverQueuedInApp } from '../notifications/index.js';
 import { claimDueWork, markFollowUpDue } from '../settlement/index.js';
 import { abandonStaleCheckIns, requeueUnsettledCheckIns } from '../signals/index.js';
@@ -79,6 +81,8 @@ const RATE_LIMIT_WINDOWS = [
   INVITE_LIMIT_PER_ADDRESS,
   INVITE_EMAIL_CAP_PER_RECIPIENT,
   CHAT_ASSIST_RATE_LIMIT,
+  CHAT_SEND_RATE_LIMIT,
+  INTAKE_TURN_RATE_LIMIT,
 ];
 
 function log(record: Record<string, unknown>): void {

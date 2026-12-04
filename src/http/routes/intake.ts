@@ -25,6 +25,8 @@ import { z } from 'zod';
 import type { SafetyCopyMode } from '../../config/index.js';
 import type { RouteContext } from '../route-context.js';
 import { authenticate } from '../authenticate.js';
+import { enforceRateLimit, rateLimitSubject } from '../../auth/index.js';
+import type { AuthContext } from '../../authz/index.js';
 import { readIdempotencyKey } from '../idempotency-header.js';
 import { requireCounty, requireVerifiedVeteran } from '../../identity/veteran-gate.js';
 import {
@@ -44,6 +46,7 @@ import {
   saveDraftContent,
   type ServiceRequestDraft,
 } from '../../intake/drafts.js';
+import { INTAKE_TURN_RATE_LIMIT } from '../../intake/limits.js';
 import { createDatabaseIntakeHost } from '../../intake/resource-search.js';
 import { createSubmittedRequestInTx, submitDraftInTx } from '../../intake/submit.js';
 import {
@@ -141,6 +144,19 @@ function turnView(run: IntakeRun, draft: ServiceRequestDraft | undefined, mode: 
 }
 
 export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps): void {
+  // R19.9 (proposed D-073): each turn that reaches the model spends one of the Veteran's own
+  // budget; crisis turns and the plain-form fallback never do (see `beforeModel`).
+  const spendTurn = (context: AuthContext) => () =>
+    enforceRateLimit(
+      deps.pool,
+      INTAKE_TURN_RATE_LIMIT,
+      rateLimitSubject(
+        deps.sessionSecret,
+        INTAKE_TURN_RATE_LIMIT.bucket,
+        `${context.tenantId}:${context.userId}`,
+      ),
+    );
+
   /** Whether to show the assistant or go straight to the plain form. */
   app.get(`${API_PREFIX}/intake/status`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
@@ -157,7 +173,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
     const run = await runIntakeAssistant(
       deps.modelInference,
       createDatabaseIntakeHost(deps.pool, context.tenantId),
-      { intakeText: body.text, draft: EMPTY_DRAFT_FIELDS },
+      { intakeText: body.text, draft: EMPTY_DRAFT_FIELDS, beforeModel: spendTurn(context) },
     );
     // The model did not answer, or crisis copy comes first: store nothing, offer the form.
     if (storesNothing(run)) return turnView(run, undefined, deps.safetyCopyMode);
@@ -190,6 +206,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
       {
         intakeText,
         draft: draft.fields,
+        beforeModel: spendTurn(context),
         // R18.4 (released in SUAS-specs 0.11.0): model text only; never returned or logged.
         ...(draft.lastAssistantMessage !== null
           ? { lastAssistantMessage: draft.lastAssistantMessage }
