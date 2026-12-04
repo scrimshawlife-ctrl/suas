@@ -141,9 +141,35 @@ function parenUnwrappedNormalize(text: string, gap: InvisibleGap): string {
   );
 }
 
-/** Digits and symbols typed for letters ("su1c1de", "k!ll", "$elf"). R19.7 (D-071, proposal). */
-const DIGIT_SYMBOL_LETTERS = new Map(pairs('130457@$!', 'ieoastasi'));
-const DIGIT_SYMBOL_PATTERN = /[130457@$!]/g;
+/**
+ * Digits and symbols typed for letters ("su1c1de", "k!ll", "ki11"). `1`, `!` and `|` can stand
+ * for `i` or `l`, so each reading has its own variant. R19.7 (D-071, proposal).
+ */
+type AmbiguousLetter = 'i' | 'l';
+const DIGIT_SYMBOL_LETTERS: Record<AmbiguousLetter, ReadonlyMap<string, string>> = {
+  i: new Map(pairs('130457@$!|', 'ieoastasii')),
+  l: new Map(pairs('130457@$!|', 'leoastasll')),
+};
+const DIGIT_SYMBOL_RUN = /[130457@$!|]+/g;
+const LETTER = /\p{L}/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * A run is read as letters only inside a word: a letter on one side and a letter or digit on the
+ * other. A digit run at a word's edge also counts ("ki11"); a symbol there stays punctuation, so
+ * "myself!" never reads "myselfi" (review 2026-12-04).
+ */
+function mapDigitsAndSymbols(text: string, reading: AmbiguousLetter): string {
+  const letters = DIGIT_SYMBOL_LETTERS[reading];
+  return text.replace(DIGIT_SYMBOL_RUN, (run, offset: number) => {
+    const before = text.charAt(offset - 1);
+    const after = text.charAt(offset + run.length);
+    const touchesLetter = LETTER.test(before) || LETTER.test(after);
+    const inside = LETTER_OR_DIGIT.test(before) && LETTER_OR_DIGIT.test(after);
+    if (!touchesLetter || !(inside || /^\d+$/.test(run))) return run;
+    return [...run].map((symbol) => letters.get(symbol) ?? symbol).join('');
+  });
+}
 /** Punctuation with a letter on both sides ("sui-cide", "s.u.i"), dropped instead of spaced. */
 const PUNCTUATION_INSIDE_WORD = /(?<=\p{L})[^\p{L}\p{N}\s]+(?=\p{L})/gu;
 /** Three or more of one letter ("suiciiide"). */
@@ -151,22 +177,13 @@ const LETTER_RUN = /(\p{L})\1{2,}/gu;
 
 /**
  * R19.7 (D-071, proposal): the letter-mapped text with accents stripped (NFKD, marks dropped),
- * digits and symbols read as letters and in-word punctuation dropped; then lower-cased.
+ * lower-cased, in-word digits and symbols read as letters and in-word punctuation dropped.
  */
-const evasionLetters = (text: string, gap: InvisibleGap): string =>
-  mapLookAlikes(plainLetters(text, gap).normalize('NFKD').replace(/\p{M}/gu, ''))
-    .toLowerCase()
-    .replace(DIGIT_SYMBOL_PATTERN, (symbol) => DIGIT_SYMBOL_LETTERS.get(symbol) ?? symbol)
-    .replace(PUNCTUATION_INSIDE_WORD, '');
-
-/**
- * Runs of three or more of one letter cut to one ("suiciiide") or to two ("killll"); listed
- * phrases never hold a letter three times in a row.
- */
-const collapsedNormalize =
-  (keep: 1 | 2) =>
-  (text: string, gap: InvisibleGap): string =>
-    plainNormalize(evasionLetters(text, gap).replace(LETTER_RUN, '$1'.repeat(keep)), gap);
+const evasionLetters = (text: string, gap: InvisibleGap, reading: AmbiguousLetter): string =>
+  mapDigitsAndSymbols(
+    mapLookAlikes(plainLetters(text, gap).normalize('NFKD').replace(/\p{M}/gu, '')).toLowerCase(),
+    reading,
+  ).replace(PUNCTUATION_INSIDE_WORD, '');
 
 /** Three or more one-letter words read as one word ("s u i c i d e"); shorter runs stay. */
 function joinLetterRuns(normalized: string): string {
@@ -187,9 +204,25 @@ function joinLetterRuns(normalized: string): string {
   return words.join(' ');
 }
 
-/** The evasion letters with spaced single letters joined, then letter runs cut to one. */
-function letterRunJoinNormalize(text: string, gap: InvisibleGap): string {
-  return joinLetterRuns(plainNormalize(evasionLetters(text, gap), gap)).replace(LETTER_RUN, '$1');
+/** Runs of three or more of one letter cut to one ("suiciiide") or to two ("killll"). */
+const cutRuns = (text: string, keep: 1 | 2): string => text.replace(LETTER_RUN, '$1'.repeat(keep));
+
+/**
+ * The R19.7 forms, each reading's evasion letters worked out once: letter runs cut to one and to
+ * two, and for the `i` reading, spaced single letters joined. Listed phrases never hold a letter
+ * three times in a row. The `l` reading is skipped when the text has no `1`, `!` or `|`.
+ */
+function evasionForms(text: string, gap: InvisibleGap): string[] {
+  const readings: AmbiguousLetter[] = /[1!|]/.test(text) ? ['i', 'l'] : ['i'];
+  return readings.flatMap((reading) => {
+    const letters = evasionLetters(text, gap, reading);
+    const cut = [
+      plainNormalize(cutRuns(letters, 1), gap),
+      plainNormalize(cutRuns(letters, 2), gap),
+    ];
+    if (reading === 'l') return cut;
+    return [...cut, cutRuns(joinLetterRuns(plainNormalize(letters, gap)), 1)];
+  });
 }
 
 /** Each listed phrase, and the same phrase with its spaces left out ("selfharm", "killmyself"). */
@@ -201,14 +234,7 @@ const NORMALIZED_PHRASES = [
     ]),
   ),
 ];
-const VARIANTS = [
-  plainNormalize,
-  letterMappedNormalize,
-  parenUnwrappedNormalize,
-  collapsedNormalize(1),
-  collapsedNormalize(2),
-  letterRunJoinNormalize,
-] as const;
+const VARIANTS = [plainNormalize, letterMappedNormalize, parenUnwrappedNormalize] as const;
 
 /**
  * Above every route's input limit (intake text is at most 6,000 characters). Longer text is
@@ -217,16 +243,20 @@ const VARIANTS = [
 export const CRISIS_CHECK_MAX_LENGTH = 10_000;
 
 /**
- * True when the text contains any crisis phrase on word boundaries in any of the six
- * normalizations, with invisible characters dropped or read as spaces. Each variant can only add
- * matches, never hide one another variant shows; twelve linear passes over at most the cap.
+ * True when the text contains any crisis phrase on word boundaries in any normalization: the
+ * three variants and the R19.7 evasion forms, with invisible characters dropped or read as
+ * spaces. Each form can only add matches, never hide one another form shows; every pass is linear.
  */
 export function detectCrisisLanguage(text: string): boolean {
   if (text.length > CRISIS_CHECK_MAX_LENGTH) return true;
-  return INVISIBLE_GAPS.some((gap) =>
-    VARIANTS.some((normalize) => {
-      const padded = ` ${normalize(text, gap)} `;
+  return INVISIBLE_GAPS.some((gap) => {
+    const forms = new Set([
+      ...VARIANTS.map((normalize) => normalize(text, gap)),
+      ...evasionForms(text, gap),
+    ]);
+    return [...forms].some((form) => {
+      const padded = ` ${form} `;
       return NORMALIZED_PHRASES.some((phrase) => padded.includes(` ${phrase} `));
-    }),
-  );
+    });
+  });
 }

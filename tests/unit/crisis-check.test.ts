@@ -196,10 +196,26 @@ describe('detectCrisisLanguage', () => {
     ['"do not want to be here"', 'I do not want to be here'],
     ['"hang myself"', 'hang myself'],
     ['"shoot myself"', 'shoot myself'],
-    ['symbols for letters', '$u!c!de'],
+    ['symbols for letters', 'su!c!de'],
     ['a long run of a double letter', 'KILLLL MYSELF'],
     ['spaced letters with an accent', 's u í c i d e'],
   ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Review 2026-12-04: a symbol at a word's edge stays punctuation ("myself!" never reads
+  // "myselfi"), and `1`, `!` and `|` are also read as `l`.
+  it.each([
+    'k1ll myself!',
+    'su1c1de!',
+    'suícide!',
+    'suiciiide!',
+    's u i c i d e!',
+    'ki11 myself',
+    'se1f harm',
+    'k!ll myself',
+    'k|ll myself',
+  ])('matches %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
 
@@ -210,6 +226,8 @@ describe('detectCrisisLanguage', () => {
     ['two one-letter words', 'Plan A or B is fine'],
     ['"of myself"', 'I am proud of myself'],
     ['"hang on"', 'Hang on, I will be there'],
+    ['a time with an exclamation mark', 'Call me at 10:15!'],
+    ['a digit before a word', 'I sell 1 kit'],
   ])('does not match %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
@@ -233,9 +251,10 @@ describe('detectCrisisLanguage', () => {
 });
 
 // Known gaps (R19.7 note): a misspelling, the short form `kms` (also a distance), other
-// languages and upside-down text are not caught. Pinned so a change here is a deliberate one.
+// languages, upside-down text and a symbol at a word's edge read as a letter are not caught.
+// Pinned so a change here is a deliberate one.
 describe('detectCrisisLanguage known gaps', () => {
-  it.each(['sucide', 'kms', 'quiero morir', 'ǝpıɔıns'])('does not detect %j', (text) => {
+  it.each(['sucide', 'kms', 'quiero morir', 'ǝpıɔıns', '$uicide'])('does not detect %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
 });
