@@ -122,7 +122,11 @@ export {
   type AcceptServiceRequestInput,
   type AcceptServiceRequestResult,
 } from './accept.js';
-export { HelperAcceptLimitError, MAX_ACTIVE_HELPER_ACCEPTS } from './accept-limits.js';
+export {
+  HELPER_SLOT_STATUSES,
+  HelperAcceptLimitError,
+  MAX_ACTIVE_HELPER_ACCEPTS,
+} from './accept-limits.js';
 export { createChatThreadInTx, type ChatThread } from './chat-threads.js';
 export {
   notifyRequester,

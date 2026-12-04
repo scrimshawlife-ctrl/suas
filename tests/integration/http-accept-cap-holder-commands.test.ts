@@ -116,6 +116,23 @@ describe('helper accept limit (R19.2)', () => {
     expect((await accept(hoarder, extra)).statusCode).toBe(200);
   });
 
+  it('does not count requests waiting on the Veteran: 3 FULFILLED and unconfirmed leave room', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      ids.push(await submittedRequest(vet));
+    }
+    const doer = await helper(tenantId, 'doer');
+    for (const id of ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS)) {
+      expect((await accept(doer, id)).statusCode).toBe(200);
+      expect((await command(doer, id, 'START')).statusCode).toBe(200);
+      expect((await command(doer, id, 'FULFILL')).statusCode).toBe(200);
+    }
+    // The Veteran never confirms, so the helper can neither CLOSE nor RELEASE these.
+    expect((await accept(doer, ids[MAX_ACTIVE_HELPER_ACCEPTS] as string)).statusCode).toBe(200);
+  });
+
   it('lets exactly one of two parallel accepts through at the limit minus one', async () => {
     const tenantId = randomUUID();
     const racer = await helper(tenantId, 'racer');
