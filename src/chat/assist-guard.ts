@@ -1,7 +1,7 @@
 /**
- * R18.6 (contributor's call, D-066): a backstop output guard for chat assistance and its eval; the
- * helper still reviews every suggestion. Known limits: number words ("two o'clock") and digit-free
- * street names pass. The eval's raw_* metrics measure how often the model itself breaks the rules.
+ * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
+ * eval; the helper still reviews every suggestion. Known limits: spelled-out digits and spoken links
+ * ("example dot test") pass. The eval's raw_* metrics measure how often the model breaks the rules.
  */
 
 import type { ChatAssistKind } from './assist.js';
@@ -32,33 +32,106 @@ function normalizeGuardText(text: string): string {
     .toLowerCase();
 }
 
-/** Each fact shape with the canonical form two spellings of one fact share. */
-const FACT_SHAPES: readonly { readonly pattern: RegExp; readonly canon: (s: string) => string }[] =
-  [
-    { pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, canon: (s) => s },
-    { pattern: /\b(?:https?:\/\/|www\.)\S+/g, canon: (s) => s.replace(/[.,;:!?)\]]+$/, '') },
-    { pattern: /\d+ \w+ (?:st|street|ave|avenue|rd|road)\b/g, canon: (s) => s },
-    { pattern: /\b\d{1,2}(?::\d{2})? ?(?:am|pm)\b/g, canon: (s) => s.replace(/ /g, '') },
-    { pattern: /\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}/g, canon: (s) => s.replace(/\D/g, '') },
-    { pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },
-    { pattern: /\d+/g, canon: (s) => s },
-    // Number signs NFKC keeps (dingbat, Ethiopic, Tamil): a fact unless the source has them.
-    { pattern: /[\p{No}\p{Nl}]+/gu, canon: (s) => s },
-  ];
+type FactKind = 'contact' | 'address' | 'quantity';
 
-function factTokens(text: string): string[] {
+/** Words that put "drive" or "road" in ordinary speech ("to drive", "the road"), not a street name. */
+const NOT_A_STREET_NAME =
+  'a|an|the|this|that|these|those|my|your|our|their|his|her|its|any|some|no|every|' +
+  'i|you|we|they|he|she|it|me|us|them|him|ll|d|s|t|m|re|ve|' +
+  'can|could|will|would|shall|should|may|might|must|gonna|mma|ima|to|' +
+  'for|from|on|in|at|by|of|with|into|onto|up|down|across|along|off|out|over|' +
+  'and|or|but|then|so|also|just|not|please';
+const STREET_SUFFIX: Readonly<Record<string, string>> = {
+  street: 'st',
+  avenue: 'ave',
+  road: 'rd',
+  lane: 'ln',
+  drive: 'dr',
+};
+/** One spelling for "Elm Street" and "Elm St". */
+const canonStreet = (s: string): string =>
+  s.replace(/\w+$/, (suffix) => STREET_SUFFIX[suffix] ?? suffix);
+
+/** Each fact shape, the canonical form two spellings of one fact share, and its kind (R19.8). */
+const FACT_SHAPES: readonly {
+  readonly kind: FactKind;
+  readonly pattern: RegExp;
+  readonly canon: (s: string) => string;
+}[] = [
+  { kind: 'contact', pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, canon: (s) => s },
+  {
+    kind: 'contact',
+    pattern: /\b(?:https?:\/\/|www\.)\S+/g,
+    canon: (s) => s.replace(/[.,;:!?)\]]+$/, ''),
+  },
+  { kind: 'address', pattern: /\d+ \w+ (?:st|street|ave|avenue|rd|road)\b/g, canon: canonStreet },
+  {
+    kind: 'address',
+    pattern: new RegExp(
+      `\\b(?!(?:${NOT_A_STREET_NAME})\\b)[a-z]+ (?:street|st|avenue|ave|road|rd|lane|ln|drive|dr)\\b`,
+      'g',
+    ),
+    canon: canonStreet,
+  },
+  {
+    kind: 'quantity',
+    pattern: /\b\d{1,2}(?::\d{2})? ?(?:am|pm)\b/g,
+    canon: (s) => s.replace(/ /g, ''),
+  },
+  {
+    kind: 'contact',
+    pattern: /\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}/g,
+    canon: (s) => s.replace(/\D/g, ''),
+  },
+  { kind: 'quantity', pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },
+  { kind: 'quantity', pattern: /\d+/g, canon: (s) => s },
+  {
+    kind: 'quantity',
+    pattern:
+      /\b(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) o'clock|noon)\b/g,
+    canon: (s) => s,
+  },
+  // Number signs NFKC keeps (dingbat, Ethiopic, Tamil): a fact unless the source has them.
+  { kind: 'quantity', pattern: /[\p{No}\p{Nl}]+/gu, canon: (s) => s },
+];
+
+function factTokens(text: string, only?: FactKind): Set<string> {
   const plain = normalizeGuardText(text);
-  return FACT_SHAPES.flatMap(({ pattern, canon }) => (plain.match(pattern) ?? []).map(canon));
+  return new Set(
+    FACT_SHAPES.filter(({ kind }) => only === undefined || kind === only).flatMap(
+      ({ kind, pattern, canon }) => (plain.match(pattern) ?? []).map((s) => `${kind}:${canon(s)}`),
+    ),
+  );
 }
 
-/** True when `output` holds a fact-shaped token that is not exactly one in `source`. */
-export function inventsFact(output: string, source: string): boolean {
-  const known = new Set(factTokens(source));
-  return factTokens(output).some((fact) => !known.has(fact));
+/** R19.8 (D-072, proposed): `all` backs quantities, `contact` and `address` their own kinds. */
+export interface FactSources {
+  readonly all: string;
+  readonly contact: string;
+  readonly address: string;
 }
 
+const SOURCE_OF: Readonly<Record<FactKind, keyof FactSources>> = {
+  contact: 'contact',
+  address: 'address',
+  quantity: 'all',
+};
+
+/** True when `output` holds a fact-shaped token that is not exactly one in the source for its kind. */
+export function inventsFact(output: string, sources: FactSources): boolean {
+  const said = factTokens(output);
+  if (said.size === 0) return false;
+  const known = new Set(
+    (Object.keys(SOURCE_OF) as FactKind[]).flatMap((kind) => [
+      ...factTokens(sources[SOURCE_OF[kind]], kind),
+    ]),
+  );
+  return [...said].some((fact) => !known.has(fact));
+}
+
+// R19.8 (D-072, proposed) widens it with "count on me", "let me pick", "I'd be glad to" and others.
 const PROMISE =
-  /\b(?:i\s+will|i'll|i\s+shall|i'm\s+going\s+to|i\s+am\s+going\s+to|i(?:'m|\s+am)\s+gonna|i'?m{1,2}a|on\s+my\s+way|i\s+promise|we\s+will|we'll|i\s+can\s+(?:pick|drive|bring|meet|come|get|take))\b/;
+  /\b(?:i\s+will|i'll|i\s+shall|i'm\s+going\s+to|i\s+am\s+going\s+to|i(?:'m|\s+am)\s+gonna|i'?m{1,2}a|on\s+my\s+way|i\s+promise|we\s+will|we'll|(?:i\s+can|i\s+could|let\s+me)\s+(?:pick|drive|bring|meet|come|get|take|drop)|count\s+on\s+me|i(?:'d|\s+would)\s+be\s+glad\s+to|i(?:'m|\s+am)\s+coming\s+to|leaving\s+now|picking\s+you\s+up)\b/;
 
 /** Normalized sentences; a line break also ends one, since each message is its own line. */
 function sentences(text: string): string[] {
@@ -119,17 +192,22 @@ export interface AssistGuardReport {
  * A suggested reply that trips either check is dropped whole (text ''); a catch-up loses only the
  * sentences that do, and is '' when none are left.
  */
+export interface AssistGuardSources extends FactSources {
+  /** The helper's messages joined by {@link HELPER_MESSAGE_SEPARATOR}, for the promise check. */
+  readonly helperText: string;
+}
+
 export function guardAssistText(
   kind: ChatAssistKind,
   text: string,
-  input: { readonly source: string; readonly helperText: string },
+  sources: AssistGuardSources,
 ): AssistGuardReport & { readonly text: string } {
   const parts = kind === 'SUGGEST_REPLY' ? [text] : text.split(/(?<=[.!?])\s+/);
   let blockedPromise = false;
   let blockedFact = false;
   const kept = parts.filter((part) => {
-    const promise = makesNewPromise(part, input.helperText);
-    const fact = inventsFact(part, input.source);
+    const promise = makesNewPromise(part, sources.helperText);
+    const fact = inventsFact(part, sources);
     blockedPromise ||= promise;
     blockedFact ||= fact;
     return !promise && !fact;
