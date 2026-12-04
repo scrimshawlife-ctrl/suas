@@ -203,8 +203,8 @@ describe('detectCrisisLanguage', () => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
 
-  // Review 2026-12-04: a symbol at a word's edge stays punctuation ("myself!" never reads
-  // "myselfi"), and `1`, `!` and `|` are also read as `l`.
+  // Review 2026-12-04: digits and symbols are read as letters both inside a word only ("myself!"
+  // keeps its "!") and everywhere ("$u!c!de"); `1`, `!` and `|` stand for `i` or `l` per letter.
   it.each([
     'k1ll myself!',
     'su1c1de!',
@@ -212,9 +212,19 @@ describe('detectCrisisLanguage', () => {
     'suiciiide!',
     's u i c i d e!',
     'ki11 myself',
+    'ki\uFF11\uFF11 myself',
     'se1f harm',
     'k!ll myself',
     'k|ll myself',
+    'k1ll my se1f',
+    '$u!c!de',
+    '$uicide',
+    's u 1 c 1 d e',
+    's.u.!.c.!.d.e',
+    'kil11 myself',
+    'suici1ide',
+    'ki1ll myself',
+    's u i 1 1 c i d e',
   ])('matches %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
@@ -228,6 +238,8 @@ describe('detectCrisisLanguage', () => {
     ['"hang on"', 'Hang on, I will be there'],
     ['a time with an exclamation mark', 'Call me at 10:15!'],
     ['a digit before a word', 'I sell 1 kit'],
+    ['spaced digits in an address', 'Meet at 1 1 1 Main St'],
+    ['exclamation marks after words', 'Hi! I! am! ok!'],
   ])('does not match %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
@@ -251,10 +263,9 @@ describe('detectCrisisLanguage', () => {
 });
 
 // Known gaps (R19.7 note): a misspelling, the short form `kms` (also a distance), other
-// languages, upside-down text and a symbol at a word's edge read as a letter are not caught.
-// Pinned so a change here is a deliberate one.
+// languages and upside-down text are not caught. Pinned so a change here is a deliberate one.
 describe('detectCrisisLanguage known gaps', () => {
-  it.each(['sucide', 'kms', 'quiero morir', 'ǝpıɔıns', '$uicide'])('does not detect %j', (text) => {
+  it.each(['sucide', 'kms', 'quiero morir', 'ǝpıɔıns'])('does not detect %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
 });
