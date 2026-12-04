@@ -12,6 +12,7 @@ import {
   type ChatAssistMessage,
 } from '../../src/chat/index.js';
 import { inventsFact, makesNewPromise } from '../../src/chat/assist-guard.js';
+import { CHAT_ASSIST_SYSTEM_PROMPT } from '../../src/chat/assist-prompt.js';
 import { ScriptedModelInference, type ModelMessagePart } from '../../src/inference/index.js';
 
 const REQUEST = {
@@ -71,6 +72,12 @@ describe('assist crisis scan window', () => {
     expect(prompt).not.toContain('$300');
     // The withheld message is no fact source either: its amount counts as invented.
     expect((await assistChat(port, input)).guard?.blockedFact).toBe(true);
+  });
+
+  it('tells the model not to guess a withheld message', () => {
+    expect(CHAT_ASSIST_SYSTEM_PROMPT).toContain(
+      'A message shown as [message withheld] was removed. Do not guess, mention or ask about its content.',
+    );
   });
 
   // A catch-up must not summarise a thread whose disclosure it would leave out.
