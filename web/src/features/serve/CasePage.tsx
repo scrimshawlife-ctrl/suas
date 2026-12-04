@@ -17,6 +17,7 @@ import { useSingleFlight } from '../../lib/single-flight';
 import { useCaseServiceRequests, useContactAttempts, useRunStep } from './api';
 import { summaryOrCategory } from './board';
 import {
+  AWAITING_APPROVAL_MESSAGE,
   NOT_FOUND_MESSAGE,
   attemptLabel,
   attemptsOldestFirst,
@@ -194,7 +195,7 @@ function WhatsNeeded({ request }: { request: ServiceRequestDetail }) {
 }
 
 function Progress({ request }: { request: ServiceRequestDetail }) {
-  const step = nextStep(request.status);
+  const step = nextStep(request.status, request.helper_approved);
   const run = useRunStep(request.service_request_id);
   const flight = useSingleFlight();
   const navigate = useNavigate();
@@ -237,6 +238,9 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
           // so Back right after a release cannot keep this released case mounted.
           onReleased={() => void navigate(paths.serve, { flushSync: true })}
         />
+      ) : null}
+      {request.status === 'ACCEPTED' && !request.helper_approved ? (
+        <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p>
       ) : null}
       {request.status === 'FULFILLED' ? (
         <p className="text-slate">

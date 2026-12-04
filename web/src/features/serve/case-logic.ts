@@ -77,8 +77,10 @@ export interface NextStep {
  * The one legal forward step the accepter may run (src/coordination/request-transitions.ts,
  * DISPATCH.md §4, §14.2: the accepter closes a CONFIRMED request). CONFIRM and CANCEL belong
  * to the requester; the earlier system steps (TRIAGE, START_MATCHING, ASSIGN) are not offered.
+ * START waits for the requester to approve the accepter (R19.3).
  */
-export function nextStep(status: ServiceRequestStatus): NextStep | null {
+export function nextStep(status: ServiceRequestStatus, approved: boolean): NextStep | null {
+  if (status === 'ACCEPTED' && !approved) return null;
   switch (status) {
     case 'ASSIGNED':
       return { command: 'ACCEPT', label: "I'll take this one" };
@@ -183,10 +185,14 @@ export function isNotHelperError(error: unknown): boolean {
 }
 
 /** Plain words for a failed progress command. */
+export const AWAITING_APPROVAL_MESSAGE =
+  "Waiting for the Veteran to approve you. You'll see where to meet once they do.";
+
 export function commandErrorMessage(error: unknown): string {
   if (hasApiCode(error, 'ILLEGAL_TRANSITION') || hasApiCode(error, 'STALE_STATE')) {
     return "That step isn't available right now. We refreshed the request.";
   }
+  if (hasApiCode(error, 'HELPER_NOT_APPROVED')) return AWAITING_APPROVAL_MESSAGE;
   if (isApiError(error) && error.status === 403) {
     return 'Only a helper who accepted a request on this case can do that.';
   }
