@@ -606,8 +606,10 @@ describe('GET /api/v0/chat/threads', () => {
       payload: { reason: 'no longer needed' },
     });
     expect(cancelled.statusCode).toBe(200);
-    const closed = await getJson('/api/v0/chat/threads', helper);
+    // R19.1 (proposal): the cancel also ends the helper's thread; the requester keeps it.
+    const closed = await getJson('/api/v0/chat/threads', requester);
     expect(closed.json().threads[0].closed).toBe(true);
+    expect((await getJson('/api/v0/chat/threads', helper)).json().threads).toEqual([]);
   });
 });
 

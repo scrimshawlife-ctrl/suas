@@ -141,14 +141,20 @@ describe('POST /service-requests/{id}/chat/assist', () => {
 
   it('refuses a request in a terminal status', async () => {
     const { tenantId, helper, id } = await scenario();
-    await appPool(app).query(
-      `UPDATE service_requests SET status = 'CANCELLED'
-        WHERE tenant_id = $1 AND service_request_id = $2`,
-      [tenantId, id],
-    );
+    const setStatus = (status: string) =>
+      appPool(app).query(
+        `UPDATE service_requests SET status = $3::suas_service_request_status
+          WHERE tenant_id = $1 AND service_request_id = $2`,
+        [tenantId, id, status],
+      );
+    // CLOSED keeps the holder's access, so the terminal refusal shows.
+    await setStatus('CLOSED');
     const response = await assist(helper, id, 'CATCH_UP');
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe('CHAT_ASSIST_REQUEST_CLOSED');
+    // R19.1 (proposal): a cancel ends the holder's chat access, so it is a 404 first.
+    await setStatus('CANCELLED');
+    expect((await assist(helper, id, 'CATCH_UP')).statusCode).toBe(404);
   });
 
   it('answers crisis language from the Veteran without calling the model', async () => {

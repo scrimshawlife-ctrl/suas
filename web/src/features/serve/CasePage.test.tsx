@@ -29,7 +29,13 @@ const detail = (status = 'ACCEPTED') => ({
 });
 
 type Reply = { data: unknown } | Error;
-let replies: { detail: Reply; attempts: Reply; supportCase: Reply; caseRequests: Reply };
+let replies: {
+  detail: Reply;
+  attempts: Reply;
+  supportCase: Reply;
+  caseRequests: Reply;
+  mine: Reply;
+};
 
 function reply(value: Reply) {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
@@ -63,11 +69,13 @@ beforeEach(() => {
     attempts: { data: { contact_attempts: [] } },
     supportCase: { data: { case_id: 'c1', status: 'ASSIGNED', priority_signal_level: null } },
     caseRequests: { data: { service_requests: [] } },
+    mine: { data: { service_requests: [], next_cursor: null } },
   };
   client.GET.mockImplementation((path: string) => {
     if (path === '/api/v0/service-requests/{id}') return reply(replies.detail);
     if (path === '/api/v0/cases/{caseId}/contact-attempts') return reply(replies.attempts);
     if (path === '/api/v0/cases/{id}') return reply(replies.supportCase);
+    if (path === '/api/v0/service-requests') return reply(replies.mine);
     return reply(replies.caseRequests);
   });
 });
@@ -494,5 +502,70 @@ describe('Wrap up', () => {
       '/api/v0/cases/{id}/commands/close',
       expect.objectContaining({ params: { path: { id: 'c1' } }, body: {} }),
     );
+  });
+});
+
+describe('Cancelled request (R19.1)', () => {
+  const mineItem = (status: string) => ({
+    data: {
+      service_requests: [
+        { service_request_id: 'r1', case_id: 'c1', category: 'FOOD', status, summary: null },
+      ],
+      next_cursor: null,
+    },
+  });
+
+  beforeEach(() => {
+    replies.detail = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+    replies.mine = mineItem('CANCELLED');
+    replies.caseRequests = {
+      data: {
+        service_requests: [{ service_request_id: 'r1', category: 'FOOD', status: 'CANCELLED' }],
+        next_cursor: null,
+      },
+    };
+  });
+
+  it('keeps the wrap-up, with no request details or chat, and activates then resolves', async () => {
+    client.POST.mockResolvedValue({ data: {} });
+    const view = renderCase();
+    expect(
+      await screen.findByRole('heading', { name: 'This request was cancelled' }),
+    ).toBeInTheDocument();
+    const card = await screen.findByRole('region', { name: 'Wrap up this case' });
+    for (const secret of SECRETS) expect(view.container).not.toHaveTextContent(secret);
+    expect(screen.queryByRole('link', { name: /chat/i })).toBeNull();
+
+    for (const label of [
+      /What they asked for/,
+      /What happened/,
+      /What was done/,
+      /Anything still open/,
+    ]) {
+      await userEvent.type(within(card).getByRole('textbox', { name: label }), 'Synthetic');
+    }
+    await userEvent.click(within(card).getByRole('button', { name: 'Wrap up' }));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
+    expect(client.POST.mock.calls.map((call): unknown => call[0])).toEqual([
+      '/api/v0/cases/{id}/commands/activate',
+      '/api/v0/cases/{id}/commands/resolve',
+    ]);
+  });
+
+  it('shows not found when the case is no longer readable either', async () => {
+    replies.supportCase = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+    renderCase();
+    expect(
+      await screen.findByRole('heading', { name: "We couldn't find that request." }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows not found for a 404 request that is not a cancelled one of the helper', async () => {
+    replies.mine = mineItem('CLOSED');
+    renderCase();
+    expect(
+      await screen.findByRole('heading', { name: "We couldn't find that request." }),
+    ).toBeInTheDocument();
+    expect(client.GET).not.toHaveBeenCalledWith('/api/v0/cases/{id}', expect.anything());
   });
 });

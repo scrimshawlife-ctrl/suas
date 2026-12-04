@@ -33,6 +33,8 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- A Veteran's CANCEL of an accepted request now ends the helper's access to it (R19.1 / D-067, contributor proposal amending D-061, HOLD until released). The chat thread closes, and the helper gets 404 on the request detail, its chat and its commands, and no longer sees the thread in `GET /chat/threads`; in `GET /service-requests?ownership=mine` the request keeps its ids and status but `summary` and `counterpart_display_name` are null. The helper keeps case-level standing (contact log, activate, resolve, close) until the case closes, and the web case page shows the wrap-up for a cancelled request. The cancel writes a `SERVICE_REQUEST_CANCELLED` Audit Event (action `CANCEL_SERVICE_REQUEST`) with ids only.
+
 - Draft staging OIDC binding (SUAS-specs #112, HOLD): the manual entry now calls `staging-deploy-verified.yml`, so credentialed jobs emit the reusable-workflow claim required by both role trusts. A pre-credential gate rejects another caller, event, branch or scope. Both protected environments, reviewers, release artifact, verification and recovery steps remain required. Tests exercise missing claims and the real caller guard. No workflow was dispatched.
 
 - Draft staging creation permissions (SUAS-specs #112, HOLD): grant CloudFront creation with the required wildcard resource and valid IAM action names. Resolve the ACM documentation conflict with a separate DNS-only certificate request grant restricted to two required staging hostname parameters and the supported regions; retain account-scoped existing-certificate operations. No bootstrap or deployment is performed.
