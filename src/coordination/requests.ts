@@ -47,6 +47,10 @@ export interface ServiceRequest {
   readonly createdBy: string;
   /** The helper holding this request; undefined until someone accepts, and again after a release. */
   readonly acceptedByUserId: string | undefined;
+  /** The requester approved the current holder (R19.3); false with no holder. */
+  readonly helperApproved: boolean;
+  /** When the current holder accepted; undefined with no holder. */
+  readonly acceptedAt: Date | undefined;
 }
 
 interface RequestRow {
@@ -58,10 +62,12 @@ interface RequestRow {
   details: JsonObject;
   created_by: string;
   accepted_by_user_id: string | null;
+  accepted_at: Date | null;
+  helper_approved_at: Date | null;
 }
 
 const REQUEST_COLUMNS =
-  'service_request_id, tenant_id, case_id, category, status, details, created_by, accepted_by_user_id';
+  'service_request_id, tenant_id, case_id, category, status, details, created_by, accepted_by_user_id, accepted_at, helper_approved_at';
 
 function toRequest(row: RequestRow): ServiceRequest {
   return {
@@ -73,6 +79,8 @@ function toRequest(row: RequestRow): ServiceRequest {
     details: row.details,
     createdBy: row.created_by,
     acceptedByUserId: row.accepted_by_user_id ?? undefined,
+    helperApproved: row.helper_approved_at !== null,
+    acceptedAt: row.accepted_at ?? undefined,
   };
 }
 
@@ -253,7 +261,26 @@ export interface ServiceRequestCommandInput {
   readonly granteeId?: string;
   /** The actor must be the request's current holder, checked under the row lock (§3 rule 1). */
   readonly requireHolder?: boolean;
+  /**
+   * RELEASE run by the requester to decline the helper (R19.3, `decideHelperInTx` only): the
+   * actor is the Veteran, not the holder. The caller has checked the actor owns the request.
+   */
+  readonly releasedByRequester?: boolean;
   readonly correlationId?: string;
+}
+
+/** Commands a peer holder may run only after the requester approves them (R19.3). */
+const APPROVAL_GATED_COMMANDS: readonly ServiceRequestCommand[] = ['START', 'FULFILL'];
+
+/** The holder ran START or FULFILL before the requester approved them (R19.3, D-069). */
+export class HelperNotApprovedError extends Error {
+  readonly code = 'HELPER_NOT_APPROVED';
+  readonly httpStatus = 409;
+
+  constructor() {
+    super('Wait for the person who asked for help to approve you before you start.');
+    this.name = 'HelperNotApprovedError';
+  }
 }
 
 /** DISPATCH.md §4: commands whose only actor is the System (EXPIRE, §14.6). */
@@ -337,11 +364,20 @@ export async function executeServiceRequestCommandInTx(
 
   // Under the row lock: only the current holder runs a holder command, even if the route's
   // earlier check went stale (a release and re-accept by someone else in between).
+  const holderRelease = input.command === 'RELEASE' && input.releasedByRequester !== true;
   if (
-    (input.command === 'RELEASE' || input.requireHolder === true) &&
+    (holderRelease || input.requireHolder === true) &&
     request.acceptedByUserId !== input.actorId
   ) {
     throw new NotRequestHolderError();
+  }
+  // Under the same lock, so a decline and re-accept cannot slip an old approval through.
+  if (
+    input.requireHolder === true &&
+    APPROVAL_GATED_COMMANDS.includes(input.command) &&
+    !request.helperApproved
+  ) {
+    throw new HelperNotApprovedError();
   }
 
   const transition = resolveRequestTransition(input.command, request.status, {
@@ -386,6 +422,7 @@ export async function executeServiceRequestCommandInTx(
            terminal_at = CASE WHEN $5::boolean THEN now() ELSE terminal_at END,
            accepted_by_user_id = CASE WHEN $6::boolean THEN NULL ELSE accepted_by_user_id END,
            accepted_at = CASE WHEN $6::boolean THEN NULL ELSE accepted_at END,
+           helper_approved_at = CASE WHEN $6::boolean THEN NULL ELSE helper_approved_at END,
            widened_at = CASE WHEN $6::boolean THEN NULL ELSE widened_at END
      WHERE tenant_id = $1 AND service_request_id = $2
      RETURNING ${REQUEST_COLUMNS}`,

@@ -1,6 +1,7 @@
 /**
- * In-app notices to a request's requester about its lifecycle (DISPATCH.md §14.6, §14.7,
- * released in 0.9.0): the request expired, or the helper released it.
+ * In-app notices about a request's lifecycle (DISPATCH.md §14.6, §14.7, released in 0.9.0): the
+ * request expired, or the helper released it. Proposal R19.3 (not released) adds two: to the
+ * requester when someone offers to help, and to that helper when the requester declines them.
  *
  * The notice goes only to the requester, so it discloses nothing outside SUAS: the basis
  * is the system's internal processing, as for the other in-app notices. The text lives in
@@ -12,6 +13,8 @@ import { ChannelPreferenceDisabledError, enqueueNotification } from '../notifica
 
 export const REQUEST_EXPIRED_REASON = 'service_request_expired';
 export const REQUEST_RELEASED_REASON = 'service_request_released';
+export const HELPER_OFFERED_REASON = 'service_request_helper_offered';
+export const HELPER_DECLINED_REASON = 'service_request_helper_declined';
 /** In-app notices render client-side, so no EMAIL catalog entry backs this version. */
 export const REQUEST_NOTICE_TEMPLATE_VERSION = 'request-lifecycle@1';
 
@@ -19,7 +22,8 @@ export interface RequestNoticeInput {
   readonly tenantId: string;
   readonly requesterUserId: string;
   readonly serviceRequestId: string;
-  readonly reason: typeof REQUEST_EXPIRED_REASON | typeof REQUEST_RELEASED_REASON;
+  readonly reason:
+    typeof REQUEST_EXPIRED_REASON | typeof REQUEST_RELEASED_REASON | typeof HELPER_OFFERED_REASON;
   /** One logical notice, so a replay or a retry never sends it twice. */
   readonly dedupeKey: string;
 }
@@ -27,13 +31,49 @@ export interface RequestNoticeInput {
 /**
  * Write one IN_APP notice; it is delivered as it is created. A requester who turned in-app
  * notices off is respected and is not an error; any other failure is thrown for the caller
- * to log, and `repairMissedRequestNotices` writes it on a later pass.
+ * to log, and `repairMissedRequestNotices` writes the expiry and release ones on a later pass.
  */
-export async function notifyRequester(pool: Pool, input: RequestNoticeInput): Promise<void> {
+export function notifyRequester(pool: Pool, input: RequestNoticeInput): Promise<void> {
+  return writeRequestNotice(
+    pool,
+    input.requesterUserId,
+    input,
+    'Tell the requester what happened to their own request',
+  );
+}
+
+/** Tells the declined helper the request is no longer theirs; ids and the reason only. */
+export function notifyHelper(
+  pool: Pool,
+  input: Omit<RequestNoticeInput, 'reason'> & {
+    readonly helperUserId: string;
+    readonly reason: typeof HELPER_DECLINED_REASON;
+  },
+): Promise<void> {
+  return writeRequestNotice(
+    pool,
+    input.helperUserId,
+    input,
+    'Tell the helper the requester declined their offer',
+  );
+}
+
+async function writeRequestNotice(
+  pool: Pool,
+  recipientUserId: string,
+  input: {
+    readonly tenantId: string;
+    readonly requesterUserId: string;
+    readonly serviceRequestId: string;
+    readonly reason: string;
+    readonly dedupeKey: string;
+  },
+  purpose: string,
+): Promise<void> {
   try {
     await enqueueNotification(pool, {
       tenantId: input.tenantId,
-      recipientUserId: input.requesterUserId,
+      recipientUserId,
       reason: input.reason,
       channel: 'IN_APP',
       templateVersion: REQUEST_NOTICE_TEMPLATE_VERSION,
@@ -47,7 +87,7 @@ export async function notifyRequester(pool: Pool, input: RequestNoticeInput): Pr
         scope: 'current_requests',
         granteeType: 'SYSTEM',
         granteeId: 'notifications',
-        purpose: 'Tell the requester what happened to their own request',
+        purpose,
         systemBasis: 'SYSTEM_INTERNAL_PROCESSING',
       },
     });
@@ -107,6 +147,7 @@ export async function repairMissedRequestNotices(
        JOIN service_requests r ON r.tenant_id = e.tenant_id AND r.service_request_id = e.aggregate_id
        JOIN support_cases c ON c.tenant_id = r.tenant_id AND c.case_id = r.case_id
       WHERE e.event_type = 'SERVICE_REQUEST_RELEASED'
+        AND e.actor_type <> 'VETERAN'
         AND e.recorded_at > $5::timestamptz - make_interval(hours => $1)
         AND e.recorded_at <= $5::timestamptz - make_interval(mins => $2)
         AND NOT EXISTS (
