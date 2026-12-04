@@ -17,7 +17,7 @@ import {
 import { setUserStatus } from '../../src/identity/index.js';
 import type { ModelToolCall, ScriptedModelInference } from '../../src/inference/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
-import { appPool, createPerson, keyed } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 /** The tenant that new email addresses sign up into (deployment config, not the request). */
@@ -375,6 +375,7 @@ describe('meeting place', () => {
     expect(open.body).not.toContain(MARKER);
 
     expect((await accept(helper, id)).statusCode).toBe(200);
+    await approveHelper(app, requester, id);
     const events = await appPool(app).query(
       `SELECT (SELECT count(*) FROM domain_events WHERE payload::text LIKE $1)
             + (SELECT count(*) FROM audit_events WHERE payload::text LIKE $1) AS n`,
@@ -444,6 +445,10 @@ describe('counterpart names', () => {
     const asOwner = await getJson(`/api/v0/service-requests/${id}`, requester);
     expect(asOwner.json().counterpart_display_name).toBe('Marcus T.');
     expect(asOwner.json().viewer_role).toBe('REQUESTER');
+    // The accepter learns the requester's name once the requester approves them (R19.3).
+    const unapproved = await getJson(`/api/v0/service-requests/${id}`, helper);
+    expect(unapproved.json().counterpart_display_name).toBeNull();
+    await approveHelper(app, requester, id);
     const asAccepter = await getJson(`/api/v0/service-requests/${id}`, helper);
     expect(asAccepter.json().counterpart_display_name).toBe('Dana R.');
     expect(asAccepter.json().viewer_role).toBe('ACCEPTER');
@@ -828,6 +833,7 @@ describe('peer accept moves the request to ACCEPTED', () => {
       { payload: { case_id: caseId, category: 'PEER_SUPPORT', from_status: 'SUBMITTED' } },
     ]);
 
+    await approveHelper(app, requester, id);
     const started = await command(helper, id, 'START');
     expect(started.statusCode).toBe(200);
     expect(started.json().status).toBe('IN_PROGRESS');

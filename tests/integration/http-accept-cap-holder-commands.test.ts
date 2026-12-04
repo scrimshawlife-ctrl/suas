@@ -12,7 +12,7 @@ import {
   MAX_ACTIVE_HELPER_ACCEPTS,
   SERVICE_REQUEST_COMMANDS,
 } from '../../src/coordination/index.js';
-import { createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -126,6 +126,7 @@ describe('helper accept limit (R19.2)', () => {
     const doer = await helper(tenantId, 'doer');
     for (const id of ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS)) {
       expect((await accept(doer, id)).statusCode).toBe(200);
+      await approveHelper(app, vet, id);
       expect((await command(doer, id, 'START')).statusCode).toBe(200);
       expect((await command(doer, id, 'FULFILL')).statusCode).toBe(200);
     }
@@ -230,6 +231,7 @@ describe('peer holder command set (R19.5)', () => {
     expect((await accept(holder, run)).statusCode).toBe(200);
     expect((await accept(holder, released)).statusCode).toBe(200);
 
+    await approveHelper(app, vet, run);
     expect((await command(holder, run, 'START')).statusCode).toBe(200);
     expect((await command(holder, run, 'FULFILL')).statusCode).toBe(200);
     expect((await command(vet, run, 'CONFIRM')).statusCode).toBe(200);

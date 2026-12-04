@@ -18,7 +18,7 @@ import {
   NotRequestHolderError,
 } from '../../src/coordination/index.js';
 import { listAggregateEvents } from '../../src/events/index.js';
-import { appPool, createPerson, keyed } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -163,7 +163,8 @@ describe('who may release, and why', () => {
   });
 
   it('refuses to release once work has started', async () => {
-    const { helper, id } = await acceptedRequest();
+    const { requester, helper, id } = await acceptedRequest();
+    await approveHelper(app, requester, id);
     expect((await command(helper, id, 'START')).statusCode).toBe(200);
     const refused = await command(helper, id, 'RELEASE', { reason: 'cannot make it' });
     expect(refused.statusCode).toBe(409);
@@ -509,7 +510,8 @@ describe('request command path and actor rules', () => {
   });
 
   it('emits SERVICE_FULFILLED on FULFILL, ids only (DISPATCH.md §4)', async () => {
-    const { tenantId, helper, id } = await acceptedRequest();
+    const { tenantId, requester, helper, id } = await acceptedRequest();
+    await approveHelper(app, requester, id);
     expect((await command(helper, id, 'start')).statusCode).toBe(200);
     expect((await command(helper, id, 'fulfill')).statusCode).toBe(200);
     const events = await listAggregateEvents(appPool(app), {
