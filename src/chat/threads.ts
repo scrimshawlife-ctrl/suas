@@ -9,6 +9,7 @@
  */
 
 import type { Queryable } from '../db/index.js';
+import { HOLDER_MAY_READ_REQUEST } from '../coordination/cases.js';
 import { TERMINAL_REQUEST_STATUSES } from '../coordination/request-transitions.js';
 import {
   decodeTimeIdCursor,
@@ -109,7 +110,7 @@ export async function listChatThreads(
           OR (
             t.accepted_by_user_id = $2::uuid
             AND t.released_at IS NULL
-            AND r.status <> 'CANCELLED'
+            AND ${HOLDER_MAY_READ_REQUEST}
             AND c.status <> 'CLOSED'
             AND (c.closed_at IS NULL OR r.created_at > c.closed_at)
           )

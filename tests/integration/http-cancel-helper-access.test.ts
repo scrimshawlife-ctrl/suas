@@ -148,6 +148,33 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     expect(requesterSend.json()).toMatchObject({ error: { code: 'CHAT_CLOSED' } });
   });
 
+  it("leaves the helper's lists only the cancelled request's ids and status", async () => {
+    const { vet, helper, caseId, requestId } = await acceptedRequest();
+    await cancel(vet, requestId);
+
+    const mine = await call('GET', '/service-requests?ownership=mine', helper.headers);
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json().service_requests).toEqual([
+      expect.objectContaining({
+        service_request_id: requestId,
+        case_id: caseId,
+        category: 'TRANSPORTATION',
+        status: 'CANCELLED',
+        summary: null,
+        counterpart_display_name: null,
+      }),
+    ]);
+    const caseList = await call('GET', `/cases/${caseId}/service-requests`, helper.headers);
+    expect(caseList.statusCode).toBe(200);
+    for (const listed of [mine.body, caseList.body]) {
+      expect(listed).not.toContain('Synthetic summary');
+      expect(listed).not.toContain('Synthetic Vet');
+    }
+    // The Veteran's own list keeps the text.
+    const requested = await call('GET', '/service-requests?ownership=requested', vet.headers);
+    expect(requested.body).toContain('Synthetic summary');
+  });
+
   it('writes one SERVICE_REQUEST_CANCELLED Audit Event with ids only', async () => {
     const { tenantId, vet, helper, caseId, requestId } = await acceptedRequest();
     await cancel(vet, requestId);

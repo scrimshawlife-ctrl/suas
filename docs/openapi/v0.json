@@ -7194,7 +7194,7 @@
           },
           "summary": {
             "type": ["string", "null"],
-            "description": "The requester one-line summary. Timing and meeting place are never listed."
+            "description": "The requester one-line summary. Timing and meeting place are never listed. Null in ownership=mine for a request the requester cancelled (R19.1, proposal)."
           },
           "created_at": {
             "type": "string",
@@ -7210,7 +7210,7 @@
           },
           "counterpart_display_name": {
             "type": ["string", "null"],
-            "description": "ownership=mine only: the requester display name."
+            "description": "ownership=mine only: the requester display name. Null for a request the requester cancelled (R19.1, proposal)."
           },
           "updated_at": {
             "type": "string",

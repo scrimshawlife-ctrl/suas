@@ -23,6 +23,7 @@ import {
   timestampText,
 } from '../db/cursor.js';
 import type { ServiceCounty } from '../identity/counties.js';
+import { HOLDER_MAY_READ_REQUEST } from './cases.js';
 import {
   TERMINAL_REQUEST_STATUSES,
   type ServiceCategory,
@@ -205,12 +206,14 @@ export async function readRequestList(
 
   // One row over the page size tells us whether another page exists.
   values.push(limit + 1);
+  // A holder keeps a cancelled request's ids and status (its case wrap-up), not its text.
+  const readable = filters.ownership === 'mine' ? HOLDER_MAY_READ_REQUEST : 'true';
 
   const result = await db.query<ListRow>(
     `SELECT r.service_request_id, r.case_id, r.category, r.status, u.county,
-            r.widened_at, CASE WHEN jsonb_typeof(r.details->'summary') = 'string'
+            r.widened_at, CASE WHEN jsonb_typeof(r.details->'summary') = 'string' AND ${readable}
                  THEN left(r.details->>'summary', 280) END AS summary,
-            u.display_name AS requester_display_name,
+            CASE WHEN ${readable} THEN u.display_name END AS requester_display_name,
             r.created_at, ${timestampText('r.created_at')} AS created_at_key,
             r.updated_at, r.terminal_at
        FROM ${REQUEST_REQUESTER_FROM}
