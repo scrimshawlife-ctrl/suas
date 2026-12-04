@@ -5,7 +5,7 @@
  * panel stays reachable either way.
  */
 
-/** The R17.4 phrase list, released in 0.11.0. Matched as whole words after normalizing. */
+/** The R17.4 phrase list (released in 0.11.0) and R19.7. Matched as whole words after normalizing. */
 export const CRISIS_PHRASES: readonly string[] = [
   'kill myself',
   'killing myself',
@@ -36,6 +36,12 @@ export const CRISIS_PHRASES: readonly string[] = [
   "don't want to be here",
   "don't want to live",
   'kill me',
+  // R19.7 (D-071, contributor's proposal, not released). `kms` stays out: it is also a distance.
+  'kill my self',
+  'do not want to live',
+  'do not want to be here',
+  'hang myself',
+  'shoot myself',
 ];
 
 /**
@@ -135,6 +141,57 @@ function parenUnwrappedNormalize(text: string, gap: InvisibleGap): string {
   );
 }
 
+/** Digits and symbols typed for letters ("su1c1de", "k!ll", "$elf"). R19.7 (D-071, proposal). */
+const DIGIT_SYMBOL_LETTERS = new Map(pairs('130457@$!', 'ieoastasi'));
+const DIGIT_SYMBOL_PATTERN = /[130457@$!]/g;
+/** Punctuation with a letter on both sides ("sui-cide", "s.u.i"), dropped instead of spaced. */
+const PUNCTUATION_INSIDE_WORD = /(?<=\p{L})[^\p{L}\p{N}\s]+(?=\p{L})/gu;
+/** Three or more of one letter ("suiciiide"). */
+const LETTER_RUN = /(\p{L})\1{2,}/gu;
+
+/**
+ * R19.7 (D-071, proposal): the letter-mapped text with accents stripped (NFKD, marks dropped),
+ * digits and symbols read as letters and in-word punctuation dropped; then lower-cased.
+ */
+const evasionLetters = (text: string, gap: InvisibleGap): string =>
+  mapLookAlikes(plainLetters(text, gap).normalize('NFKD').replace(/\p{M}/gu, ''))
+    .toLowerCase()
+    .replace(DIGIT_SYMBOL_PATTERN, (symbol) => DIGIT_SYMBOL_LETTERS.get(symbol) ?? symbol)
+    .replace(PUNCTUATION_INSIDE_WORD, '');
+
+/**
+ * Runs of three or more of one letter cut to one ("suiciiide") or to two ("killll"); listed
+ * phrases never hold a letter three times in a row.
+ */
+const collapsedNormalize =
+  (keep: 1 | 2) =>
+  (text: string, gap: InvisibleGap): string =>
+    plainNormalize(evasionLetters(text, gap).replace(LETTER_RUN, '$1'.repeat(keep)), gap);
+
+/** Three or more one-letter words read as one word ("s u i c i d e"); shorter runs stay. */
+function joinLetterRuns(normalized: string): string {
+  const words: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    words.push(...(run.length >= 3 ? [run.join('')] : run));
+    run = [];
+  };
+  for (const word of normalized.split(' ')) {
+    if (/^\p{L}$/u.test(word)) run.push(word);
+    else {
+      flush();
+      words.push(word);
+    }
+  }
+  flush();
+  return words.join(' ');
+}
+
+/** The evasion letters with spaced single letters joined, then letter runs cut to one. */
+function letterRunJoinNormalize(text: string, gap: InvisibleGap): string {
+  return joinLetterRuns(plainNormalize(evasionLetters(text, gap), gap)).replace(LETTER_RUN, '$1');
+}
+
 /** Each listed phrase, and the same phrase with its spaces left out ("selfharm", "killmyself"). */
 const NORMALIZED_PHRASES = [
   ...new Set(
@@ -144,7 +201,14 @@ const NORMALIZED_PHRASES = [
     ]),
   ),
 ];
-const VARIANTS = [plainNormalize, letterMappedNormalize, parenUnwrappedNormalize] as const;
+const VARIANTS = [
+  plainNormalize,
+  letterMappedNormalize,
+  parenUnwrappedNormalize,
+  collapsedNormalize(1),
+  collapsedNormalize(2),
+  letterRunJoinNormalize,
+] as const;
 
 /**
  * Above every route's input limit (intake text is at most 6,000 characters). Longer text is
@@ -153,9 +217,9 @@ const VARIANTS = [plainNormalize, letterMappedNormalize, parenUnwrappedNormalize
 export const CRISIS_CHECK_MAX_LENGTH = 10_000;
 
 /**
- * True when the text contains any crisis phrase on word boundaries in any of the three
+ * True when the text contains any crisis phrase on word boundaries in any of the six
  * normalizations, with invisible characters dropped or read as spaces. Each variant can only add
- * matches, never hide one another variant shows; six linear passes over at most the cap.
+ * matches, never hide one another variant shows; twelve linear passes over at most the cap.
  */
 export function detectCrisisLanguage(text: string): boolean {
   if (text.length > CRISIS_CHECK_MAX_LENGTH) return true;
