@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
-import { hasApiCode } from '../../api/errors';
-import { useServiceRequest } from '../../api/service-requests';
+import { hasApiCode, isMissingRecord } from '../../api/errors';
+import { useInfiniteServiceRequests, useServiceRequest } from '../../api/service-requests';
 import type { ServiceRequestDetail } from '../../api/types';
 import { paths } from '../../app/paths';
 import { BackLink } from '../../components/BackLink';
@@ -14,7 +14,7 @@ import { ShowMoreButton, type PagedList } from '../../components/ShowMoreButton'
 import { StatusChip } from '../../components/StatusChip';
 import { firstName } from '../../lib/people';
 import { useSingleFlight } from '../../lib/single-flight';
-import { useCaseServiceRequests, useContactAttempts, useRunStep } from './api';
+import { useCaseServiceRequests, useContactAttempts, useRunStep, useSupportCase } from './api';
 import { summaryOrCategory } from './board';
 import {
   NOT_FOUND_MESSAGE,
@@ -41,6 +41,7 @@ export default function CasePage() {
   const attempts = useContactAttempts(caseId);
 
   if (hasApiCode(request.error, 'COUNTY_REQUIRED')) return <Navigate to={paths.welcome} replace />;
+  if (id !== undefined && isMissingRecord(request.error)) return <CancelledOrNotFound id={id} />;
   // Only the accepter may read the contact log, so a 403 there means this is not their case.
   if (isNotHelperError(request.error) || isNotHelperError(attempts.error)) return <NotFound />;
   // A failed "Show more" keeps the attempts already loaded.
@@ -99,6 +100,55 @@ function NotFound() {
       <Button href={paths.serve} className="self-start">
         Back to Serve
       </Button>
+    </Shell>
+  );
+}
+
+/**
+ * R19.1 (proposal): a cancel ends the helper's read of the request (404) but not their case
+ * standing. Its case id comes from the helper's own `mine` list; anything else is not found.
+ */
+function CancelledOrNotFound({ id }: { id: string }) {
+  const mine = useInfiniteServiceRequests('mine');
+  const cancelled = mine.data?.pages
+    .flatMap((page) => page.service_requests)
+    .find((item) => item.service_request_id === id && item.status === 'CANCELLED');
+  const searching =
+    cancelled === undefined && !mine.isError && (mine.isFetching || mine.hasNextPage);
+  const { hasNextPage, isFetching, fetchNextPage } = mine;
+  useEffect(() => {
+    if (cancelled === undefined && hasNextPage && !isFetching) void fetchNextPage();
+  }, [cancelled, hasNextPage, isFetching, fetchNextPage]);
+
+  if (cancelled?.case_id) return <CancelledCase caseId={cancelled.case_id} />;
+  if (searching) {
+    return (
+      <Shell>
+        <p className="text-slate">Loading the request…</p>
+      </Shell>
+    );
+  }
+  return <NotFound />;
+}
+
+/** The wrap-up of a case whose request the Veteran cancelled; no request details remain. */
+function CancelledCase({ caseId }: { caseId: string }) {
+  const supportCase = useSupportCase(caseId);
+  if (supportCase.isError) return <NotFound />;
+  if (!supportCase.data) {
+    return (
+      <Shell>
+        <p className="text-slate">Loading the request…</p>
+      </Shell>
+    );
+  }
+  return (
+    <Shell>
+      <h1 className="heading text-32">This request was cancelled</h1>
+      <p className="text-slate">
+        The person you were helping cancelled it, so its details and chat are closed.
+      </p>
+      <WrapUpCard caseId={caseId} />
     </Shell>
   );
 }
