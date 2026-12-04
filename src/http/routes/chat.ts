@@ -19,6 +19,7 @@ import {
   TERMINAL_REQUEST_STATUSES,
 } from '../../coordination/index.js';
 import type { ModelInferencePort } from '../../inference/index.js';
+import { detectCrisisLanguage } from '../../intake/crisis-check.js';
 import { crisisNotice } from '../../ui/safety.js';
 import { authenticate } from '../authenticate.js';
 import { pageQuery } from '../../db/cursor.js';
@@ -180,9 +181,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
         sent.message,
       );
     }
+    // R19.7 (D-071, proposal): crisis language in the stored body gives the sender, and only the
+    // sender, the same notice as intake; a replay gets it too. The push frame never carries it.
+    const crisis = detectCrisisLanguage(sent.message.body);
     return reply.status(sent.replayed ? 200 : 201).send({
       ...publicMessage(sent.message),
       replayed: sent.replayed,
+      ...(crisis ? { notice: crisisNotice(deps.safetyCopyMode) } : {}),
     });
   });
 
