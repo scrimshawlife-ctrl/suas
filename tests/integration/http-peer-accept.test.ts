@@ -583,6 +583,9 @@ describe('accepting is per request, not per case', () => {
     const { requester, helperA, helperB, bystander, firstId, secondId } = await twoRequests();
     await accept(helperA, firstId);
     await accept(helperB, secondId);
+    // Chat waits for the requester's approval of each helper (R19.3).
+    await approveHelper(app, requester, firstId);
+    await approveHelper(app, requester, secondId);
 
     const send = (who: Person, id: string, body: string) =>
       app.server.inject({
