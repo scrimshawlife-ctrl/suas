@@ -1,0 +1,259 @@
+/**
+ * A helper's accept limit (R19.2 / D-068) and the commands a peer holder may run (R19.5), both
+ * contributor proposals in suas-specs Round 19. Ported from the DA-1 security reproductions,
+ * with the weakness assertions flipped to the fixed behaviour. Synthetic people only.
+ */
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+import { startApp, type StartedApp } from '../../src/app.js';
+import {
+  MAX_ACTIVE_HELPER_ACCEPTS,
+  SERVICE_REQUEST_COMMANDS,
+} from '../../src/coordination/index.js';
+import { createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { testDatabaseUrl, validEnv } from '../helpers/env.js';
+
+let app: StartedApp;
+
+beforeAll(async () => {
+  app = await startApp({
+    env: validEnv({ SUAS_MIGRATIONS_MODE: 'apply', DATABASE_URL: testDatabaseUrl() }),
+    listen: false,
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+/** A verified Santa Clara Veteran with an open case. */
+async function veteranWithCase(tenantId: string): Promise<Actor & { caseId: string }> {
+  const vet = await createPerson(app, {
+    tenantId,
+    label: 'vet',
+    county: 'SANTA_CLARA',
+    verified: true,
+  });
+  const opened = await app.server.inject({
+    method: 'POST',
+    url: '/api/v0/cases',
+    headers: keyed(vet),
+  });
+  expect(opened.statusCode).toBe(201);
+  return { ...vet, caseId: opened.json().case_id as string };
+}
+
+/** A submitted FOOD request on the Veteran's case; returns its id. */
+async function submittedRequest(vet: Actor & { caseId: string }): Promise<string> {
+  const created = await app.server.inject({
+    method: 'POST',
+    url: `/api/v0/cases/${vet.caseId}/service-requests`,
+    headers: keyed(vet),
+    payload: { category: 'FOOD', details: { meeting_place: 'Synthetic library' } },
+  });
+  expect(created.statusCode).toBe(201);
+  const id = created.json().service_request_id as string;
+  expect((await command(vet, id, 'SUBMIT')).statusCode).toBe(200);
+  return id;
+}
+
+function helper(tenantId: string, label = 'helper'): Promise<Actor> {
+  return createPerson(app, { tenantId, label, county: 'SANTA_CLARA' });
+}
+
+function accept(who: Actor, id: string) {
+  return app.server.inject({
+    method: 'POST',
+    url: `/api/v0/service-requests/${id}/accept`,
+    headers: who.headers,
+  });
+}
+
+function command(who: Actor, id: string, name: string, payload: Record<string, unknown> = {}) {
+  return app.server.inject({
+    method: 'POST',
+    url: `/api/v0/service-requests/${id}/commands/${name}`,
+    headers: keyed(who),
+    payload,
+  });
+}
+
+async function statusOf(vet: Actor, id: string): Promise<string> {
+  const read = await app.server.inject({
+    method: 'GET',
+    url: `/api/v0/service-requests/${id}`,
+    headers: vet.headers,
+  });
+  return read.json().status as string;
+}
+
+describe('helper accept limit (R19.2)', () => {
+  it('holds 3 requests, refuses the 4th with 409 HELPER_ACCEPT_LIMIT, and frees a place on release', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      ids.push(await submittedRequest(vet));
+    }
+    const hoarder = await helper(tenantId, 'hoarder');
+    const held = ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS);
+    const extra = ids[MAX_ACTIVE_HELPER_ACCEPTS] as string;
+    for (const id of held) expect((await accept(hoarder, id)).statusCode).toBe(200);
+
+    const refused = await accept(hoarder, extra);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('HELPER_ACCEPT_LIMIT');
+    // Refused means nothing was written: the request is still open to everyone else.
+    expect(await statusOf(vet, extra)).toBe('SUBMITTED');
+    // A replay of a held accept is not a new accept and still answers 200.
+    expect((await accept(hoarder, held[0] as string)).statusCode).toBe(200);
+
+    expect(
+      (await command(hoarder, held[0] as string, 'RELEASE', { reason: 'busy' })).statusCode,
+    ).toBe(200);
+    expect((await accept(hoarder, extra)).statusCode).toBe(200);
+  });
+
+  it('does not count requests waiting on the Veteran: 3 FULFILLED and unconfirmed leave room', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      ids.push(await submittedRequest(vet));
+    }
+    const doer = await helper(tenantId, 'doer');
+    for (const id of ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS)) {
+      expect((await accept(doer, id)).statusCode).toBe(200);
+      expect((await command(doer, id, 'START')).statusCode).toBe(200);
+      expect((await command(doer, id, 'FULFILL')).statusCode).toBe(200);
+    }
+    // The Veteran never confirms, so the helper can neither CLOSE nor RELEASE these.
+    expect((await accept(doer, ids[MAX_ACTIVE_HELPER_ACCEPTS] as string)).statusCode).toBe(200);
+  });
+
+  it('lets exactly one of two parallel accepts through at the limit minus one', async () => {
+    const tenantId = randomUUID();
+    const racer = await helper(tenantId, 'racer');
+    // Separate cases, so only the helper's own row lock can serialize the two accepts.
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      ids.push(await submittedRequest(await veteranWithCase(tenantId)));
+    }
+    for (const id of ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS - 1)) {
+      expect((await accept(racer, id)).statusCode).toBe(200);
+    }
+    // Holding the helper's row parks both accepts together: at the limit's lock, or, were it
+    // missing, at the chat thread's key check after both had already counted.
+    const blocker = new Client({ connectionString: testDatabaseUrl() });
+    await blocker.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM users WHERE user_id = $1 FOR UPDATE', [racer.userId]);
+      const racing = Promise.all(
+        ids.slice(MAX_ACTIVE_HELPER_ACCEPTS - 1).map((id) => accept(racer, id)),
+      );
+      await waitForLockWaiters(blocker, 2);
+      await blocker.query('COMMIT');
+      const replies = await racing;
+      expect(replies.map((reply) => reply.statusCode).sort()).toEqual([200, 409]);
+      const loser = replies.find((reply) => reply.statusCode === 409);
+      expect(loser?.json().error.code).toBe('HELPER_ACCEPT_LIMIT');
+    } finally {
+      await blocker.end();
+    }
+  });
+});
+
+/** Polls until `count` backends in this database wait on a row lock (5 s at most). */
+async function waitForLockWaiters(client: Client, count: number): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    // Inside a transaction the activity view is a cached snapshot until cleared.
+    await client.query('SELECT pg_stat_clear_snapshot()');
+    const waiting = await client.query<{ n: string }>(
+      `SELECT count(*) AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (Number(waiting.rows[0]?.n) >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`fewer than ${String(count)} accepts reached a lock wait`);
+}
+
+describe('peer holder command set (R19.5)', () => {
+  const HOLDER = ['START', 'FULFILL', 'CLOSE', 'RELEASE'];
+  const REQUESTER = ['SUBMIT', 'CANCEL', 'CONFIRM'];
+  // Bodies that would pass validation, so a 403 comes from the gate, not a missing field.
+  const BODY: Record<string, Record<string, unknown>> = {
+    ESCALATE: { reason: 'synthetic' },
+    RETURN_FROM_ESCALATION: { to: 'MATCHING' },
+    ASSIGN: { grantee_id: randomUUID() },
+    MARK_UNFULFILLABLE: { reason: 'synthetic' },
+    DECLINE: { reason: 'synthetic' },
+  };
+
+  it('refuses every other command to the holder with 403 and leaves the request ACCEPTED', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+
+    const refused = SERVICE_REQUEST_COMMANDS.filter(
+      (name) => !HOLDER.includes(name) && !REQUESTER.includes(name),
+    );
+    expect(refused).toEqual(
+      expect.arrayContaining([
+        'ESCALATE',
+        'RETURN_FROM_ESCALATION',
+        'MARK_UNFULFILLABLE',
+        'DECLINE',
+        'REMATCH',
+      ]),
+    );
+    const answers: Record<string, string> = {};
+    for (const name of refused) {
+      const reply = await command(holder, id, name, BODY[name] ?? {});
+      answers[name] = `${String(reply.statusCode)} ${String(reply.json().error?.code)}`;
+    }
+    expect(answers).toEqual(Object.fromEntries(refused.map((name) => [name, '403 FORBIDDEN'])));
+    expect(await statusOf(vet, id)).toBe('ACCEPTED');
+  });
+
+  it('lets the holder START, FULFILL and CLOSE one request and RELEASE another', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const run = await submittedRequest(vet);
+    const released = await submittedRequest(vet);
+    expect((await accept(holder, run)).statusCode).toBe(200);
+    expect((await accept(holder, released)).statusCode).toBe(200);
+
+    expect((await command(holder, run, 'START')).statusCode).toBe(200);
+    expect((await command(holder, run, 'FULFILL')).statusCode).toBe(200);
+    expect((await command(vet, run, 'CONFIRM')).statusCode).toBe(200);
+    expect((await command(holder, run, 'CLOSE')).statusCode).toBe(200);
+    expect(await statusOf(vet, run)).toBe('CLOSED');
+
+    expect((await command(holder, released, 'RELEASE', { reason: 'busy' })).statusCode).toBe(200);
+    expect(await statusOf(vet, released)).toBe('SUBMITTED');
+  });
+
+  it('moves nothing once the requester cancels: every holder command is refused', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+    expect((await command(vet, id, 'CANCEL', { reason: 'synthetic' })).statusCode).toBe(200);
+
+    // The status is re-read under the row lock, so a command after the cancel commit cannot
+    // act on it: 409 while the holder still stands, 404 once a cancel also ends that (R19.1).
+    for (const name of HOLDER) {
+      const refused = await command(holder, id, name, { reason: 'synthetic' });
+      expect([404, 409]).toContain(refused.statusCode);
+    }
+    expect(await statusOf(vet, id)).toBe('CANCELLED');
+  });
+});

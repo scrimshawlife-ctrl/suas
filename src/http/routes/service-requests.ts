@@ -110,11 +110,17 @@ const editBody = z
   });
 
 /**
- * Commands only the requester may issue on their own request. The accepter runs every
- * other command and never these three: submitting is asking for help, cancelling
- * withdraws the ask, and confirming is the requester saying the need was met.
+ * Commands only the requester may issue on their own request: submitting is asking for
+ * help, cancelling withdraws the ask, and confirming is the requester saying the need was met.
  */
 const VETERAN_COMMANDS: readonly ServiceRequestCommand[] = ['SUBMIT', 'CANCEL', 'CONFIRM'];
+
+/**
+ * The only commands the person who accepted may run (proposal R19.5, not released). The
+ * transition table's other assigned-actor edges (ESCALATE, ASSIGN, MARK_UNFULFILLABLE, ...)
+ * stay for the System and are 403 to a peer holder.
+ */
+const HOLDER_COMMANDS: readonly ServiceRequestCommand[] = ['START', 'FULFILL', 'CLOSE', 'RELEASE'];
 
 function publicServiceRequest(request: ServiceRequest) {
   return {
@@ -139,6 +145,17 @@ async function assertRequestHolder(db: Queryable, context: AuthContext, requestI
   throw new ForbiddenError(
     'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).',
   );
+}
+
+/** Why this caller may not run this command; says who may, when anyone may. */
+function commandRefusal(owner: boolean, command: ServiceRequestCommand): string {
+  if (!owner && VETERAN_COMMANDS.includes(command)) {
+    return 'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).';
+  }
+  if (owner && HOLDER_COMMANDS.includes(command)) {
+    return 'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).';
+  }
+  return 'This command is not available to you on this request.';
 }
 
 function actorTypeFor(owner: boolean): 'VETERAN' | 'USER' {
@@ -491,15 +508,10 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
       if (replay !== undefined) return { ...replay, replayed: true };
     }
     const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
-    // CONFIRM, CANCEL and SUBMIT belong to the requester alone; every other command
-    // belongs to this request's accepter alone (resolveRequestAccess never makes one
-    // person both).
-    if (access.owner !== VETERAN_COMMANDS.includes(command)) {
-      throw new ForbiddenError(
-        access.owner
-          ? 'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).'
-          : 'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).',
-      );
+    // The requester runs VETERAN_COMMANDS and the accepter HOLDER_COMMANDS; nobody runs the
+    // rest over HTTP (resolveRequestAccess never makes one person both).
+    if (!(access.owner ? VETERAN_COMMANDS : HOLDER_COMMANDS).includes(command)) {
+      throw new ForbiddenError(commandRefusal(access.owner, command));
     }
     // Submitting is the act of requesting help; cancelling or confirming is not.
     if (access.owner && command === 'SUBMIT') await requireVerifiedVeteran(deps.pool, context);
