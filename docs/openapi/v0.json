@@ -1759,11 +1759,47 @@
         "description": "Requester only (404 for anyone who is neither requester nor accepter). Category never changes. Idempotency-Key is required."
       }
     },
+    "/api/v0/service-requests/{id}/helper-approval": {
+      "post": {
+        "tags": ["cases"],
+        "summary": "Approve or decline the helper who accepted (requester only)",
+        "description": "R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, opens the chat to both sides, and lets the helper run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. An accept left unapproved for 24 hours is released the same way by the System (job worker sweep); that helper gets `service_request_helper_approval_expired` instead. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required.",
+        "operationId": "decideHelperApproval",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/IdPath" },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/HelperApprovalRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Request after the decision",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HelperApprovalResult" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v0/service-requests/{id}/commands/{command}": {
       "post": {
         "tags": ["cases"],
         "summary": "Execute a released service-request command",
-        "description": "SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (proposal R19.5, not released). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.",
+        "description": "SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (proposal R19.5, not released). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). START and FULFILL by the accepter also need the requester's approval (POST /service-requests/{id}/helper-approval): 409 HELPER_NOT_APPROVED before it (proposal R19.3 / D-069, not released). A release also clears the approval. An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.",
         "operationId": "executeServiceRequestCommand",
         "security": [
           {
@@ -3238,7 +3274,7 @@
             }
           }
         },
-        "description": "Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The accepter then runs START, FULFILL; the requester runs CONFIRM.",
+        "description": "Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The requester gets an in-app notice (`service_request_helper_offered`) and approves or declines the accepter (POST /service-requests/{id}/helper-approval, proposal R19.3 / D-069, not released); until then the accepter sees no meeting place, destination or requester name, neither side can chat, and the accepter cannot START. An accept not approved within 24 hours is released back to the open list. The accepter then runs START, FULFILL; the requester runs CONFIRM.",
         "x-requires": ["county"]
       }
     },
@@ -4162,7 +4198,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "CHAT_UNAVAILABLE: the request has not been accepted yet",
+            "description": "CHAT_UNAVAILABLE: the request has not been accepted yet. HELPER_NOT_APPROVED: it has, but the requester has not approved the helper yet; the live thread stays shut to both sides until then (proposal R19.3 / D-069, not released)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4249,7 +4285,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "CHAT_UNAVAILABLE (not accepted yet), CHAT_CLOSED (a release ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT",
+            "description": "CHAT_UNAVAILABLE (not accepted yet), HELPER_NOT_APPROVED (accepted, but the requester has not approved the helper yet: neither side may send until then; proposal R19.3 / D-069, not released), CHAT_CLOSED (a release ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -4268,7 +4304,7 @@
       "post": {
         "tags": ["chat"],
         "summary": "Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, released in SUAS-specs 0.11.0)",
-        "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
+        "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept, 409 HELPER_NOT_APPROVED before the requester approves the helper). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
         "operationId": "assistChat",
         "security": [
           {
@@ -4311,7 +4347,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "CHAT_UNAVAILABLE (not accepted yet), CHAT_ASSIST_HELPER_ONLY (the caller is the requester), or CHAT_ASSIST_REQUEST_CLOSED (the request is in a terminal status)",
+            "description": "CHAT_UNAVAILABLE (not accepted yet), HELPER_NOT_APPROVED (the requester has not approved the helper yet), CHAT_ASSIST_HELPER_ONLY (the caller is the requester), or CHAT_ASSIST_REQUEST_CLOSED (the request is in a terminal status)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7065,6 +7101,25 @@
           }
         ]
       },
+      "HelperApprovalRequest": {
+        "type": "object",
+        "required": ["decision"],
+        "additionalProperties": false,
+        "properties": { "decision": { "type": "string", "enum": ["APPROVE", "DECLINE"] } }
+      },
+      "HelperApprovalResult": {
+        "allOf": [
+          { "$ref": "#/components/schemas/ServiceRequestRef" },
+          {
+            "type": "object",
+            "required": ["helper_approved", "replayed"],
+            "properties": {
+              "helper_approved": { "type": "boolean" },
+              "replayed": { "type": "boolean" }
+            }
+          }
+        ]
+      },
       "ServiceRequestCommandRequest": {
         "type": "object",
         "required": [],
@@ -7210,7 +7265,7 @@
           },
           "counterpart_display_name": {
             "type": ["string", "null"],
-            "description": "ownership=mine only: the requester display name."
+            "description": "ownership=mine only: the requester display name, null until the requester approves the caller (proposal R19.3 / D-069, not released)."
           },
           "updated_at": {
             "type": "string",
@@ -7290,7 +7345,8 @@
               "widened",
               "county",
               "counterpart_display_name",
-              "viewer_role"
+              "viewer_role",
+              "helper_approved"
             ],
             "properties": {
               "summary": {
@@ -7300,11 +7356,12 @@
                 "type": ["string", "null"]
               },
               "meeting_place": {
-                "type": ["string", "null"]
+                "type": ["string", "null"],
+                "description": "Shown to the requester, and to the accepter only once the requester has approved them (helper_approved; proposal R19.3 / D-069, not released). null for the accepter before that."
               },
               "destination": {
                 "type": ["string", "null"],
-                "description": "Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and the user recorded as having accepted, never in lists, logs or events."
+                "description": "Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and, once approved, the user recorded as having accepted, never in lists, logs or events."
               },
               "created_at": {
                 "type": "string",
@@ -7330,12 +7387,16 @@
               },
               "counterpart_display_name": {
                 "type": ["string", "null"],
-                "description": "For the requester: the display name of the person who accepted (null until accepted or if unnamed). For the accepter: the requester display name."
+                "description": "For the requester: the display name of the person who accepted (null until accepted or if unnamed). For the accepter: the requester display name, null until the requester approves them (proposal R19.3 / D-069, not released)."
               },
               "viewer_role": {
                 "type": "string",
                 "enum": ["REQUESTER", "ACCEPTER"],
                 "description": "The caller side of this request."
+              },
+              "helper_approved": {
+                "type": "boolean",
+                "description": "The requester approved the current accepter (proposal R19.3 / D-069, not released). false with no accepter; a release or decline clears it, so a new accept starts unapproved."
               }
             }
           }
@@ -8256,7 +8317,8 @@
             "type": ["string", "null"]
           },
           "counterpart_display_name": {
-            "type": ["string", "null"]
+            "type": ["string", "null"],
+            "description": "The other person's display name. For the accepter, null until the requester approves them (proposal R19.3 / D-069, not released)."
           },
           "last_message_body": {
             "type": ["string", "null"],

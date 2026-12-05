@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { newPerson, requestHelp, shoot, signUp, uniqueEmail } from './helpers';
 import { newVeteran } from './people';
+import { approveHelper } from './serve/serve';
 
 /** Records the WebSockets a page opens and the text of every frame it receives. */
 function recordSocket(page: Page): { opened: () => number; frames: string[] } {
@@ -52,6 +53,13 @@ test('a second account accepts the request, sees the meeting place and chats liv
 
   await helper.getByRole('button', { name: new RegExp(`Take this request: .*${summary}`) }).click();
   await expect(helper).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
+  // Until the requester approves the helper, where to meet and who asked stay hidden (R19.3).
+  await expect(helper.getByRole('region', { name: "What's needed" })).toContainText(summary);
+  await expect(helper.getByRole('region', { name: "What's needed" })).not.toContainText(
+    meetingPlace,
+  );
+  await approveHelper(request, requester.page, requestId);
+  await helper.reload();
   await expect(helper.getByRole('region', { name: "What's needed" })).toContainText(meetingPlace);
   await expect(helper.getByRole('region', { name: "What's needed" })).toContainText('Marcus T.');
   // The status chip and the History row both read "You accepted" (Case board).

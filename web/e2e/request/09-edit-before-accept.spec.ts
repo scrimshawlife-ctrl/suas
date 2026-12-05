@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures';
 import { newPerson, shoot, signUp, uniqueEmail } from '../helpers';
 import { newVeteran } from '../people';
+import { approveHelper } from '../serve/serve';
 
 test('a Veteran edits a ride request before anyone accepts and the helper sees the edited text', async ({
   browser,
@@ -55,6 +56,9 @@ test('a Veteran edits a ride request before anyone accepts and the helper sees t
   await expect(open).not.toContainText('Clinic on Main Street');
   await helper.getByRole('button', { name: new RegExp(`Take this request: .*${edited}`) }).click();
   await expect(helper).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
+  // The destination reaches the helper once the Veteran approves them (R19.3).
+  await approveHelper(request, page, requestId);
+  await helper.reload();
   const needed = helper.getByRole('region', { name: "What's needed" });
   await expect(needed).toContainText(edited);
   await expect(needed).toContainText('Going to');

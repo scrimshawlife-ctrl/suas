@@ -14,6 +14,7 @@ import {
 import { closePeople } from '../support/support';
 import { elevatedAdmin } from '../admin/admin';
 import { newHelper } from '../people';
+import { take } from '../serve/serve';
 
 test.afterEach(closePeople);
 
@@ -113,8 +114,8 @@ test('every routed page: no serious or critical axe violation and no sideways sc
     county: 'Santa Clara',
   });
   await check(serve, '/serve');
-  await serve.getByRole('button', { name: new RegExp(`Take this request: .*${summary}`) }).click();
-  await expect(serve).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
+  // take() also has the Veteran approve the helper (R19.3), which the chat below waits for.
+  await take(serve, summary, requestId);
   await check(serve, '/serve/requests/:id', serve.getByRole('region', { name: "What's needed" }));
   await vet.goto(`/chat/${requestId}`);
   await check(vet, '/chat/:serviceRequestId', vet.getByRole('heading', { name: 'Dee R.' }));
