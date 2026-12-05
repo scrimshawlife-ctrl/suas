@@ -60,6 +60,21 @@ describe('RequestDetailPage helper approval (R19.3)', () => {
     expect(options.body).toEqual({ decision: 'APPROVE' });
     expect(options.headers['Idempotency-Key']).toMatch(/\S/);
   });
+
+  it('posts DECLINE with an idempotency key when the requester declines a waiting helper', async () => {
+    backend('REQUESTER', { helper_approved: false });
+    post.mockResolvedValue({ data: { service_request_id: ID, helper_approved: false } });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    expect(post).toHaveBeenCalledTimes(1);
+    const [path, options] = post.mock.calls[0] as [
+      string,
+      { body: unknown; headers: Record<string, string> },
+    ];
+    expect(path).toBe('/api/v0/service-requests/{id}/helper-approval');
+    expect(options.body).toEqual({ decision: 'DECLINE' });
+    expect(options.headers['Idempotency-Key']).toMatch(/\S/);
+  });
 });
 
 describe('RequestDetailPage viewer role', () => {
