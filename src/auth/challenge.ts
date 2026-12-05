@@ -45,10 +45,10 @@ import {
   readRateLimit,
 } from './rate-limit.js';
 import {
-  credentialMatches,
   generateOpaqueToken,
   generateOtpCode,
   hashCredential,
+  matchingCredentialIndex,
   normalizeDestination,
 } from './secrets.js';
 import type { FixedOtpCodeFor } from './demo-fixed-code.js';
@@ -449,9 +449,13 @@ export async function verifyChallenge(
       }
     }
 
-    const challenge = affordable.find((row) =>
-      credentialMatches(deps.sessionSecret, input.secret, row.secret_hash),
+    // Every affordable code is compared, so response time does not show which one matched.
+    const matchIndex = matchingCredentialIndex(
+      deps.sessionSecret,
+      input.secret,
+      affordable.map((row) => row.secret_hash),
     );
+    const challenge = matchIndex === -1 ? undefined : affordable[matchIndex];
     if (challenge === undefined) {
       // A miss counts against every compared row (each revoked at max_attempts) and spends a
       // budget unit per code compared.
