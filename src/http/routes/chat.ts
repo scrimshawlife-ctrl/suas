@@ -28,6 +28,7 @@ import {
   CHAT_ASSIST_KINDS,
   CHAT_ASSIST_RATE_LIMIT,
   CHAT_ASSIST_WINDOW,
+  CHAT_SEND_RATE_LIMIT,
   issueConnectTicket,
   listChatMessages,
   listChatThreads,
@@ -170,6 +171,12 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
       access,
       body,
       idempotencyKey,
+      // Keyed subject (AUTH.md §3): the sender's own bucket, never a raw id.
+      rateLimitSubject: rateLimitSubject(
+        deps.sessionSecret,
+        CHAT_SEND_RATE_LIMIT.bucket,
+        `${context.tenantId}:${context.userId}`,
+      ),
     });
 
     if (!sent.replayed) {

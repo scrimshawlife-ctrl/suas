@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '../fixtures';
-import { shoot, tag } from '../helpers';
+import { shoot, tag, withDb } from '../helpers';
 import { PHONE, sendRequest, take } from '../serve/serve';
 import { history, pair, say, threadLink } from './chat';
 import { newHelper, newVeteran } from '../people';
@@ -62,7 +62,19 @@ test('many messages: the newest is in view, earlier ones load on request, and re
   const run = tag();
   // One more page than the client reads at once (50), sent one after another as a person types.
   const total = 55;
-  for (let n = 1; n <= total; n += 1) await say(page, 'Marcus T.', `Note ${String(n)} of ${run}`);
+  for (let n = 1; n <= total; n += 1) {
+    // R19.9 caps chat sends at 30 a minute per sender; this test pages, not limits. The stack's
+    // session secret is random, so the keyed subject is unknown: clear the bucket's fresh rows.
+    if (n % 25 === 0) {
+      await withDb((db) =>
+        db.query(
+          `DELETE FROM auth_rate_limits
+            WHERE bucket = 'chat.send.minute' AND updated_at > now() - interval '1 minute'`,
+        ),
+      );
+    }
+    await say(page, 'Marcus T.', `Note ${String(n)} of ${run}`);
+  }
   await expect(history(page).getByText(`Note ${String(total)} of ${run}`)).toBeInViewport();
 
   await requester.goto(`/chat/${id}`);

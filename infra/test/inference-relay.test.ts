@@ -77,11 +77,11 @@ describe('inference relay', () => {
     for (const key of INFERENCE_KEYS) expect(variables).not.toHaveProperty(key);
   });
 
-  it('runs outside the VPC on Node 22 arm64, 512 MB, 27 s, with only its five settings', () => {
+  it('runs outside the VPC on Node 22 arm64, 512 MB, 27 s, 10 at once, with only its five settings', () => {
     const [, fn] = functionByHandler(on.backend, 'inference-relay.handler') ?? [];
     const props = fn?.Properties;
     expect(props?.VpcConfig).toBeUndefined();
-    expect(props?.ReservedConcurrentExecutions).toBeUndefined();
+    expect(props?.ReservedConcurrentExecutions).toBe(10);
     expect(props).toMatchObject({
       Runtime: 'nodejs22.x',
       Architectures: ['arm64'],

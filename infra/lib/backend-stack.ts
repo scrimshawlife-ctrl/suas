@@ -82,6 +82,10 @@ const FINGERPRINT_KEY_ID = 'staging-1';
 const API_RESERVED_CONCURRENCY = 15;
 const JOB_WORKER_RESERVED_CONCURRENCY = 2;
 const MIGRATE_RESERVED_CONCURRENCY = 1;
+// R19.9 (proposed D-073): no database connections, so outside the budget above. One cap shared by
+// every user and tenant: accepted for STAGING (owner, SUAS-specs #128); multi-tenant production
+// needs a per-tenant cap first.
+const INFERENCE_RELAY_RESERVED_CONCURRENCY = 10;
 // Pinned below the memory formula's default (at most 112 on db.t4g.micro), so the budget above is
 // checked against the limit the instance really has. A static parameter: changing it needs a reboot.
 const DB_MAX_CONNECTIONS = 80;
@@ -505,6 +509,7 @@ export class BackendStack extends Stack {
         suasEnv: config.suasEnv,
         region: config.region,
         modelId: config.modelInference.modelId,
+        reservedConcurrency: INFERENCE_RELAY_RESERVED_CONCURRENCY,
         ...guardrail,
       });
       apiFunction.addEnvironment('SUAS_BEDROCK_MODEL_ID', config.modelInference.modelId);

@@ -4981,6 +4981,15 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             413: components["responses"]["Error"];
+            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     getIntakeDraft: {
@@ -5089,6 +5098,15 @@ export interface operations {
             };
             413: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     submitIntakeDraft: {
@@ -5398,6 +5416,15 @@ export interface operations {
                 };
             };
             413: components["responses"]["Error"];
+            /** @description RATE_LIMITED: more than 30 messages from this sender in the current one-minute window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. A replay of an earlier send with the same Idempotency-Key does not count. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     assistChat: {

@@ -3534,6 +3534,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "x-requires": ["verified_veteran"]
@@ -3713,6 +3723,16 @@
           },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "x-requires": ["verified_veteran"]
@@ -4260,6 +4280,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 30 messages from this sender in the current one-minute window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. A replay of an earlier send with the same Idempotency-Key does not count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
