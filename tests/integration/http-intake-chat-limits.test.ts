@@ -37,6 +37,12 @@ afterAll(async () => {
 
 const pool = () => appPool(app);
 
+/** Retry-After is whole seconds, at least 1 and never past the end of the policy's window. */
+function expectRetryAfter(header: unknown, windowSeconds: number): void {
+  expect(String(header)).toMatch(/^[1-9][0-9]*$/);
+  expect(Number(header)).toBeLessThanOrEqual(windowSeconds);
+}
+
 /** Fixed windows: start well inside one, so a run of sends never straddles a boundary. */
 async function awayFromWindowEnd(windowSeconds: number, marginSeconds = 15): Promise<void> {
   const { rows } = await pool().query<{ left: number }>(
@@ -89,7 +95,7 @@ describe('intake turn limit (R19.9)', () => {
     const limited = await firstTurn(vet);
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('RATE_LIMITED');
-    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    expectRetryAfter(limited.headers['retry-after'], INTAKE_TURN_RATE_LIMIT.windowSeconds);
     expect(model.requests().length - before).toBe(TURNS * MAX_MODEL_CALLS);
     // Another Veteran's budget is their own.
     expect((await firstTurn(await veteran())).statusCode).toBe(200);
@@ -118,7 +124,7 @@ describe('intake turn limit (R19.9)', () => {
     expect((await followUp()).statusCode).toBe(200);
     const limited = await followUp();
     expect(limited.statusCode).toBe(429);
-    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    expectRetryAfter(limited.headers['retry-after'], INTAKE_TURN_RATE_LIMIT.windowSeconds);
   });
 
   it('still answers crisis language past the limit, without spending the budget', async () => {
@@ -214,7 +220,7 @@ describe('chat send limit (R19.9)', () => {
     const limited = await say(requester, id, 'one too many');
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('RATE_LIMITED');
-    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    expectRetryAfter(limited.headers['retry-after'], CHAT_SEND_RATE_LIMIT.windowSeconds);
     expect(await stored(id)).toBe(SENDS);
     // The other participant sends from their own budget.
     expect((await say(helper, id, 'on my way')).statusCode).toBe(201);
@@ -222,7 +228,7 @@ describe('chat send limit (R19.9)', () => {
 
   it('replay does not consume: a repeated Idempotency-Key replays even past the limit', async () => {
     await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
-    const { requester, id } = await chatScenario();
+    const { requester, helper, id } = await chatScenario();
     const key = randomUUID();
     expect((await say(requester, id, 'first', key)).statusCode).toBe(201);
     for (let replay = 0; replay < SENDS + 5; replay += 1) {
@@ -231,11 +237,16 @@ describe('chat send limit (R19.9)', () => {
       expect(response.json().replayed).toBe(true);
     }
     expect(await counted(CHAT_SEND_RATE_LIMIT.bucket, requester)).toBe(1);
+    // The replay is scoped to its sender: the same key from the other participant is a new send.
+    const reused = await say(helper, id, 'first', key);
+    expect(reused.statusCode).toBe(201);
+    expect(reused.json().replayed).toBe(false);
+    expect(await counted(CHAT_SEND_RATE_LIMIT.bucket, helper)).toBe(1);
     for (let i = 1; i < SENDS; i += 1) {
       expect((await say(requester, id, `message ${i}`)).statusCode).toBe(201);
     }
     expect((await say(requester, id, 'one too many')).statusCode).toBe(429);
     expect((await say(requester, id, 'first', key)).statusCode).toBe(200);
-    expect(await stored(id)).toBe(SENDS);
+    expect(await stored(id)).toBe(SENDS + 1);
   });
 });
