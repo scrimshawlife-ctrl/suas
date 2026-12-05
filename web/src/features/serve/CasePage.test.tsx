@@ -605,6 +605,21 @@ describe('Cancelled request (R19.1)', () => {
       expect(mineCalls()).toHaveLength(3);
     });
 
+    it('stops after ten pages when the request is not among them', async () => {
+      // Every cursor leads to one more page, so only the bound ends the search.
+      pages = new Proxy({} as Record<string, Reply>, {
+        get: (_target, cursor: string) => ({
+          data: { service_requests: [other], next_cursor: `${cursor}+` },
+        }),
+      });
+      renderCase();
+      expect(
+        await screen.findByRole('heading', { name: "We couldn't find that request." }),
+      ).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mineCalls()).toHaveLength(10);
+    });
+
     it('shows not found, and stops paging, when a later page fails', async () => {
       pages = {
         first: { data: { service_requests: [other], next_cursor: 'p2' } },
