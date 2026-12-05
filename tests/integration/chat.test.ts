@@ -27,6 +27,7 @@ import {
   type LocalWebSocketPush,
 } from '../../src/realtime/index.js';
 import { createServer } from '../../src/http/server.js';
+import { CRISIS_CHECK_MAX_LENGTH } from '../../src/intake/crisis-check.js';
 import { crisisNotice } from '../../src/ui/safety.js';
 import { appPool, createPerson, keyed } from '../helpers/actors.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
@@ -256,6 +257,18 @@ describe('crisis notice on send', () => {
     expect(replay.json().replayed).toBe(true);
     expect(replay.json().notice).toBe(first.json().notice);
     expect(replay.json().notice).toBe(NOTICE);
+  });
+
+  // Review of #386: the check's over-length match cannot be reached from chat; a body over
+  // MAX_MESSAGE_LENGTH is refused before anything is stored or checked.
+  it('refuses a benign body over the check limit with 400, storing nothing and giving no notice', async () => {
+    const s = await scenario({ accepted: true });
+    const tooLong = 'a '.repeat(CRISIS_CHECK_MAX_LENGTH / 2 + 1);
+    const sent = await send(s.requester, s.serviceRequestId, tooLong);
+    expect(sent.statusCode).toBe(400);
+    expect(sent.json().error.code).toBe('VALIDATION_FAILED');
+    expect(sent.json()).not.toHaveProperty('notice');
+    expect((await list(s.requester, s.serviceRequestId)).json<ChatPage>().messages).toEqual([]);
   });
 
   it('never puts the notice in the push to the other participant', async () => {

@@ -182,6 +182,22 @@ describe('detectCrisisLanguage', () => {
     expect(performance.now() - started).toBeLessThan(50);
   });
 
+  // Review of #386: text just under the limit is scanned in full by every form, so symbol runs,
+  // spaced letters and punctuation runs must stay linear. The bound only catches a blow-up.
+  it.each([
+    ['digits and symbols', '1!|il'],
+    ['spaced digits', '1 '],
+    ['spaced letters', 's '],
+    ['a letter then punctuation', 'a-------'],
+    ['typed parentheses', '(a)'],
+    ['invisible characters', 'a⁢'],
+  ])('scans text at CRISIS_CHECK_MAX_LENGTH of %s in bounded time', (_name, unit) => {
+    const text = unit.repeat(CRISIS_CHECK_MAX_LENGTH).slice(0, CRISIS_CHECK_MAX_LENGTH);
+    const started = performance.now();
+    expect(detectCrisisLanguage(text)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   // R19.7 (D-071, proposal): the DA-3 evasions the new variants and phrases now catch.
   it.each([
     ['spaced letters', 's u i c i d e'],
@@ -240,6 +256,11 @@ describe('detectCrisisLanguage', () => {
     ['a digit before a word', 'I sell 1 kit'],
     ['spaced digits in an address', 'Meet at 1 1 1 Main St'],
     ['exclamation marks after words', 'Hi! I! am! ok!'],
+    // Review of #386: multi-digit runs read as the i-or-l placeholder.
+    ['a three-digit count', 'I sell 111 kits'],
+    ['a four-digit count', 'I have 1111 reasons'],
+    ['a phone number', 'call 555-1234'],
+    ['a room number next to "kill"', 'Room 111 kill switch'],
   ])('does not match %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
