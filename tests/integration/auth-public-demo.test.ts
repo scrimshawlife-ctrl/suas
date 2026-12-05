@@ -287,7 +287,8 @@ describe('STAGING public demo sign-up', () => {
       'SELECT auth_challenge_id, status FROM auth_challenges WHERE destination = $1',
       [over],
     );
-    expect(row.rows.map((r) => r.status)).toEqual(['REVOKED']);
+    // A live placeholder whose secret is never sent (R19.6 parity, proposed).
+    expect(row.rows.map((r) => r.status)).toEqual(['ISSUED']);
     const audit = await appPool(app).query<{ payload: Record<string, unknown> }>(
       'SELECT payload FROM audit_events WHERE target_id = $1',
       [row.rows[0]?.auth_challenge_id],
