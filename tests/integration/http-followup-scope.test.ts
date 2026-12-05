@@ -125,6 +125,22 @@ describe('R19.4: follow-ups bind only the caller and the requests they hold', ()
     }
   });
 
+  it('scopes the Idempotency-Key to the caller, so two helpers never share a replay', async () => {
+    const { vet, caseId, h1, h2 } = await twoHelperCase();
+    const key = randomUUID();
+    // Same key, same body: only the actor differs, so a shared scope would replay h1's row.
+    const body = {
+      case_id: caseId,
+      due_at: later(),
+      responsible_type: 'VETERAN',
+      responsible_id: vet.userId,
+    };
+    const first = await call('POST', '/follow-ups', keyed(h1, key), body);
+    const second = await call('POST', '/follow-ups', keyed(h2, key), body);
+    expect([first.statusCode, second.statusCode], second.body).toEqual([201, 201]);
+    expect(second.json().follow_up_id).not.toBe(first.json().follow_up_id);
+  });
+
   it('refuses a SYSTEM-responsible follow-up over HTTP', async () => {
     const { caseId, h1 } = await twoHelperCase();
     const created = await followUp(h1, {
@@ -185,6 +201,27 @@ describe('R19.4: follow-ups bind only the caller and the requests they hold', ()
     const done = await complete(h1);
     expect(done.statusCode, done.body).toBe(200);
     expect(done.json()).toMatchObject({ status: 'COMPLETED', responsible_id: null });
+  });
+
+  // A SYSTEM row with no request is in every helper's list, so 403 reveals nothing new.
+  it('answers 403, not 404, for a SYSTEM-responsible follow-up with no request', async () => {
+    const { vet, caseId, h1 } = await twoHelperCase();
+    const system = await createFollowUp(appPool(app), {
+      tenantId: vet.tenantId,
+      caseId,
+      dueAt: new Date(later()),
+      responsibleType: 'SYSTEM',
+      responsibleId: 'synthetic-system',
+      actorId: 'synthetic-system',
+      actorType: 'SYSTEM',
+    });
+    const completed = await call(
+      'POST',
+      `/follow-ups/${system.followUpId}/commands/complete`,
+      keyed(h1),
+      {},
+    );
+    expect(completed.statusCode, completed.body).toBe(403);
   });
 
   it("does not let the Veteran complete a helper's follow-up", async () => {
