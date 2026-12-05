@@ -607,11 +607,14 @@ describe('Cancelled request (R19.1)', () => {
 
     it('stops after ten pages when the request is not among them', async () => {
       // Every cursor leads to one more page, so only the bound ends the search.
-      pages = new Proxy({} as Record<string, Reply>, {
-        get: (_target, cursor: string) => ({
-          data: { service_requests: [other], next_cursor: `${cursor}+` },
-        }),
-      });
+      pages = new Proxy<Record<string, Reply>>(
+        {},
+        {
+          get: (_target, cursor: string) => ({
+            data: { service_requests: [other], next_cursor: `${cursor}+` },
+          }),
+        },
+      );
       renderCase();
       expect(
         await screen.findByRole('heading', { name: "We couldn't find that request." }),
