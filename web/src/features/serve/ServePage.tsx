@@ -26,6 +26,7 @@ import {
   summaryOrCategory,
   toOpenCard,
 } from './board';
+import { pollWhileAwaitingApproval } from './case-logic';
 import { OpenRequestCard } from './OpenRequestCard';
 import { useNow } from './useNow';
 import { uniqueBy } from '../../lib/unique-by';
@@ -252,7 +253,9 @@ function SummaryCard() {
 
 /** One held request. The timing comes from its detail; the list never carries it. */
 function HelpingRow({ item }: { item: ServiceRequestListItem }) {
-  const detail = useServiceRequest(item.service_request_id);
+  const detail = useServiceRequest(item.service_request_id, {
+    refetchInterval: pollWhileAwaitingApproval,
+  });
   const need = NEEDS[item.category];
   const subLine = [item.counterpart_display_name, detail.data?.timing]
     .filter((part): part is string => typeof part === 'string' && part.trim() !== '')

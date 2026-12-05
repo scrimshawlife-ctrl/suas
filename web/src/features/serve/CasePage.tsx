@@ -21,12 +21,14 @@ import {
   NOT_FOUND_MESSAGE,
   attemptLabel,
   attemptsOldestFirst,
+  awaitingApproval,
   type ContactAttempt,
   canRelease,
   commandErrorMessage,
   formatWhen,
   isNotHelperError,
   nextStep,
+  pollWhileAwaitingApproval,
   statusKind,
   statusLabel,
 } from './case-logic';
@@ -37,7 +39,7 @@ import { uniqueBy } from '../../lib/unique-by';
 
 export default function CasePage() {
   const { id } = useParams();
-  const request = useServiceRequest(id);
+  const request = useServiceRequest(id, { refetchInterval: pollWhileAwaitingApproval });
   const caseId = request.data?.case_id;
   const attempts = useContactAttempts(caseId);
 
@@ -242,9 +244,7 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
           onReleased={() => void navigate(paths.serve, { flushSync: true })}
         />
       ) : null}
-      {request.status === 'ACCEPTED' && !request.helper_approved ? (
-        <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p>
-      ) : null}
+      {awaitingApproval(request) ? <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p> : null}
       {request.status === 'FULFILLED' ? (
         <p className="text-slate">
           Waiting for {request.counterpart_display_name ?? 'the person you helped'} to confirm it's

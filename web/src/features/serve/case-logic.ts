@@ -1,5 +1,6 @@
 import { hasApiCode, isApiError, isMissingRecord } from '../../api/errors';
-import type { Schemas, ServiceRequestStatus } from '../../api/types';
+import type { Schemas, ServiceRequestDetail, ServiceRequestStatus } from '../../api/types';
+import { REQUEST_POLL_MS } from '../../app/poll-intervals';
 import type { StatusKind } from '../../components/StatusChip';
 
 export type ContactChannel = Schemas['LogContactAttemptRequest']['channel'];
@@ -182,6 +183,20 @@ export const NOT_FOUND_MESSAGE = "We couldn't find that request.";
  */
 export function isNotHelperError(error: unknown): boolean {
   return isMissingRecord(error) || (isApiError(error) && error.status === 403);
+}
+
+/** The accepter waits for the requester's approval (R19.3): no START, chat or meeting place yet. */
+export function awaitingApproval(
+  request: Pick<ServiceRequestDetail, 'status' | 'helper_approved'>,
+): boolean {
+  return request.status === 'ACCEPTED' && !request.helper_approved;
+}
+
+/** Polls a waiting accepter's request, so the approval or the 24-hour release shows unprompted. */
+export function pollWhileAwaitingApproval(
+  request: ServiceRequestDetail | undefined,
+): number | false {
+  return request !== undefined && awaitingApproval(request) ? REQUEST_POLL_MS : false;
 }
 
 /** Plain words for a failed progress command. */

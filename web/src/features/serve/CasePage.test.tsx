@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { tokenStore } from '../../api/token-store';
+import { REQUEST_POLL_MS } from '../../app/poll-intervals';
+import { AWAITING_APPROVAL_MESSAGE } from './case-logic';
 import CasePage from './CasePage';
 
 const client = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
@@ -298,6 +300,26 @@ describe('Progress step', () => {
     expect(screen.queryByText('Where to meet')).toBeNull();
     // No chat until approval (R19.3, answer 3b).
     expect(screen.queryByRole('link', { name: /Open chat/ })).toBeNull();
+  });
+
+  it('leaves the waiting state on the next poll once the Veteran approves', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies.detail = {
+        data: { ...detail(), helper_approved: false, meeting_place: null },
+      };
+      renderCase();
+      await screen.findByText(AWAITING_APPROVAL_MESSAGE);
+
+      // The app does not refetch on focus, so only the poll can bring the approval in.
+      replies.detail = { data: detail() };
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS));
+      expect(await screen.findByRole('button', { name: "I've started helping" })).toBeVisible();
+      expect(screen.getByRole('link', { name: /Open chat/ })).toBeInTheDocument();
+      expect(screen.queryByText(AWAITING_APPROVAL_MESSAGE)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows no step before the request is accepted', async () => {
