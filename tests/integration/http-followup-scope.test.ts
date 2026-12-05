@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createFollowUp } from '../../src/settlement/index.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
@@ -198,6 +198,60 @@ describe('R19.4: follow-ups bind only the caller and the requests they hold', ()
     const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(vet), {});
     expect(completed.statusCode, completed.body).toBe(403);
   });
+
+  it('lets the Veteran complete a VETERAN-responsible follow-up', async () => {
+    const { vet, caseId, h1 } = await twoHelperCase();
+    const own = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'VETERAN',
+      responsible_id: vet.userId,
+    });
+    const id = own.json().follow_up_id as string;
+    const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(vet), {});
+    expect(completed.statusCode, completed.body).toBe(200);
+    expect(completed.json()).toMatchObject({ status: 'COMPLETED', responsible_id: vet.userId });
+  });
+
+  it('refuses a non-responsible helper (403) and anyone off the case or tenant (404)', async () => {
+    const { caseId, h1, h2, outsider } = await twoHelperCase();
+    const own = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'USER',
+      responsible_id: h1.userId,
+    });
+    const id = own.json().follow_up_id as string;
+    const foreign = await createPerson(app, { label: 'foreign', county: 'SANTA_CLARA' });
+    const complete = (who: Actor) =>
+      call('POST', `/follow-ups/${id}/commands/complete`, keyed(who), {});
+    expect((await complete(h2)).statusCode).toBe(403);
+    expect((await complete(outsider)).statusCode).toBe(404);
+    expect((await complete(foreign)).statusCode).toBe(404);
+    expect((await call('GET', `/cases/${caseId}/follow-ups`, foreign.headers)).statusCode).toBe(
+      404,
+    );
+  });
+
+  // R19.4 (c) lets the Veteran complete only VETERAN-responsible rows. A pre-R19.4 row could
+  // name the Veteran as a USER; it stays with the helpers until the owner rules otherwise.
+  it('refuses the Veteran a legacy USER-responsible follow-up naming them', async () => {
+    const { vet, caseId } = await twoHelperCase();
+    const legacy = await createFollowUp(appPool(app), {
+      tenantId: vet.tenantId,
+      caseId,
+      dueAt: new Date(later()),
+      responsibleType: 'USER',
+      responsibleId: vet.userId,
+      actorId: 'synthetic-system',
+      actorType: 'SYSTEM',
+    });
+    const completed = await call(
+      'POST',
+      `/follow-ups/${legacy.followUpId}/commands/complete`,
+      keyed(vet),
+      {},
+    );
+    expect(completed.statusCode, completed.body).toBe(403);
+  });
 });
 
 describe('R19.4: lists do not reveal the other helper on the case', () => {
@@ -225,6 +279,33 @@ describe('R19.4: lists do not reveal the other helper on the case', () => {
     });
     expect(listed.body).not.toContain(r2);
     expect(listed.body).not.toContain(h2.userId);
+  });
+
+  it('checks each held request once, however many follow-ups it carries', async () => {
+    const { caseId, h1, r1 } = await twoHelperCase();
+    const bind = () =>
+      ok('POST', '/follow-ups', keyed(h1), {
+        due_at: later(),
+        case_id: caseId,
+        responsible_type: 'USER',
+        responsible_id: h1.userId,
+        service_request_id: r1,
+      });
+    const queriesForList = async () => {
+      const spy = vi.spyOn(appPool(app), 'query');
+      try {
+        await ok('GET', `/cases/${caseId}/follow-ups`, h1.headers);
+        return spy.mock.calls.length;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    await bind();
+    const one = await queriesForList();
+    for (let i = 0; i < 4; i += 1) await bind();
+    expect(await queriesForList()).toBe(one);
+    const listed = await ok('GET', `/cases/${caseId}/follow-ups`, h1.headers);
+    expect(listed.json().follow_ups).toHaveLength(5);
   });
 
   it("shows a contact attempt's logger only to that logger", async () => {

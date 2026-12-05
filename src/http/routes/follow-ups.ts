@@ -54,7 +54,10 @@ function publicFollowUp(followUp: FollowUp) {
   };
 }
 
-/** R19.4 (proposed): a helper sees only their own or the Veteran's id as the responsible party. */
+/**
+ * R19.4 (proposed): a helper sees only their own or the Veteran's id as the responsible party,
+ * so a SYSTEM id is null for every helper. The Veteran sees every id in this list.
+ */
 function viewFollowUp(followUp: FollowUp, viewer: { userId: string; owner: boolean }) {
   const shown =
     viewer.owner ||
@@ -75,6 +78,22 @@ async function holdsFollowUpRequest(
   );
 }
 
+/**
+ * The requests among these follow-ups that the caller holds in the current cycle. One check
+ * per distinct request, not per follow-up, so a long list on few requests stays cheap.
+ */
+async function heldRequestIds(
+  db: Queryable,
+  context: AuthContext,
+  followUps: readonly FollowUp[],
+): Promise<Set<string>> {
+  const held = new Set<string>();
+  for (const id of new Set(followUps.flatMap((followUp) => followUp.serviceRequestId ?? []))) {
+    if (await requestHeldInCurrentCycle(db, context.tenantId, id, context.userId)) held.add(id);
+  }
+  return held;
+}
+
 export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext): void {
   app.get(`${API_PREFIX}/cases/:caseId/follow-ups`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
@@ -82,16 +101,11 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
     const { owner } = await resolveCaseAccess(deps.pool, context, caseId);
     const open = await listOpenFollowUps(deps.pool, context.tenantId, caseId);
     // R19.4 (proposed): a helper lists follow-ups with no request or on a request they hold.
-    const visible: FollowUp[] = [];
-    for (const followUp of open) {
-      if (
-        owner ||
-        followUp.serviceRequestId === undefined ||
-        (await holdsFollowUpRequest(deps.pool, context, followUp))
-      ) {
-        visible.push(followUp);
-      }
-    }
+    const held = owner ? new Set<string>() : await heldRequestIds(deps.pool, context, open);
+    const visible = open.filter(
+      (followUp) =>
+        owner || followUp.serviceRequestId === undefined || held.has(followUp.serviceRequestId),
+    );
     const viewer = { userId: context.userId, owner };
     return { follow_ups: visible.map((followUp) => viewFollowUp(followUp, viewer)) };
   });
