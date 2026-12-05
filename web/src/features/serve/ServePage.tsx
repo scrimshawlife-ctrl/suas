@@ -275,13 +275,16 @@ function HelpingRow({ item }: { item: ServiceRequestListItem }) {
       </div>
       <div className="flex flex-wrap gap-2.5">
         <Button href={paths.case(item.service_request_id)}>Open case</Button>
-        <Button
-          variant="secondary"
-          icon={<ChatIcon />}
-          href={paths.chatThread(item.service_request_id)}
-        >
-          Chat
-        </Button>
+        {/* R19.3: no chat until the requester approves; shown while the detail loads. */}
+        {detail.data?.helper_approved !== false ? (
+          <Button
+            variant="secondary"
+            icon={<ChatIcon />}
+            href={paths.chatThread(item.service_request_id)}
+          >
+            Chat
+          </Button>
+        ) : null}
       </div>
     </li>
   );

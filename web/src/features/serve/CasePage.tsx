@@ -136,9 +136,12 @@ function CaseView({
           </div>
           <h1 className="heading text-48 [overflow-wrap:anywhere] max-sm:text-32">{title}</h1>
         </div>
-        <Button href={paths.chatThread(request.service_request_id)} icon={<ChatIcon />}>
-          {requester ? `Open chat with ${requester}` : 'Open chat'}
-        </Button>
+        {/* R19.3: chat opens once the requester approves this helper. */}
+        {request.helper_approved ? (
+          <Button href={paths.chatThread(request.service_request_id)} icon={<ChatIcon />}>
+            {requester ? `Open chat with ${requester}` : 'Open chat'}
+          </Button>
+        ) : null}
       </div>
 
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">

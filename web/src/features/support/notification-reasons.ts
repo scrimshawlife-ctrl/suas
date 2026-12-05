@@ -17,6 +17,8 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     'Someone offered to help with your request. Open it to approve or decline them.',
   service_request_helper_declined:
     'The Veteran chose not to go ahead with your offer. That request is no longer yours.',
+  service_request_helper_approval_expired:
+    "The Veteran didn't approve your offer within 24 hours. That request is no longer yours.",
 };
 
 export const FALLBACK_TEXT = 'You have a new update.';

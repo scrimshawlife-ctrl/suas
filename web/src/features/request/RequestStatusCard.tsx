@@ -186,7 +186,8 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
 
       <div className="flex flex-wrap items-center gap-3">
         {fulfilled ? <ConfirmDone requestId={requestId} /> : null}
-        {accepted ? (
+        {/* R19.3: chat opens once the requester approves the helper. */}
+        {accepted && awaitingApproval !== true ? (
           <Button href={paths.chatThread(requestId)} icon={<ChatIcon />}>
             Message
           </Button>

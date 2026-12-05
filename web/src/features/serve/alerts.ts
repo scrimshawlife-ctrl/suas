@@ -27,8 +27,11 @@ const REQUESTER_REASONS = new Set([
   'service_request_helper_offered',
 ]);
 
-/** The declined helper no longer holds the request, so its case page would only say not found. */
-const UNLINKED_REASONS = new Set(['service_request_helper_declined']);
+/** The released helper no longer holds the request, so its case page would only say not found. */
+const UNLINKED_REASONS = new Set([
+  'service_request_helper_declined',
+  'service_request_helper_approval_expired',
+]);
 
 /**
  * Where an alert leads. Only a Service Request subject maps to a route: the requester's own
