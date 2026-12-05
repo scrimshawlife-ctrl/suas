@@ -44,6 +44,29 @@ describe('RequestStatusCard', () => {
     expect(screen.getByRole('button', { name: 'Cancel request' })).toBeInTheDocument();
   });
 
+  it('asks the requester to approve or decline a helper who waits, and only then', () => {
+    show({
+      card: 'ACCEPTED',
+      status: 'ACCEPTED',
+      counterpartName: 'Dee R.',
+      awaitingApproval: true,
+    });
+    expect(screen.getByText('Dee R. offered to help. Do you want them to?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+    // No chat until approval (R19.3, answer 3b).
+    expect(screen.queryByRole('link', { name: 'Message' })).not.toBeInTheDocument();
+    cleanup();
+    show({
+      card: 'ACCEPTED',
+      status: 'ACCEPTED',
+      counterpartName: 'Dee R.',
+      awaitingApproval: false,
+    });
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Message' })).toBeInTheDocument();
+  });
+
   it('offers "Confirm it\'s done" for FULFILLED only', () => {
     show({ card: 'ACCEPTED', status: 'FULFILLED', counterpartName: 'Dee R.' });
     expect(screen.getByRole('button', { name: "Confirm it's done" })).toBeInTheDocument();

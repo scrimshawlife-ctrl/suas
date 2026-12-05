@@ -26,6 +26,7 @@ const detail = (status = 'ACCEPTED') => ({
   widened: false,
   county: 'SANTA_CLARA',
   counterpart_display_name: 'Marcus T.',
+  helper_approved: true,
 });
 
 type Reply = { data: unknown } | Error;
@@ -275,6 +276,28 @@ describe('Progress step', () => {
     await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('That did not go through. Try again.')).toBeNull();
     expect(screen.queryByText("That didn't save. Try again.")).toBeNull();
+  });
+
+  it('waits for the requester to approve: no start, and says why', async () => {
+    replies.detail = {
+      data: {
+        ...detail(),
+        helper_approved: false,
+        meeting_place: null,
+        counterpart_display_name: null,
+      },
+    };
+    renderCase();
+    expect(
+      await screen.findByText(
+        "Waiting for the Veteran to approve you. You'll see where to meet once they do.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "I've started helping" })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Release this request' })).toBeInTheDocument();
+    expect(screen.queryByText('Where to meet')).toBeNull();
+    // No chat until approval (R19.3, answer 3b).
+    expect(screen.queryByRole('link', { name: /Open chat/ })).toBeNull();
   });
 
   it('shows no step before the request is accepted', async () => {
