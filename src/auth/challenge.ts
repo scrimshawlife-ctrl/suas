@@ -194,8 +194,9 @@ export async function issueChallenge(
   // event in a transaction, and the same hashing. They differ only in whether a code is
   // delivered. The answer (status, body, rate limit) is the same for every address; response
   // time is not yet uniform, because a deliverable address waits for the send below (AUTH.md
-  // §9.4 timing parity is a known follow-up, not claimed here). A person who
-  // may not receive a code gets a row that is already REVOKED, which verify never selects.
+  // §9.4 timing parity is a known follow-up, not claimed here). A person who may not receive a
+  // code gets a live row whose 256-bit secret is never sent, so it never matches but counts
+  // against the verify budget like a real code (D-056 parity under R19.6, proposed).
   // A STAGING account that is not an admitted fixture pair is not deliverable. AUTH.md §6:
   // only an ACTIVE user may act, so INVITED is answered the same way as SUSPENDED.
   const deliverable =
@@ -203,7 +204,9 @@ export async function issueChallenge(
     demoCap === undefined &&
     (signUp || (user !== undefined && user.status === 'ACTIVE'));
   const secret =
-    input.method === 'MAGIC_LINK' ? generateOpaqueToken() : (fixedCode ?? generateOtpCode());
+    !deliverable || input.method === 'MAGIC_LINK'
+      ? generateOpaqueToken()
+      : (fixedCode ?? generateOtpCode());
   const challengeId = randomUUID();
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_SECONDS.value * 1000);
 
@@ -223,7 +226,7 @@ export async function issueChallenge(
         CHALLENGE_MAX_ATTEMPTS.value,
         expiresAt,
         input.correlationId ?? null,
-        deliverable ? 'ISSUED' : 'REVOKED',
+        'ISSUED',
       ],
     );
 

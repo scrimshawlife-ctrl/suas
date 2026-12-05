@@ -188,6 +188,36 @@ describe('TEST: live codes and the failed-verify budget', () => {
     expect(statuses.filter((status) => status === 401)).toHaveLength(CHALLENGE_VERIFY_LIMIT.value);
     expect(statuses.filter((status) => status === 429)).toHaveLength(1);
   });
+
+  it('enrolled, suspended and unknown addresses reach 429 after the same number of misses', async () => {
+    const misses = async (email: string): Promise<number> => {
+      for (let request = 0; request < 2; request += 1) {
+        expect(
+          (await post(app, CHALLENGES, { destination: email, method: 'EMAIL_OTP' })).statusCode,
+        ).toBe(202);
+      }
+      for (let count = 0; count < 10; count += 1) {
+        const status = (await verify(email, WRONG)).statusCode;
+        if (status === 429) return count;
+        expect(status).toBe(401);
+      }
+      throw new Error('No 429 after 10 misses.');
+    };
+    const suspended = fresh('fx5-suspended');
+    await createUser(appPool(app), {
+      tenantId: randomUUID(),
+      email: suspended,
+      status: 'SUSPENDED',
+    });
+
+    const enrolled = await misses(await enrol());
+    expect(await misses(suspended)).toBe(enrolled);
+    expect(await misses(fresh('fx5-unknown'))).toBe(enrolled);
+    // Two live codes: 2 + 2 + 1 units, so the fourth miss is refused.
+    expect(enrolled).toBe(3);
+    const delivered = app.challengeDelivery as RecordingChallengeDelivery;
+    expect(delivered.lastFor(suspended)).toBeUndefined();
+  });
 });
 
 describe('STAGING public demo: a PHONE_OTP issue', () => {
