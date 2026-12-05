@@ -63,10 +63,16 @@ export function infiniteServiceRequestsKey(ownership: Ownership) {
   return queryKeys.serviceRequests.list({ ownership, limit: PAGE_SIZE, paged: true });
 }
 
-/** The same list as `useServiceRequests`, paged by `next_cursor` for a "Show more" button. */
-export function useInfiniteServiceRequests(ownership: Ownership) {
-  return useSignedInInfiniteQuery(
-    cursorPages({
+/**
+ * The same list as `useServiceRequests`, paged by `next_cursor` for a "Show more" button.
+ * `refetchOnMount: 'always'` is for a reader that must not trust a cached, still-fresh copy.
+ */
+export function useInfiniteServiceRequests(
+  ownership: Ownership,
+  options: { readonly refetchOnMount?: 'always' } = {},
+) {
+  return useSignedInInfiniteQuery({
+    ...cursorPages({
       queryKey: infiniteServiceRequestsKey(ownership),
       fetchPage: async (page) => {
         const { data } = await api.GET('/api/v0/service-requests', {
@@ -75,5 +81,6 @@ export function useInfiniteServiceRequests(ownership: Ownership) {
         return requireData(data, 'requests');
       },
     }),
-  );
+    ...options,
+  });
 }

@@ -106,19 +106,22 @@ function NotFound() {
 
 /**
  * R19.1 (proposal): a cancel ends the helper's read of the request (404) but not their case
- * standing. Its case id comes from the helper's own `mine` list; anything else is not found.
+ * standing. Its case id comes from the helper's own `mine` list, refetched because a cached
+ * copy can predate the cancel; anything else, or a failed page, is not found.
  */
 function CancelledOrNotFound({ id }: { id: string }) {
-  const mine = useInfiniteServiceRequests('mine');
+  const mine = useInfiniteServiceRequests('mine', { refetchOnMount: 'always' });
   const cancelled = mine.data?.pages
     .flatMap((page) => page.service_requests)
     .find((item) => item.service_request_id === id && item.status === 'CANCELLED');
   const searching =
     cancelled === undefined && !mine.isError && (mine.isFetching || mine.hasNextPage);
-  const { hasNextPage, isFetching, fetchNextPage } = mine;
+  const { hasNextPage, isFetching, isError, fetchNextPage } = mine;
+  // Keyed on the page count too: a fast page can land without a visible isFetching change.
+  const loadedPages = mine.data?.pages.length ?? 0;
   useEffect(() => {
-    if (cancelled === undefined && hasNextPage && !isFetching) void fetchNextPage();
-  }, [cancelled, hasNextPage, isFetching, fetchNextPage]);
+    if (cancelled === undefined && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [cancelled, hasNextPage, isFetching, isError, fetchNextPage, loadedPages]);
 
   if (cancelled?.case_id) return <CancelledCase caseId={cancelled.case_id} />;
   if (searching) {

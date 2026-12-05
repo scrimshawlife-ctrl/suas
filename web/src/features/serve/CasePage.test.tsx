@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
+import { infiniteServiceRequestsKey } from '../../api/service-requests';
 import { tokenStore } from '../../api/token-store';
 import CasePage from './CasePage';
 
@@ -41,8 +42,9 @@ function reply(value: Reply) {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
 }
 
-function renderCase() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderCase(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/serve/requests/r1']}>
@@ -558,6 +560,63 @@ describe('Cancelled request (R19.1)', () => {
     expect(
       await screen.findByRole('heading', { name: "We couldn't find that request." }),
     ).toBeInTheDocument();
+  });
+
+  it('refetches a still-fresh cached mine list that predates the cancel', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 15_000 } },
+    });
+    queryClient.setQueryData(infiniteServiceRequestsKey('mine'), {
+      pages: [mineItem('ACCEPTED').data],
+      pageParams: [undefined],
+    });
+    renderCase(queryClient);
+    expect(
+      await screen.findByRole('heading', { name: 'This request was cancelled' }),
+    ).toBeInTheDocument();
+  });
+
+  describe('across mine-list pages', () => {
+    const other = { service_request_id: 'r9', case_id: 'c9', category: 'FOOD', status: 'ACCEPTED' };
+    let pages: Record<string, Reply>;
+
+    beforeEach(() => {
+      const fallback = client.GET.getMockImplementation()!;
+      client.GET.mockImplementation((path: string, init?: { params?: { query?: object } }) => {
+        if (path !== '/api/v0/service-requests') return fallback(path) as Promise<unknown>;
+        const { cursor } = (init?.params?.query ?? {}) as { cursor?: string };
+        return reply(pages[cursor ?? 'first']!);
+      });
+    });
+
+    const mineCalls = () =>
+      client.GET.mock.calls.filter(([path]) => path === '/api/v0/service-requests');
+
+    it('follows empty and later pages to the cancelled request', async () => {
+      pages = {
+        first: { data: { service_requests: [], next_cursor: 'p2' } },
+        p2: { data: { service_requests: [other], next_cursor: 'p3' } },
+        p3: mineItem('CANCELLED'),
+      };
+      renderCase();
+      expect(
+        await screen.findByRole('heading', { name: 'This request was cancelled' }),
+      ).toBeInTheDocument();
+      expect(mineCalls()).toHaveLength(3);
+    });
+
+    it('shows not found, and stops paging, when a later page fails', async () => {
+      pages = {
+        first: { data: { service_requests: [other], next_cursor: 'p2' } },
+        p2: new ApiError(500, 'INTERNAL', 'Server error.'),
+      };
+      renderCase();
+      expect(
+        await screen.findByRole('heading', { name: "We couldn't find that request." }),
+      ).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mineCalls()).toHaveLength(2);
+    });
   });
 
   it('shows not found for a 404 request that is not a cancelled one of the helper', async () => {
