@@ -22,6 +22,10 @@ import { CHAT_ASSIST_RATE_LIMIT } from '../chat/assist.js';
 import type { SuasConfig } from '../config/index.js';
 import { expireDueGrants } from '../consent/index.js';
 import { expireDueRequests } from '../coordination/expiry.js';
+import {
+  HELPER_APPROVAL_TIMEOUT_HOURS,
+  releaseUnapprovedHelpers,
+} from '../coordination/helper-approval-timeout.js';
 import { repairMissedRequestNotices } from '../coordination/request-notices.js';
 import { widenDueRequests } from '../coordination/widening.js';
 import { assertExpectedSchemaVersion, withTransaction } from '../db/index.js';
@@ -130,6 +134,27 @@ const SWEEPS: readonly Sweep[] = [
       }
       if (noticeFailures > 0) {
         logError({ msg: 'sweep_notice_failed', sweep: 'expiry', failed: noticeFailures });
+      }
+    },
+  },
+  // An accept left unapproved for 24 hours is released (R19.3 / D-069, answer 3d).
+  {
+    name: 'helper_approval_timeout',
+    run: async (pool) => {
+      const { released, noticeFailures } = await releaseUnapprovedHelpers(pool);
+      for (const request of released) {
+        log({
+          msg: 'helper_approval_timed_out',
+          service_request_id: request.serviceRequestId,
+          timeout_hours: HELPER_APPROVAL_TIMEOUT_HOURS,
+        });
+      }
+      if (noticeFailures > 0) {
+        logError({
+          msg: 'sweep_notice_failed',
+          sweep: 'helper_approval_timeout',
+          failed: noticeFailures,
+        });
       }
     },
   },
