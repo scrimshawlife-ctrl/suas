@@ -44,7 +44,10 @@ export const CHALLENGE_MAX_ATTEMPTS = inferred(
   'Bounds brute force against a 6-digit OTP while tolerating mistyping.',
 );
 
-/** Pilot decision: no more than three challenge issuances per account in 15 minutes. */
+/**
+ * Pilot decision: no more than three challenge issuances per account in 15 minutes. Every
+ * issue request counts, delivered or not; the fourth answers 429.
+ */
 export const CHALLENGE_ISSUE_LIMIT = pilotApproved(
   3,
   'Approved pilot account-level issuance limit. The separate IP limit still requires request-IP plumbing.',
@@ -55,7 +58,10 @@ export const CHALLENGE_ISSUE_WINDOW_SECONDS = inferred(
   'Fifteen-minute window pairs with the issue limit above.',
 );
 
-/** Pilot decision: failed authentication is limited to five attempts per 15 minutes. */
+/**
+ * Pilot decision: failed authentication is limited to five attempts per 15 minutes. Only a
+ * failed verify counts (R19.6, proposed); a successful one spends nothing.
+ */
 export const CHALLENGE_VERIFY_LIMIT = pilotApproved(
   5,
   'Approved pilot destination-level verification limit across challenge rotation.',
