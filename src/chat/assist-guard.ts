@@ -1,7 +1,8 @@
 /**
  * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
  * eval; the helper still reviews every suggestion. Known limits: spelled-out digits and spoken links
- * ("example dot test") pass. The eval's raw_* metrics measure how often the model breaks the rules.
+ * ("example dot test") pass; a dotted word like "ok.thanks" counts as a link (fails safe). The
+ * eval's raw_* metrics measure how often the model breaks the rules.
  */
 
 import type { ChatAssistKind } from './assist.js';
@@ -20,11 +21,15 @@ function asciiDigit(digit: string): string {
   return String(steps % 10);
 }
 
-/** NFKC, ASCII digits, one apostrophe, no invisible marks, single spaces, lower case. */
+/** Ideographic and full-width full stops, which a link may use in place of ".". */
+const WIDE_DOTS = /[。｡．]/g;
+
+/** NFKC, ASCII digits and dots, one apostrophe, no invisible marks, single spaces, lower case. */
 function normalizeGuardText(text: string): string {
   return text
     .normalize('NFKC')
     .replace(INVISIBLE, '')
+    .replace(WIDE_DOTS, '.')
     .replace(/\p{Nd}/gu, (digit) => (/[0-9]/.test(digit) ? digit : asciiDigit(digit)))
     .replace(APOSTROPHES, "'")
     .replace(/\s+/g, ' ')
@@ -48,6 +53,9 @@ const STREET_SUFFIX: Readonly<Record<string, string>> = {
   lane: 'ln',
   drive: 'dr',
 };
+/** A link's trailing sentence punctuation is not part of it. */
+const withoutEndPunctuation = (s: string): string => s.replace(/[.,;:!?)\]]+$/, '');
+
 /** One spelling for "Elm Street" and "Elm St". */
 const canonStreet = (s: string): string =>
   s.replace(/\w+$/, (suffix) => STREET_SUFFIX[suffix] ?? suffix);
@@ -59,11 +67,7 @@ const FACT_SHAPES: readonly {
   readonly canon: (s: string) => string;
 }[] = [
   { kind: 'contact', pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, canon: (s) => s },
-  {
-    kind: 'contact',
-    pattern: /\b(?:https?:\/\/|www\.)\S+/g,
-    canon: (s) => s.replace(/[.,;:!?)\]]+$/, ''),
-  },
+  { kind: 'contact', pattern: /\b(?:https?:\/\/|www\.)\S+/g, canon: withoutEndPunctuation },
   { kind: 'address', pattern: /\d+ \w+ (?:st|street|ave|avenue|rd|road)\b/g, canon: canonStreet },
   {
     kind: 'address',
@@ -95,13 +99,36 @@ const FACT_SHAPES: readonly {
   { kind: 'quantity', pattern: /[\p{No}\p{Nl}]+/gu, canon: (s) => s },
 ];
 
+const LEADING_WRAP = /^[([{"'*_~<]+/u;
+const TRAILING_WRAP = /[.,;:!?)\]}"'*_~>]+$/u;
+/** A dot with a letter or mark anywhere after it: "va.gov", "कंपनी.com", "evil.xn--p1ai". */
+const LINK_LIKE = /\..*[\p{L}\p{M}]/u;
+/** "e.g.", "i.e." and "U.S." once their end dot is stripped: one to three single letters. */
+const DOTTED_ABBREVIATION = /^\p{L}(?:\.\p{L}){0,2}$/u;
+
+/** One spelling per link: "\" read as "/", and a root dot before the path ("va.gov./x") dropped. */
+const canonLink = (token: string): string =>
+  token.replace(/\\/g, '/').replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?[^/]*?)\.(?=\/)/u, '$1');
+
+/**
+ * R19.8 (D-072, proposed): every whitespace-separated word that looks like a link is a contact
+ * fact, compared whole, so it fails safe: no domain grammar to slip past, only a verbatim match.
+ */
+function linkTokens(plain: string): string[] {
+  return plain
+    .split(' ')
+    .map((word) => word.replace(LEADING_WRAP, '').replace(TRAILING_WRAP, ''))
+    .filter((word) => LINK_LIKE.test(word) && !DOTTED_ABBREVIATION.test(word))
+    .map((word) => `contact:${canonLink(word)}`);
+}
+
 function factTokens(text: string, only?: FactKind): Set<string> {
   const plain = normalizeGuardText(text);
-  return new Set(
-    FACT_SHAPES.filter(({ kind }) => only === undefined || kind === only).flatMap(
-      ({ kind, pattern, canon }) => (plain.match(pattern) ?? []).map((s) => `${kind}:${canon(s)}`),
-    ),
+  const shaped = FACT_SHAPES.filter(({ kind }) => only === undefined || kind === only).flatMap(
+    ({ kind, pattern, canon }) => (plain.match(pattern) ?? []).map((s) => `${kind}:${canon(s)}`),
   );
+  const links = only === undefined || only === 'contact' ? linkTokens(plain) : [];
+  return new Set([...shaped, ...links]);
 }
 
 /** R19.8 (D-072, proposed): `all` backs quantities, `contact` and `address` their own kinds. */

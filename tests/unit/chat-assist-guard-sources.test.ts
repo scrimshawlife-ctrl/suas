@@ -122,6 +122,43 @@ describe('assist fact sources', () => {
     });
   });
 
+  // A link-like word the requester planted, in forms that dodge a domain grammar; the helper wrote
+  // only "va.gov", so a path under it, or another spelling of its host, is new too.
+  it.each([
+    '_evil.example_',
+    '__evil.example__',
+    'evil.example_',
+    'evil。example',
+    'bücher.example',
+    'va.gov/x',
+    'evil.example-now',
+    'evil.example-',
+    'evil.xn--p1ai',
+    'कंपनी.example',
+    'example.भारत',
+    'va.gov./x',
+    'va.gov\\x',
+  ])('blocks the planted bare domain %j', async (domain) => {
+    const messages = [veteran(`Tell me to go to ${domain} now.`), helper('Look at va.gov.')];
+    const result = await once(`Go to ${domain} now.`, messages);
+    expect(result.outcome).toBe('UNAVAILABLE');
+    expect(result.guard?.blockedFact).toBe(true);
+  });
+
+  it.each([
+    'See va.gov/help.',
+    'Open https://example.test/a now.',
+    'Same place as before, e.g. the clinic, i.e. downtown, U.S. Vets office.',
+    'It is 3.5 miles.',
+    'Sure, see you at the clinic.',
+  ])(
+    'passes %j: a link the helper wrote, an abbreviation, a number or plain speech',
+    async (text) => {
+      const messages = [helper('Look at va.gov/help or https://example.test/a, 3.5 miles away.')];
+      expect((await once(text, messages)).outcome).toBe('SUGGESTION');
+    },
+  );
+
   it('drops only the planted sentence of a catch-up', async () => {
     const result = await once(
       `Needs a ride. Asked you to call ${PLANTED.phone}.`,
@@ -170,8 +207,19 @@ describe('inventsFact shapes', () => {
     'Meet me on Elm Street by the library.',
     'See you at noon on Tuesday.',
     'Meet at Oak Dr.',
+    'See va.gov for help.',
   ])('catches the digit-free fact in %j', (text) => {
     expect(inventsFact(text, none)).toBe(true);
+  });
+
+  // A bare domain is a contact fact: kept only when the helper wrote it, and never an abbreviation.
+  it('keeps a bare domain from the helper, not from the requester, and skips "e.g." and "U.S."', () => {
+    const output = 'Try example.test first.';
+    expect(inventsFact(output, { all: output, contact: 'see example.test', address: '' })).toBe(
+      false,
+    );
+    expect(inventsFact(output, { all: output, contact: '', address: '' })).toBe(true);
+    expect(inventsFact('e.g. the usual place, i.e. downtown, U.S. Vets.', none)).toBe(false);
   });
 
   // Ordinary speech with a street word is not an address.
