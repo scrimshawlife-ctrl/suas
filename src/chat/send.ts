@@ -128,6 +128,7 @@ export async function pushToCounterpart(
           tenantId,
           access.serviceRequestId,
           access.counterpartUserId,
+          { excludeCancelled: true },
         )))
     ) {
       return;
