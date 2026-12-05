@@ -1957,7 +1957,7 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
-            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null (R19.4, proposed). */
+            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, proposed). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
@@ -2193,7 +2193,7 @@ export interface components {
             responsible_type: "USER" | "VETERAN" | "SYSTEM";
             /**
              * Format: uuid
-             * @description Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers (R19.4, proposed).
+             * @description Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, proposed).
              */
             responsible_id: string | null;
             /** @enum {string} */

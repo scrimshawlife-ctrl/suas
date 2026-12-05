@@ -111,7 +111,8 @@ function settlementCyclesFor(owner: boolean): SettlementCycles {
 
 /**
  * A helper's Settlement. R19.4 (proposed): it names no other helper, so user ids that are not
- * the viewer's own (or the Veteran's, on a follow-up) read as null.
+ * the viewer's own (or the Veteran's, on a follow-up) read as null. A SYSTEM follow-up's id is
+ * never a helper's, so it is always null here.
  */
 export function publicSettlement(settlement: Settlement, viewerId: string) {
   const own = (userId: string) => (userId === viewerId ? userId : null);

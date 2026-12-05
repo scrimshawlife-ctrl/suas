@@ -6918,7 +6918,7 @@
           },
           "remaining_follow_ups": {
             "type": "array",
-            "description": "Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null (R19.4, proposed).",
+            "description": "Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, proposed).",
             "items": {
               "type": "object",
               "additionalProperties": true
@@ -7515,7 +7515,7 @@
           "responsible_id": {
             "type": ["string", "null"],
             "format": "uuid",
-            "description": "Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers (R19.4, proposed)."
+            "description": "Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, proposed)."
           },
           "status": {
             "type": "string",
