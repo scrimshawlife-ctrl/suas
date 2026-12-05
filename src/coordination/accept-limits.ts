@@ -5,16 +5,30 @@
  */
 
 import type { Queryable } from '../db/transaction.js';
-import type { ServiceRequestStatus } from './request-transitions.js';
+import {
+  SERVICE_REQUEST_TRANSITIONS,
+  type ServiceRequestCommand,
+  type ServiceRequestStatus,
+} from './request-transitions.js';
 
 export const MAX_ACTIVE_HELPER_ACCEPTS = 3;
 
+/** The holder commands that move a held request on; R19.2 counts the statuses they leave from. */
+const SLOT_CLEARING_COMMANDS: readonly ServiceRequestCommand[] = ['START', 'FULFILL', 'RELEASE'];
+
 /**
  * The statuses that use a place: the helper can still clear them by START, FULFILL or RELEASE.
+ * Derived from the transition table (today ACCEPTED and IN_PROGRESS), so a new edge cannot drift.
  * FULFILLED, CONFIRMED and ESCALATED wait on someone else, so they never lock a helper out.
  * The cap relies on R19.3 approval gating START and FULFILL; without it a helper frees places alone.
  */
-export const HELPER_SLOT_STATUSES: readonly ServiceRequestStatus[] = ['ACCEPTED', 'IN_PROGRESS'];
+export const HELPER_SLOT_STATUSES: readonly ServiceRequestStatus[] = [
+  ...new Set(
+    SERVICE_REQUEST_TRANSITIONS.filter((transition) =>
+      SLOT_CLEARING_COMMANDS.includes(transition.command),
+    ).map((transition) => transition.from),
+  ),
+];
 
 /** The helper already holds `MAX_ACTIVE_HELPER_ACCEPTS` requests in `HELPER_SLOT_STATUSES`. */
 export class HelperAcceptLimitError extends Error {

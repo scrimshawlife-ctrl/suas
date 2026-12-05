@@ -13,6 +13,7 @@ import {
   CASE_TRANSITIONS,
   findCaseTransition,
   findRequestTransition,
+  HELPER_SLOT_STATUSES,
   IllegalCaseTransitionError,
   IllegalRequestTransitionError,
   ReasonRequiredError,
@@ -257,6 +258,11 @@ describe('transition tables are internally consistent', () => {
       expect(SERVICE_REQUEST_STATUSES).toContain(transition.from);
       expect(SERVICE_REQUEST_STATUSES).toContain(transition.to);
     }
+  });
+
+  // R19.2 / D-068: the accept limit counts exactly the states a holder can still move on.
+  it('derives the accept-limit statuses from the START, FULFILL and RELEASE edges', () => {
+    expect([...HELPER_SLOT_STATUSES].sort()).toEqual(['ACCEPTED', 'IN_PROGRESS']);
   });
 
   it('exposes lookups that agree with the resolver', () => {
