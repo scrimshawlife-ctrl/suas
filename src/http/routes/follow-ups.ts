@@ -11,8 +11,10 @@ import { z } from 'zod';
 import type { RouteContext } from '../route-context.js';
 import { authenticate } from '../authenticate.js';
 import { readIdempotencyKey } from '../idempotency-header.js';
-import { ResourceNotVisibleError } from '../../authz/index.js';
+import { ForbiddenError, ResourceNotVisibleError, type AuthContext } from '../../authz/index.js';
 import { assertAccepter, resolveCaseAccess } from '../case-access.js';
+import { requestHeldInCurrentCycle } from '../../coordination/index.js';
+import type { Queryable } from '../../db/index.js';
 import { commandScope, fingerprintRequest, runIdempotentCommand } from '../../idempotency/index.js';
 import { API_PREFIX } from '../../release/pins.js';
 import {
@@ -52,13 +54,46 @@ function publicFollowUp(followUp: FollowUp) {
   };
 }
 
+/** R19.4 (proposed): a helper sees only their own or the Veteran's id as the responsible party. */
+function viewFollowUp(followUp: FollowUp, viewer: { userId: string; owner: boolean }) {
+  const shown =
+    viewer.owner ||
+    followUp.responsibleType === 'VETERAN' ||
+    followUp.responsibleId === viewer.userId;
+  return { ...publicFollowUp(followUp), responsible_id: shown ? followUp.responsibleId : null };
+}
+
+/** Whether the caller holds the request a follow-up is bound to, in the case's current cycle. */
+async function holdsFollowUpRequest(
+  db: Queryable,
+  context: AuthContext,
+  followUp: FollowUp,
+): Promise<boolean> {
+  return (
+    followUp.serviceRequestId !== undefined &&
+    requestHeldInCurrentCycle(db, context.tenantId, followUp.serviceRequestId, context.userId)
+  );
+}
+
 export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext): void {
   app.get(`${API_PREFIX}/cases/:caseId/follow-ups`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { caseId } = caseIdParams.parse(request.params);
-    await resolveCaseAccess(deps.pool, context, caseId);
+    const { owner } = await resolveCaseAccess(deps.pool, context, caseId);
     const open = await listOpenFollowUps(deps.pool, context.tenantId, caseId);
-    return { follow_ups: open.map(publicFollowUp) };
+    // R19.4 (proposed): a helper lists follow-ups with no request or on a request they hold.
+    const visible: FollowUp[] = [];
+    for (const followUp of open) {
+      if (
+        owner ||
+        followUp.serviceRequestId === undefined ||
+        (await holdsFollowUpRequest(deps.pool, context, followUp))
+      ) {
+        visible.push(followUp);
+      }
+    }
+    const viewer = { userId: context.userId, owner };
+    return { follow_ups: visible.map((followUp) => viewFollowUp(followUp, viewer)) };
   });
 
   app.post(`${API_PREFIX}/follow-ups`, async (request, reply) => {
@@ -130,6 +165,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
     const followUp = await findFollowUp(deps.pool, context.tenantId, id);
     if (followUp === undefined) throw new ResourceNotVisibleError();
     const { owner } = await resolveCaseAccess(deps.pool, context, followUp.caseId);
+    await assertMayComplete(deps.pool, context, followUp, owner);
     const actorType = owner ? 'VETERAN' : 'USER';
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const fingerprint = fingerprintRequest({
@@ -162,7 +198,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
         });
         return {
           result: {
-            ...publicFollowUp(completed.followUp),
+            ...viewFollowUp(completed.followUp, { userId: context.userId, owner }),
             already_completed: completed.alreadyCompleted,
           },
           aggregateType: 'FollowUp',
@@ -173,4 +209,27 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
 
     return { ...run.result, replayed: run.replayed };
   });
+}
+
+/**
+ * R19.4 (proposed): the Veteran completes only their own follow-ups; a helper completes one
+ * they are responsible for or whose request they hold. A follow-up hidden from the list is 404.
+ */
+async function assertMayComplete(
+  db: Queryable,
+  context: AuthContext,
+  followUp: FollowUp,
+  owner: boolean,
+): Promise<void> {
+  if (owner) {
+    if (followUp.responsibleType !== 'VETERAN') {
+      throw new ForbiddenError('This Follow-Up is completed by the person responsible for it.');
+    }
+    return;
+  }
+  const responsible =
+    followUp.responsibleType === 'USER' && followUp.responsibleId === context.userId;
+  if (responsible || (await holdsFollowUpRequest(db, context, followUp))) return;
+  if (followUp.serviceRequestId !== undefined) throw new ResourceNotVisibleError();
+  throw new ForbiddenError('This Follow-Up is completed by the person responsible for it.');
 }

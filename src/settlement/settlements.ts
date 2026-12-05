@@ -280,7 +280,10 @@ export function veteranVisibleSettlement(settlement: Settlement): JsonObject {
     requested: settlement.requestedSummary,
     fulfilled: settlement.fulfilledSummary,
     unresolved: settlement.unresolvedSummary,
-    remaining_follow_ups: settlement.remainingFollowUps,
+    // R19.4 (proposed): the Veteran's copy names no helper, so `responsible_id` is dropped.
+    remaining_follow_ups: settlement.remainingFollowUps.map(
+      ({ responsible_id: _responsibleId, ...rest }) => rest,
+    ),
     settled_at: settlement.settledAt.toISOString(),
   };
 }

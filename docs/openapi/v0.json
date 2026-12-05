@@ -1899,7 +1899,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Open Follow-Ups",
+            "description": "Open Follow-Ups. A helper sees those with no request or on a request they hold (R19.4, proposed).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1966,7 +1966,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case, or a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, a user of the tenant for USER)",
+            "description": "VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case or that the caller does not hold, a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, the caller for USER), or responsible_type SYSTEM (R19.4, proposed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2044,6 +2044,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "description": "FORBIDDEN: the Veteran completes only follow-ups with responsible_type VETERAN; a helper only one they are responsible for or whose request they hold (R19.4, proposed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "$ref": "#/components/responses/Error"
@@ -6908,18 +6918,21 @@
           },
           "remaining_follow_ups": {
             "type": "array",
+            "description": "Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null (R19.4, proposed).",
             "items": {
               "type": "object",
               "additionalProperties": true
             }
           },
           "authored_by": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed)."
           },
           "accepted_by_user_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed)."
           },
           "veteran_confirmed_by": {
             "type": ["string", "null"],
@@ -6965,6 +6978,7 @@
           },
           "remaining_follow_ups": {
             "type": "array",
+            "description": "Carried-forward follow-ups. The Veteran's copy omits responsible_id, so it names no helper (R19.4, proposed).",
             "items": {
               "type": "object",
               "additionalProperties": true
@@ -7377,8 +7391,9 @@
             "format": "uuid"
           },
           "logged_by_user_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The logger's id, shown only to the person who logged the attempt; null for everyone else (R19.4, proposed)."
           },
           "attempted_at": {
             "type": "string",
@@ -7498,8 +7513,9 @@
             "enum": ["USER", "VETERAN", "SYSTEM"]
           },
           "responsible_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers (R19.4, proposed)."
           },
           "status": {
             "type": "string",

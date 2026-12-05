@@ -109,7 +109,12 @@ function settlementCyclesFor(owner: boolean): SettlementCycles {
   return owner ? 'all' : 'current';
 }
 
-export function publicSettlement(settlement: Settlement) {
+/**
+ * A helper's Settlement. R19.4 (proposed): it names no other helper, so user ids that are not
+ * the viewer's own (or the Veteran's, on a follow-up) read as null.
+ */
+export function publicSettlement(settlement: Settlement, viewerId: string) {
+  const own = (userId: string) => (userId === viewerId ? userId : null);
   return {
     settlement_id: settlement.settlementId,
     case_id: settlement.caseId,
@@ -118,9 +123,13 @@ export function publicSettlement(settlement: Settlement) {
     occurred: settlement.occurredSummary,
     fulfilled: settlement.fulfilledSummary,
     unresolved: settlement.unresolvedSummary,
-    remaining_follow_ups: settlement.remainingFollowUps,
-    authored_by: settlement.authoredBy,
-    accepted_by_user_id: settlement.acceptedByUserId,
+    remaining_follow_ups: settlement.remainingFollowUps.map((followUp) =>
+      followUp.responsible_type === 'VETERAN' || followUp.responsible_id === viewerId
+        ? followUp
+        : { ...followUp, responsible_id: null },
+    ),
+    authored_by: own(settlement.authoredBy),
+    accepted_by_user_id: own(settlement.acceptedByUserId),
     veteran_confirmed_by: settlement.veteranConfirmedBy ?? null,
     settled_at: settlement.settledAt.toISOString(),
   };
@@ -303,7 +312,7 @@ export function registerCaseRoutes(app: FastifyInstance, deps: RouteContext): vo
       ...publicCase(result.supportCase, false),
       settlement_id: result.settlement.settlementId,
       resolution_cycle: result.settlement.resolutionCycle,
-      settlement: publicSettlement(result.settlement),
+      settlement: publicSettlement(result.settlement, context.userId),
       replayed: result.replayed,
     };
   });
@@ -322,7 +331,7 @@ export function registerCaseRoutes(app: FastifyInstance, deps: RouteContext): vo
     return {
       settlements: owner
         ? settlements.map(veteranVisibleSettlement)
-        : settlements.map(publicSettlement),
+        : settlements.map((settlement) => publicSettlement(settlement, context.userId)),
     };
   });
 
@@ -339,6 +348,8 @@ export function registerCaseRoutes(app: FastifyInstance, deps: RouteContext): vo
       settlementCyclesFor(owner),
     );
     if (settlement === undefined) throw new ResourceNotVisibleError();
-    return owner ? veteranVisibleSettlement(settlement) : publicSettlement(settlement);
+    return owner
+      ? veteranVisibleSettlement(settlement)
+      : publicSettlement(settlement, context.userId);
   });
 }
