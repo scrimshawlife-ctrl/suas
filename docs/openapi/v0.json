@@ -1763,7 +1763,7 @@
       "post": {
         "tags": ["cases"],
         "summary": "Approve or decline the helper who accepted (requester only)",
-        "description": "R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, and lets them run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required.",
+        "description": "R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, opens the chat to both sides, and lets the helper run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. An accept left unapproved for 24 hours is released the same way by the System (job worker sweep); that helper gets `service_request_helper_approval_expired` instead. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required.",
         "operationId": "decideHelperApproval",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
@@ -3274,7 +3274,7 @@
             }
           }
         },
-        "description": "Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The requester gets an in-app notice (`service_request_helper_offered`) and approves or declines the accepter (POST /service-requests/{id}/helper-approval, proposal R19.3 / D-069, not released); until then the accepter sees no meeting place, destination or requester name and cannot START. The accepter then runs START, FULFILL; the requester runs CONFIRM.",
+        "description": "Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The requester gets an in-app notice (`service_request_helper_offered`) and approves or declines the accepter (POST /service-requests/{id}/helper-approval, proposal R19.3 / D-069, not released); until then the accepter sees no meeting place, destination or requester name, neither side can chat, and the accepter cannot START. An accept not approved within 24 hours is released back to the open list. The accepter then runs START, FULFILL; the requester runs CONFIRM.",
         "x-requires": ["county"]
       }
     },
@@ -4198,7 +4198,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "CHAT_UNAVAILABLE: the request has not been accepted yet",
+            "description": "CHAT_UNAVAILABLE: the request has not been accepted yet. HELPER_NOT_APPROVED: it has, but the requester has not approved the helper yet; the live thread stays shut to both sides until then (proposal R19.3 / D-069, not released)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4285,7 +4285,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "CHAT_UNAVAILABLE (not accepted yet), CHAT_CLOSED (a release ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT",
+            "description": "CHAT_UNAVAILABLE (not accepted yet), HELPER_NOT_APPROVED (accepted, but the requester has not approved the helper yet: neither side may send until then; proposal R19.3 / D-069, not released), CHAT_CLOSED (a release ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -4304,7 +4304,7 @@
       "post": {
         "tags": ["chat"],
         "summary": "Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, released in SUAS-specs 0.11.0)",
-        "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
+        "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept, 409 HELPER_NOT_APPROVED before the requester approves the helper). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
         "operationId": "assistChat",
         "security": [
           {
@@ -4347,7 +4347,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "CHAT_UNAVAILABLE (not accepted yet), CHAT_ASSIST_HELPER_ONLY (the caller is the requester), or CHAT_ASSIST_REQUEST_CLOSED (the request is in a terminal status)",
+            "description": "CHAT_UNAVAILABLE (not accepted yet), HELPER_NOT_APPROVED (the requester has not approved the helper yet), CHAT_ASSIST_HELPER_ONLY (the caller is the requester), or CHAT_ASSIST_REQUEST_CLOSED (the request is in a terminal status)",
             "content": {
               "application/json": {
                 "schema": {

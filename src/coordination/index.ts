@@ -130,6 +130,7 @@ export {
 } from './accept-limits.js';
 export { createChatThreadInTx, type ChatThread } from './chat-threads.js';
 export {
+  HELPER_APPROVAL_EXPIRED_REASON,
   HELPER_DECLINED_REASON,
   HELPER_OFFERED_REASON,
   notifyHelper,

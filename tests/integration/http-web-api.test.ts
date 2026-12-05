@@ -550,6 +550,9 @@ describe('GET /api/v0/chat/threads', () => {
     });
     expect((await accept(helper, older.id)).statusCode).toBe(200);
     expect((await accept(helper, newer.id)).statusCode).toBe(200);
+    // Chat waits for each requester's approval of the helper (R19.3).
+    await approveHelper(app, requester, older.id);
+    await approveHelper(app, otherRequester, newer.id);
     await send(requester, older.id, 'y'.repeat(300));
     await send(helper, newer.id, 'On my way');
     await send(helper, older.id, 'z'.repeat(300));

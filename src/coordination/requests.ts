@@ -272,13 +272,16 @@ export interface ServiceRequestCommandInput {
 /** Commands a peer holder may run only after the requester approves them (R19.3). */
 const APPROVAL_GATED_COMMANDS: readonly ServiceRequestCommand[] = ['START', 'FULFILL'];
 
-/** The holder ran START or FULFILL before the requester approved them (R19.3, D-069). */
+/**
+ * The requester has not approved the helper yet (R19.3, D-069): the holder ran START or FULFILL,
+ * or either side opened the chat, which waits for the approval too.
+ */
 export class HelperNotApprovedError extends Error {
   readonly code = 'HELPER_NOT_APPROVED';
   readonly httpStatus = 409;
 
-  constructor() {
-    super('Wait for the person who asked for help to approve you before you start.');
+  constructor(message = 'Wait for the person who asked for help to approve you before you start.') {
+    super(message);
     this.name = 'HelperNotApprovedError';
   }
 }
@@ -363,8 +366,12 @@ export async function executeServiceRequestCommandInTx(
   }
 
   // Under the row lock: only the current holder runs a holder command, even if the route's
-  // earlier check went stale (a release and re-accept by someone else in between).
-  const holderRelease = input.command === 'RELEASE' && input.releasedByRequester !== true;
+  // earlier check went stale (a release and re-accept by someone else in between). A System
+  // release (the R19.3 approval timeout) and a requester's decline have no holder actor.
+  const holderRelease =
+    input.command === 'RELEASE' &&
+    input.releasedByRequester !== true &&
+    input.actorType !== 'SYSTEM';
   if (
     (holderRelease || input.requireHolder === true) &&
     request.acceptedByUserId !== input.actorId
@@ -478,7 +485,8 @@ export async function executeServiceRequestCommandInTx(
       payload: {
         case_id: request.caseId,
         category: request.category,
-        released_by_user_id: input.actorId,
+        // A System actor id names a job, not a user.
+        ...(input.actorType === 'SYSTEM' ? {} : { released_by_user_id: input.actorId }),
       },
       ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
     });

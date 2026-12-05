@@ -187,6 +187,45 @@ describe('helper approval (R19.3)', () => {
     expect((await command(holder, id, 'FULFILL')).statusCode).toBe(200);
   });
 
+  it('keeps the chat shut to both sides until approval (answer 3b), then opens it', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    const read = (who: Actor) =>
+      app.server.inject({
+        method: 'GET',
+        url: `/api/v0/service-requests/${id}/chat/messages`,
+        headers: who.headers,
+      });
+    const send = (who: Actor, body: string) =>
+      app.server.inject({
+        method: 'POST',
+        url: `/api/v0/service-requests/${id}/chat/messages`,
+        headers: keyed(who),
+        payload: { body },
+      });
+    const assist = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${id}/chat/assist`,
+      headers: holder.headers,
+      payload: { kind: 'SUGGEST_REPLY' },
+    });
+    for (const refused of [
+      await read(holder),
+      await send(holder, 'On my way'),
+      await read(vet),
+      await send(vet, 'Thanks'),
+      assist,
+    ]) {
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.code).toBe('HELPER_NOT_APPROVED');
+    }
+
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await send(holder, 'On my way')).statusCode).toBe(201);
+    expect((await send(vet, 'Thanks')).statusCode).toBe(201);
+    const messages = (await read(holder)).json().messages as { body: string }[];
+    expect(messages.map((message) => message.body).sort()).toEqual(['On my way', 'Thanks']);
+  });
+
   it('declining clears the holder, closes the chat, reopens the request and tells the helper', async () => {
     const { vet, holder, id } = await acceptedRide();
     const key = randomUUID();

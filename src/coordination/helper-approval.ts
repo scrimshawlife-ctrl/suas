@@ -1,8 +1,9 @@
 /**
  * The Veteran approves or declines the helper who accepted their request. Proposal R19.3 / D-069
  * (suas-specs Round 19, not released): until the Veteran approves, the helper sees category,
- * summary, timing and county only, and cannot START or FULFILL. Declining works like a release
- * run by the requester: the holder and approval go, the chat closes, the request reopens.
+ * summary, timing and county only, neither side may chat, and the helper cannot START or
+ * FULFILL. Declining works like a release run by the requester: the holder and approval go, the
+ * chat closes, the request reopens. An unanswered offer times out (helper-approval-timeout.ts).
  */
 
 import { appendAuditEvent } from '../events/index.js';

@@ -111,8 +111,9 @@ async function scenario(options: { accepted: boolean }) {
        VALUES ($1, $2, $3, $4, $5)`,
       [randomUUID(), tenantId, serviceRequestId, requester.userId, accepter.userId],
     );
+    // Approved too: chat stays shut until the requester approves the helper (R19.3).
     await appPool(app).query(
-      `UPDATE service_requests SET accepted_by_user_id = $2
+      `UPDATE service_requests SET accepted_by_user_id = $2, helper_approved_at = now()
         WHERE tenant_id = $1 AND service_request_id = $3`,
       [tenantId, accepter.userId, serviceRequestId],
     );
