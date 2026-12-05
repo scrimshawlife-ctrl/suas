@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  HELPER_APPROVAL_EXPIRED_REASON,
   HELPER_DECLINED_REASON,
   HELPER_OFFERED_REASON,
   REQUEST_EXPIRED_REASON,
@@ -19,6 +20,7 @@ const SERVER_REASONS = [
     REQUEST_RELEASED_REASON,
     HELPER_OFFERED_REASON,
     HELPER_DECLINED_REASON,
+    HELPER_APPROVAL_EXPIRED_REASON,
   ]),
 ].filter((reason) => !reason.startsWith('auth.'));
 

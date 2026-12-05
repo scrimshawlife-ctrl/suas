@@ -228,6 +228,15 @@ describe('conversation', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('explains a chat that waits for the requester to approve the helper (R19.3)', async () => {
+    mockApi({
+      messages: () => new ApiError(409, 'HELPER_NOT_APPROVED', 'Chat opens once approved.'),
+    });
+    renderChat(`/chat/${REQ}`);
+    expect(await screen.findByText('Chat opens once the helper is approved.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('explains a conversation that does not exist', async () => {
     mockApi({ messages: () => new ApiError(404, 'NOT_FOUND', 'Not found.') });
     renderChat(`/chat/${REQ}`);

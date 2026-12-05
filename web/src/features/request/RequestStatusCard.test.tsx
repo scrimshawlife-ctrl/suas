@@ -54,6 +54,8 @@ describe('RequestStatusCard', () => {
     expect(screen.getByText('Dee R. offered to help. Do you want them to?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+    // No chat until approval (R19.3, answer 3b).
+    expect(screen.queryByRole('link', { name: 'Message' })).not.toBeInTheDocument();
     cleanup();
     show({
       card: 'ACCEPTED',
@@ -62,6 +64,7 @@ describe('RequestStatusCard', () => {
       awaitingApproval: false,
     });
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Message' })).toBeInTheDocument();
   });
 
   it('offers "Confirm it\'s done" for FULFILLED only', () => {

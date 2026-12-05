@@ -52,12 +52,16 @@ test('the requester follows a request from open to accepted, in progress, done, 
   );
   await expect(helperPage.getByRole('button', { name: "I've started helping" })).toHaveCount(0);
   await expect(helperPage.getByText('Front entrance of the library')).toHaveCount(0);
+  // No chat until approval (R19.3, answer 3b): neither side gets a chat link.
+  await expect(helperPage.getByRole('link', { name: /Open chat/ })).toHaveCount(0);
   await page.goto(detail);
   await expect(page.getByRole('heading', { name: 'Dee R. accepted your request.' })).toBeVisible();
   await expect(page.getByText('Dee R. offered to help. Do you want them to?')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Message' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await helperPage.reload();
+  await expect(helperPage.getByRole('link', { name: /Open chat/ })).toBeVisible();
   await expect(helperPage.getByRole('region', { name: "What's needed" })).toContainText(
     'Front entrance of the library',
   );

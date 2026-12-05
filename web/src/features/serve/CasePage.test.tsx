@@ -296,6 +296,8 @@ describe('Progress step', () => {
     expect(screen.queryByRole('button', { name: "I've started helping" })).toBeNull();
     expect(screen.getByRole('button', { name: 'Release this request' })).toBeInTheDocument();
     expect(screen.queryByText('Where to meet')).toBeNull();
+    // No chat until approval (R19.3, answer 3b).
+    expect(screen.queryByRole('link', { name: /Open chat/ })).toBeNull();
   });
 
   it('shows no step before the request is accepted', async () => {
