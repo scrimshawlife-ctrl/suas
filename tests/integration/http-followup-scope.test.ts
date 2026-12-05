@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
-import { createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { createFollowUp } from '../../src/settlement/index.js';
+import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -162,6 +163,28 @@ describe('R19.4: follow-ups bind only the caller and the requests they hold', ()
     const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(h1), {});
     expect(completed.statusCode, completed.body).toBe(200);
     expect(completed.json()).toMatchObject({ status: 'COMPLETED', responsible_id: h1.userId });
+  });
+
+  // HTTP cannot create one; this stands for a row written before R19.4 or by the system.
+  it('lets only the holder of its request complete a SYSTEM-responsible follow-up', async () => {
+    const { vet, caseId, h1, h2, r1 } = await twoHelperCase();
+    const system = await createFollowUp(appPool(app), {
+      tenantId: vet.tenantId,
+      caseId,
+      dueAt: new Date(later()),
+      responsibleType: 'SYSTEM',
+      responsibleId: 'synthetic-system',
+      serviceRequestId: r1,
+      actorId: 'synthetic-system',
+      actorType: 'SYSTEM',
+    });
+    const complete = (who: Actor) =>
+      call('POST', `/follow-ups/${system.followUpId}/commands/complete`, keyed(who), {});
+    expect((await complete(h2)).statusCode).toBe(404);
+    expect((await complete(vet)).statusCode).toBe(403);
+    const done = await complete(h1);
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json()).toMatchObject({ status: 'COMPLETED', responsible_id: null });
   });
 
   it("does not let the Veteran complete a helper's follow-up", async () => {
