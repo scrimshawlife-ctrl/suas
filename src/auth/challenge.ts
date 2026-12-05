@@ -392,7 +392,8 @@ const VERIFY_LIVE_CHALLENGE_SCAN = 6;
  * Any live code the remaining budget affords verifies, newest first (R19.6, proposed). A miss
  * spends one unit per code compared, so a window allows at most CHALLENGE_VERIFY_LIMIT
  * comparisons and the newest code verifies while any budget remains. Live rows are locked
- * `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3).
+ * `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3); a match revokes the
+ * address's other live codes in the same transaction.
  */
 export async function verifyChallenge(
   deps: ChallengeServiceDeps,
@@ -479,6 +480,9 @@ export async function verifyChallenge(
       [challenge.auth_challenge_id],
     );
     if ((consumed.rowCount ?? 0) === 0) return 'MISS' as const;
+    // The other live codes are revoked under the same per-address lock, so a concurrent verify
+    // of a second live code cannot also succeed before sign-in revokes it.
+    await revokeLiveChallenges(tx, input.tenantId, destination);
 
     await appendAuditEvent(tx, {
       eventType: 'AUTH_CHALLENGE_VERIFIED',
