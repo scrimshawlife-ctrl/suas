@@ -121,10 +121,13 @@ function stripThinking(text: string): string {
   return open === -1 ? closed : closed.slice(0, open);
 }
 
-/** At most `max` characters, cut at the last space inside the cap when there is one. */
+/**
+ * At most `max` characters, cut at the last space inside the cap when there is one. A cut that
+ * would split a surrogate pair drops its first half, so the text stays valid UTF-16.
+ */
 export function capOnWord(text: string, max: number): string {
   if (text.length <= max) return text;
-  const cut = text.slice(0, max);
+  const cut = text.slice(0, max).replace(/[\uD800-\uDBFF]$/u, '');
   const space = cut.search(/\s\S*$/);
   return (space > 0 ? cut.slice(0, space) : cut).trimEnd();
 }
@@ -145,7 +148,10 @@ export function assistGuardSources(
     all: [category, ...fields, ...messages.map((message) => message.body)].join('\n'),
     contact: helperMessages.join('\n'),
     address: [...place, ...helperMessages].join('\n'),
-    helperText: helperMessages.join(HELPER_MESSAGE_SEPARATOR),
+    // A separator typed inside a message would split it, so the promise check reads it as a space.
+    helperText: helperMessages
+      .map((body) => body.replaceAll(HELPER_MESSAGE_SEPARATOR, ' '))
+      .join(HELPER_MESSAGE_SEPARATOR),
   };
 }
 

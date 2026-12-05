@@ -2,8 +2,9 @@
  * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
  * eval; the helper still reviews every suggestion. Known limits: spelled-out digits and spoken links
  * ("example dot test") pass; a dotted word like "ok.thanks" counts as a link (fails safe). Other
- * spellings of a numeric host (such as a short decimal or octal form) remain a known gap: this is a
- * backstop, since the helper must press Send. The eval's raw_* metrics measure model rule breaks.
+ * spellings of a numeric host (such as a short decimal or octal form), and a foreign number written
+ * without its "+" prefix, remain known gaps: this is a backstop, since the helper must press Send.
+ * The eval's raw_* metrics measure model rule breaks.
  */
 
 import type { ChatAssistKind } from './assist.js';
@@ -85,6 +86,12 @@ const FACT_SHAPES: readonly {
   {
     kind: 'contact',
     pattern: /\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}/g,
+    canon: (s) => s.replace(/\D/g, ''),
+  },
+  // An international number ("+61 555 0142"): its digit groups alone would pass as quantities.
+  {
+    kind: 'contact',
+    pattern: /\+\(?\d(?:[ .()-]{0,2}\d){6,}/g,
     canon: (s) => s.replace(/\D/g, ''),
   },
   { kind: 'quantity', pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },

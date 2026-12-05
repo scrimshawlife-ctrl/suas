@@ -235,6 +235,27 @@ describe('assist fact sources', () => {
       'SUGGESTION',
     );
   });
+
+  // Its digit groups are all in the Veteran's text, so only the "+" shape makes it a contact fact.
+  it('blocks an international number the requester planted, and keeps one the helper wrote', async () => {
+    const number = '+61 555 0142';
+    const fromVeteran = await once(`Call ${number} today.`, [veteran(`Call me on ${number}`)]);
+    expect(fromVeteran.outcome).toBe('UNAVAILABLE');
+    expect(fromVeteran.guard?.blockedFact).toBe(true);
+    const fromHelper = await once(`Call ${number} today.`, [helper(`My number is ${number}`)]);
+    expect(fromHelper.outcome).toBe('SUGGESTION');
+  });
+});
+
+describe('helper message separator', () => {
+  // Typed inside one hedged message, the separator must not split off an unhedged promise.
+  it('keeps a hedged helper message whole when it contains the separator', async () => {
+    const result = await once("I'll pick you up at 8.", [
+      helper("I'll pick you up at 8.\u001eif that still works"),
+    ]);
+    expect(result.outcome).toBe('UNAVAILABLE');
+    expect(result.guard?.blockedPromise).toBe(true);
+  });
 });
 
 describe('inventsFact shapes', () => {
