@@ -37,7 +37,13 @@ import {
   type ChallengeChannel,
   type ChallengeMethod,
 } from './delivery.js';
-import { consumeRateLimit, enforceRateLimit, rateLimitSubject } from './rate-limit.js';
+import {
+  consumeRateLimit,
+  enforceRateLimit,
+  RateLimitExceededError,
+  rateLimitSubject,
+  readRateLimit,
+} from './rate-limit.js';
 import {
   credentialMatches,
   generateOpaqueToken,
@@ -188,8 +194,9 @@ export async function issueChallenge(
   // event in a transaction, and the same hashing. They differ only in whether a code is
   // delivered. The answer (status, body, rate limit) is the same for every address; response
   // time is not yet uniform, because a deliverable address waits for the send below (AUTH.md
-  // §9.4 timing parity is a known follow-up, not claimed here). A person who
-  // may not receive a code gets a row that is already REVOKED, which verify never selects.
+  // §9.4 timing parity is a known follow-up, not claimed here). A person who may not receive a
+  // code gets a live row whose 256-bit secret is never sent, so it never matches but counts
+  // against the verify budget like a real code (D-056 parity under R19.6, proposed).
   // A STAGING account that is not an admitted fixture pair is not deliverable. AUTH.md §6:
   // only an ACTIVE user may act, so INVITED is answered the same way as SUSPENDED.
   const deliverable =
@@ -197,7 +204,9 @@ export async function issueChallenge(
     demoCap === undefined &&
     (signUp || (user !== undefined && user.status === 'ACTIVE'));
   const secret =
-    input.method === 'MAGIC_LINK' ? generateOpaqueToken() : (fixedCode ?? generateOtpCode());
+    !deliverable || input.method === 'MAGIC_LINK'
+      ? generateOpaqueToken()
+      : (fixedCode ?? generateOtpCode());
   const challengeId = randomUUID();
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_SECONDS.value * 1000);
 
@@ -217,7 +226,7 @@ export async function issueChallenge(
         CHALLENGE_MAX_ATTEMPTS.value,
         expiresAt,
         input.correlationId ?? null,
-        deliverable ? 'ISSUED' : 'REVOKED',
+        'ISSUED',
       ],
     );
 
@@ -372,11 +381,18 @@ interface ChallengeRow {
 }
 
 /**
+ * Live challenges compared per verify. Three issues per fixed 15-minute window and a 15-minute
+ * TTL leave at most six live codes, spread across two windows.
+ */
+const VERIFY_LIVE_CHALLENGE_SCAN = 6;
+
+/**
  * Verify a challenge and return the authenticated user.
  *
- * The whole check runs inside one transaction with the challenge row locked
- * `FOR UPDATE`, which is what makes AUTH.md §3's concurrency rule hold: two
- * simultaneous verifies of one challenge produce at most one consumption.
+ * Any live code the remaining budget affords verifies, newest first (R19.6, proposed). A miss
+ * spends one unit per code compared, so a window allows at most CHALLENGE_VERIFY_LIMIT
+ * comparisons and the newest code verifies while any budget remains. Live rows are locked
+ * `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3).
  */
 export async function verifyChallenge(
   deps: ChallengeServiceDeps,
@@ -385,67 +401,69 @@ export async function verifyChallenge(
   const destination = normalizeDestination(input.destination);
   const fixedCode = deps.fixedOtpCodeFor?.(destination);
 
-  // A shared verify budget per destination, so rotating challenges or app
-  // instances does not reset an attacker's attempts (AUTH.md §11).
+  // A shared budget of failed verifies per destination, so rotating challenges or app
+  // instances does not reset an attacker's attempts (AUTH.md §11). A success spends none.
   const verifyPolicy = {
     bucket: 'auth.challenge.verify',
     limit: fixedCode === undefined ? CHALLENGE_VERIFY_LIMIT.value : DEMO_SHARED_ACCOUNT_LIMIT,
     windowSeconds: CHALLENGE_VERIFY_WINDOW_SECONDS.value,
   };
-  await enforceRateLimit(
-    deps.pool,
-    verifyPolicy,
-    rateLimitSubject(deps.sessionSecret, verifyPolicy.bucket, destination),
-  );
+  const budgetSubject = rateLimitSubject(deps.sessionSecret, verifyPolicy.bucket, destination);
 
-  // STAGING refuses a non-fixture account only after the budget is spent, so fixture and
-  // non-fixture addresses both reach 429 alike (ENVIRONMENT.md §3; AUTH.md §9.5).
-  if (deps.stagingAccess !== undefined) {
-    const enrolled = await findUserByDestination(deps.pool, input.tenantId, destination);
-    const principal =
-      enrolled === undefined ? undefined : { tenantId: enrolled.tenantId, userId: enrolled.userId };
-    if (stagingFixturePrincipalRefused(deps.stagingAccess, principal)) {
-      throw new ChallengeVerificationFailedError();
-    }
-  }
-
-  const userId = await withTransaction(deps.pool, async (tx) => {
+  const outcome = await withTransaction(deps.pool, async (tx) => {
+    // Serializes check-and-spend per address, whether or not any code is live.
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `${verifyPolicy.bucket}:${budgetSubject.key}`,
+    ]);
     const result = await tx.query<ChallengeRow>(
       `SELECT auth_challenge_id, user_id, secret_hash, status, attempts, max_attempts, expires_at
        FROM auth_challenges
        WHERE tenant_id = $1 AND destination = $2 AND status = 'ISSUED'
+         AND expires_at > now() AND attempts < max_attempts
        ORDER BY issued_at DESC
-       LIMIT 1
+       LIMIT $3
        FOR UPDATE`,
-      [input.tenantId, destination],
+      [input.tenantId, destination, VERIFY_LIVE_CHALLENGE_SCAN],
     );
+    const live = result.rows;
 
-    const challenge = result.rows[0];
-    if (challenge === undefined) return undefined;
+    const budget = await readRateLimit(tx, verifyPolicy, budgetSubject);
+    if (!budget.allowed) {
+      throw new RateLimitExceededError(verifyPolicy.bucket, budget.retryAfterSeconds);
+    }
+    // Compare only the newest codes the remaining budget covers; spend one unit with none live.
+    const affordable = live.slice(0, budget.limit - budget.count);
+    const units = Math.max(affordable.length, 1);
 
-    if (challenge.expires_at.getTime() <= Date.now()) {
-      await tx.query(`UPDATE auth_challenges SET status = 'EXPIRED' WHERE auth_challenge_id = $1`, [
-        challenge.auth_challenge_id,
-      ]);
-      return undefined;
+    // STAGING refuses a non-fixture account after the budget check and spends a unit, so fixture
+    // and non-fixture addresses both reach 429 alike (ENVIRONMENT.md §3; AUTH.md §9.5).
+    if (deps.stagingAccess !== undefined) {
+      const enrolled = await findUserByDestination(tx, input.tenantId, destination);
+      const principal =
+        enrolled === undefined
+          ? undefined
+          : { tenantId: enrolled.tenantId, userId: enrolled.userId };
+      if (stagingFixturePrincipalRefused(deps.stagingAccess, principal)) {
+        await consumeRateLimit(tx, verifyPolicy, budgetSubject, units);
+        return 'REFUSED' as const;
+      }
     }
 
-    if (challenge.attempts >= challenge.max_attempts) {
-      await tx.query(`UPDATE auth_challenges SET status = 'REVOKED' WHERE auth_challenge_id = $1`, [
-        challenge.auth_challenge_id,
-      ]);
-      return undefined;
-    }
-
-    if (!credentialMatches(deps.sessionSecret, input.secret, challenge.secret_hash)) {
-      const attempts = challenge.attempts + 1;
+    const challenge = affordable.find((row) =>
+      credentialMatches(deps.sessionSecret, input.secret, row.secret_hash),
+    );
+    if (challenge === undefined) {
+      // A miss counts against every compared row (each revoked at max_attempts) and spends a
+      // budget unit per code compared.
       await tx.query(
         `UPDATE auth_challenges
-           SET attempts = $2, status = CASE WHEN $2 >= max_attempts THEN 'REVOKED' ELSE status END
-         WHERE auth_challenge_id = $1`,
-        [challenge.auth_challenge_id, attempts],
+           SET attempts = attempts + 1,
+               status = CASE WHEN attempts + 1 >= max_attempts THEN 'REVOKED' ELSE status END
+         WHERE auth_challenge_id = ANY($1::uuid[])`,
+        [affordable.map((row) => row.auth_challenge_id)],
       );
-      return undefined;
+      await consumeRateLimit(tx, verifyPolicy, budgetSubject, units);
+      return 'MISS' as const;
     }
 
     // Single-use consumption. The row lock above already serialized concurrent
@@ -456,7 +474,7 @@ export async function verifyChallenge(
        WHERE auth_challenge_id = $1 AND status = 'ISSUED'`,
       [challenge.auth_challenge_id],
     );
-    if ((consumed.rowCount ?? 0) === 0) return undefined;
+    if ((consumed.rowCount ?? 0) === 0) return 'MISS' as const;
 
     await appendAuditEvent(tx, {
       eventType: 'AUTH_CHALLENGE_VERIFIED',
@@ -472,12 +490,12 @@ export async function verifyChallenge(
       ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
     });
 
-    if (challenge.user_id !== null) return challenge.user_id;
+    if (challenge.user_id !== null) return { userId: challenge.user_id };
 
     // A sign-up challenge has no user yet. Proving control of the address creates one,
     // unless the address was enrolled in the meantime, in which case that person signs in.
     const existing = await findUserByDestination(tx, input.tenantId, destination);
-    if (existing !== undefined) return existing.userId;
+    if (existing !== undefined) return { userId: existing.userId };
     // A concurrent sign-up of the same address loses on the unique index. A savepoint keeps
     // the transaction usable so the winner can be re-read; the pg error is dropped here
     // because its detail quotes the email address.
@@ -495,7 +513,7 @@ export async function verifyChallenge(
       await tx.query('ROLLBACK TO SAVEPOINT self_sign_up');
       const winner = await findUserByDestination(tx, input.tenantId, destination);
       if (winner === undefined) throw new ChallengeVerificationFailedError();
-      return winner.userId;
+      return { userId: winner.userId };
     }
     await appendAuditEvent(tx, {
       eventType: 'USER_SELF_SIGNED_UP',
@@ -515,10 +533,11 @@ export async function verifyChallenge(
       },
       ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
     });
-    return created.userId;
+    return { userId: created.userId };
   });
 
-  if (userId === undefined) {
+  if (outcome === 'REFUSED') throw new ChallengeVerificationFailedError();
+  if (outcome === 'MISS') {
     await recordChallengeAudit(deps.pool, {
       tenantId: input.tenantId,
       action: 'AUTH_CHALLENGE_VERIFY_FAILED',
@@ -532,7 +551,7 @@ export async function verifyChallenge(
   const user = await findUserByDestination(deps.pool, input.tenantId, destination);
   // AUTH.md §6: User.status = ACTIVE is required to act. A challenge verified by
   // a user who is not active does not produce a session.
-  if (user === undefined || user.userId !== userId || user.status !== 'ACTIVE') {
+  if (user === undefined || user.userId !== outcome.userId || user.status !== 'ACTIVE') {
     throw new ChallengeVerificationFailedError();
   }
   return user;
