@@ -40,10 +40,26 @@ export function credentialMatches(
   candidate: string,
   storedHash: string,
 ): boolean {
-  const computed = hashCredential(secret, candidate);
-  const a = Buffer.from(computed, 'hex');
-  const b = Buffer.from(storedHash, 'hex');
-  return a.length === b.length && timingSafeEqual(a, b);
+  return matchingCredentialIndex(secret, candidate, [storedHash]) === 0;
+}
+
+/**
+ * Index of the first stored hash the candidate matches, or -1. The candidate is hashed once and
+ * every stored hash is compared, with no early exit, so the time does not show which one matched.
+ */
+export function matchingCredentialIndex(
+  secret: string | undefined,
+  candidate: string,
+  storedHashes: readonly string[],
+): number {
+  const computed = Buffer.from(hashCredential(secret, candidate), 'hex');
+  let match = -1;
+  storedHashes.forEach((storedHash, index) => {
+    const stored = Buffer.from(storedHash, 'hex');
+    const equal = stored.length === computed.length && timingSafeEqual(stored, computed);
+    if (equal && match === -1) match = index;
+  });
+  return match;
 }
 
 /** Opaque high-entropy credential for magic links and sessions. */
