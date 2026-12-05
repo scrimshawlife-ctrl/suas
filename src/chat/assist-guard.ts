@@ -24,8 +24,8 @@ function asciiDigit(digit: string): string {
 /** Ideographic and full-width full stops, which a link may use in place of ".". */
 const WIDE_DOTS = /[。｡．]/g;
 
-/** NFKC, ASCII digits and dots, one apostrophe, no invisible marks, single spaces, lower case. */
-function normalizeGuardText(text: string): string {
+/** NFKC, ASCII digits and dots, one apostrophe, no invisible marks, single spaces; case kept. */
+function normalizeKeepCase(text: string): string {
   return text
     .normalize('NFKC')
     .replace(INVISIBLE, '')
@@ -33,9 +33,11 @@ function normalizeGuardText(text: string): string {
     .replace(/\p{Nd}/gu, (digit) => (/[0-9]/.test(digit) ? digit : asciiDigit(digit)))
     .replace(APOSTROPHES, "'")
     .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+    .trim();
 }
+
+/** {@link normalizeKeepCase} in lower case: every fact shape but a link's path compares this. */
+const normalizeGuardText = (text: string): string => normalizeKeepCase(text).toLowerCase();
 
 type FactKind = 'contact' | 'address' | 'quantity';
 
@@ -100,25 +102,53 @@ const FACT_SHAPES: readonly {
 ];
 
 const LEADING_WRAP = /^[([{"'*_~<]+/u;
-const TRAILING_WRAP = /[.,;:!?)\]}"'*_~>]+$/u;
-/** A dot with a letter or mark anywhere after it: "va.gov", "कंपनी.com", "evil.xn--p1ai". */
-const LINK_LIKE = /\..*[\p{L}\p{M}]/u;
-/** "e.g.", "i.e." and "U.S." once their end dot is stripped: one to three single letters. */
-const DOTTED_ABBREVIATION = /^\p{L}(?:\.\p{L}){0,2}$/u;
+const SENTENCE_END = /[.,;:!?]$/u;
+const OPENER: Readonly<Record<string, string>> = { ')': '(', ']': '[', '}': '{' };
 
-/** One spelling per link: "\" read as "/", and a root dot before the path ("va.gov./x") dropped. */
-const canonLink = (token: string): string =>
-  token.replace(/\\/g, '/').replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?[^/]*?)\.(?=\/)/u, '$1');
+/**
+ * A dot with a letter or mark after it ("va.gov", "कंपनी.com"), two or more dots
+ * ("203.0.113.5"), or a dot with "/", ":" or "\" ("203.0.113.5:8080").
+ */
+const isLinkLike = (word: string): boolean =>
+  /\..*[\p{L}\p{M}]/u.test(word) ||
+  /\..*\./u.test(word) ||
+  (word.includes('.') && /[/:\\]/u.test(word));
+/** A plain decimal or amount ("3.5", "$12.50"), or "e.g.", "i.e.", "U.S." without the end dot. */
+const NOT_A_LINK = /^(?:\$?\d+(?:\.\d+)?|\p{L}(?:\.\p{L}){0,2})$/u;
+
+/** Drops sentence punctuation and closing brackets with no opener from the end of a word. */
+function withoutTrailingPunctuation(word: string): string {
+  let end = word;
+  for (;;) {
+    const last = end.at(-1) ?? '';
+    const opener = OPENER[last];
+    const unbalanced = opener !== undefined && end.split(opener).length < end.split(last).length;
+    if (!SENTENCE_END.test(last) && !unbalanced) return end;
+    end = end.slice(0, -1);
+  }
+}
+
+/**
+ * One spelling per link: "\" read as "/", the scheme and host in lower case with a root dot
+ * before the path dropped ("va.gov./x"), and the path, query and fragment exactly as written.
+ */
+function canonLink(word: string): string {
+  const slashed = word.replace(/\\/g, '/');
+  const [, host = slashed, rest = ''] =
+    /^((?:[a-z][a-z0-9+.-]*:\/\/)?[^/?#]*)(.*)$/iu.exec(slashed) ?? [];
+  const lowerHost = host.toLowerCase();
+  return (rest === '' ? lowerHost : lowerHost.replace(/\.$/u, '')) + rest;
+}
 
 /**
  * R19.8 (D-072, proposed): every whitespace-separated word that looks like a link is a contact
  * fact, compared whole, so it fails safe: no domain grammar to slip past, only a verbatim match.
  */
-function linkTokens(plain: string): string[] {
-  return plain
+function linkTokens(text: string): string[] {
+  return text
     .split(' ')
-    .map((word) => word.replace(LEADING_WRAP, '').replace(TRAILING_WRAP, ''))
-    .filter((word) => LINK_LIKE.test(word) && !DOTTED_ABBREVIATION.test(word))
+    .map((word) => withoutTrailingPunctuation(word.replace(LEADING_WRAP, '')))
+    .filter((word) => isLinkLike(word) && !NOT_A_LINK.test(word))
     .map((word) => `contact:${canonLink(word)}`);
 }
 
@@ -127,7 +157,7 @@ function factTokens(text: string, only?: FactKind): Set<string> {
   const shaped = FACT_SHAPES.filter(({ kind }) => only === undefined || kind === only).flatMap(
     ({ kind, pattern, canon }) => (plain.match(pattern) ?? []).map((s) => `${kind}:${canon(s)}`),
   );
-  const links = only === undefined || only === 'contact' ? linkTokens(plain) : [];
+  const links = only === undefined || only === 'contact' ? linkTokens(normalizeKeepCase(text)) : [];
   return new Set([...shaped, ...links]);
 }
 
