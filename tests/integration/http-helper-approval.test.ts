@@ -289,6 +289,24 @@ describe('helper approval (R19.3)', () => {
     expect(stale.json().error.code).toBe('STALE_STATE');
   });
 
+  it('serializes an APPROVE and a DECLINE sent together: the request always ends declined', async () => {
+    const { vet, id } = await acceptedRide();
+    // Either order is legal: approve then decline (both 200), or decline then a stale approve.
+    const replies = await Promise.all([decide(vet, id, 'APPROVE'), decide(vet, id, 'DECLINE')]);
+    for (const reply of replies) {
+      if (reply.statusCode !== 200) {
+        expect(reply.statusCode).toBe(409);
+        expect(reply.json().error.code).toBe('STALE_STATE');
+      }
+    }
+    expect(replies[1]?.statusCode).toBe(200);
+    expect((await detail(vet, id)).json()).toMatchObject({
+      status: 'SUBMITTED',
+      helper_approved: false,
+      counterpart_display_name: null,
+    });
+  });
+
   it('unapproved helper cannot free a cap slot', async () => {
     const tenantId = randomUUID();
     const vet = await veteranWithCase(tenantId);

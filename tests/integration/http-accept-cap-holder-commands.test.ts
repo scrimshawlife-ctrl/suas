@@ -241,4 +241,21 @@ describe('peer holder command set (R19.5)', () => {
     expect((await command(holder, released, 'RELEASE', { reason: 'busy' })).statusCode).toBe(200);
     expect(await statusOf(vet, released)).toBe('SUBMITTED');
   });
+
+  it('moves nothing once the requester cancels: every holder command is refused', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+    expect((await command(vet, id, 'CANCEL', { reason: 'synthetic' })).statusCode).toBe(200);
+
+    // The status is re-read under the row lock, so a command after the cancel commit cannot
+    // act on it: 409 while the holder still stands, 404 once a cancel also ends that (R19.1).
+    for (const name of HOLDER) {
+      const refused = await command(holder, id, name, { reason: 'synthetic' });
+      expect([404, 409]).toContain(refused.statusCode);
+    }
+    expect(await statusOf(vet, id)).toBe('CANCELLED');
+  });
 });
