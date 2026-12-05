@@ -25,6 +25,7 @@ import {
   hashCredential,
   INFERRED,
   INFERRED_AUTH_CONSTANTS,
+  matchingCredentialIndex,
   MfaUnavailableError,
   normalizeDestination,
   SessionSecretMissingError,
@@ -89,6 +90,23 @@ describe('AUTH.md §3 — credential handling', () => {
     const stored = hashCredential(SECRET, '123456');
     expect(credentialMatches(SECRET, '123456', stored)).toBe(true);
     expect(credentialMatches(SECRET, '123457', stored)).toBe(false);
+  });
+
+  // Review of #384: stopping at a match would let response time show which live code matched.
+  it('compares every stored hash, even after a match', () => {
+    const hashes = ['111111', '222222', '333333'].map((code) => hashCredential(SECRET, code));
+    const reads: string[] = [];
+    const watched = new Proxy(hashes, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads.push(key);
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+
+    expect(matchingCredentialIndex(SECRET, '111111', watched)).toBe(0);
+    expect(reads).toEqual(['0', '1', '2']);
+    expect(matchingCredentialIndex(SECRET, '333333', hashes)).toBe(2);
+    expect(matchingCredentialIndex(SECRET, '999999', hashes)).toBe(-1);
   });
 
   it('generates distinct high-entropy tokens', () => {

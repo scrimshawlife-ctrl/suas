@@ -21,6 +21,7 @@ export {
   generateOpaqueToken,
   generateOtpCode,
   hashCredential,
+  matchingCredentialIndex,
   normalizeDestination,
   SessionSecretMissingError,
 } from './secrets.js';
