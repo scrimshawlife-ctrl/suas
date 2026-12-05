@@ -8,6 +8,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
+import { ChatClosedError, resolveChatAccess } from '../../src/chat/access.js';
+import { sendChatMessage } from '../../src/chat/send.js';
+import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
 import { cancelQrf } from '../../src/ui/commands.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
@@ -49,8 +52,10 @@ async function step(
   return answered.json() as Record<string, unknown>;
 }
 
+type Category = 'TRANSPORTATION' | 'PEER_SUPPORT';
+
 /** A verified Veteran with a case, one submitted request, and the helper who accepted it. */
-async function acceptedRequest(category: 'TRANSPORTATION' | 'PEER_SUPPORT' = 'TRANSPORTATION') {
+async function acceptedRequest(category: Category = 'TRANSPORTATION') {
   const tenantId = randomUUID();
   const vet = await createPerson(app, {
     tenantId,
@@ -67,6 +72,12 @@ async function acceptedRequest(category: 'TRANSPORTATION' | 'PEER_SUPPORT' = 'TR
   });
   const opened = await step(call('POST', '/cases', keyed(vet)), 201, 'open case');
   const caseId = opened.case_id as string;
+  const requestId = await acceptInCase(vet, helper, caseId, category);
+  return { tenantId, vet, helper, caseId, requestId };
+}
+
+/** One more request in the Veteran's case, submitted, accepted by the helper, with a message. */
+async function acceptInCase(vet: Actor, helper: Actor, caseId: string, category: Category) {
   const created = await step(
     call('POST', `/cases/${caseId}/service-requests`, keyed(vet), {
       category,
@@ -94,7 +105,7 @@ async function acceptedRequest(category: 'TRANSPORTATION' | 'PEER_SUPPORT' = 'TR
     201,
     'first message',
   );
-  return { tenantId, vet, helper, caseId, requestId };
+  return requestId;
 }
 
 const cancel = (vet: Actor, requestId: string) =>
@@ -105,6 +116,19 @@ const cancel = (vet: Actor, requestId: string) =>
     200,
     'cancel',
   );
+
+/** Wait until another session is queued on a lock that the session `pid` holds. */
+async function waitUntilBlockedBy(pid: number) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const waiting = await appPool(app).query(
+      `SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
+      [pid],
+    );
+    if ((waiting.rowCount ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`No session queued behind ${pid}.`);
+}
 
 async function helperThreadIds(helper: Actor): Promise<string[]> {
   const listed = await step(call('GET', '/chat/threads', helper.headers), 200, 'threads');
@@ -267,5 +291,89 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     expect(live.rowCount).toBe(0);
     const read = await call('GET', `/service-requests/${requestId}/chat/messages`, helper.headers);
     expect(read.statusCode).toBe(404);
+  });
+  it('refuses a helper command that waited on the row lock of an uncommitted cancel', async () => {
+    const { tenantId, vet, helper, requestId } = await acceptedRequest();
+    const cancelTx = await appPool(app).connect();
+    let committed = false;
+    try {
+      await cancelTx.query('BEGIN');
+      await executeServiceRequestCommandInTx(cancelTx, {
+        tenantId,
+        serviceRequestId: requestId,
+        command: 'CANCEL',
+        actorId: vet.userId,
+        actorType: 'VETERAN',
+        reason: 'no longer needed',
+      });
+      const { pid } = (await cancelTx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+        .rows[0]!;
+      // The helper's access checks read the committed ACCEPTED row; the command then queues.
+      const start = call(
+        'POST',
+        `/service-requests/${requestId}/commands/start`,
+        keyed(helper),
+        {},
+      );
+      await waitUntilBlockedBy(pid);
+      await cancelTx.query('COMMIT');
+      committed = true;
+
+      const started = await start;
+      expect(started.statusCode).toBe(409);
+      expect(started.json()).toMatchObject({ error: { code: 'ILLEGAL_TRANSITION' } });
+    } finally {
+      if (!committed) await cancelTx.query('ROLLBACK');
+      cancelTx.release();
+    }
+    const status = await appPool(app).query<{ status: string }>(
+      `SELECT status FROM service_requests WHERE tenant_id = $1 AND service_request_id = $2`,
+      [tenantId, requestId],
+    );
+    expect(status.rows).toEqual([{ status: 'CANCELLED' }]);
+    const after = await call(
+      'POST',
+      `/service-requests/${requestId}/commands/start`,
+      keyed(helper),
+      {},
+    );
+    expect(after.statusCode).toBe(404);
+  });
+
+  it("refuses a helper's chat send whose access was read before cancelQrf committed", async () => {
+    const { tenantId, vet, helper, requestId } = await acceptedRequest('PEER_SUPPORT');
+    const pool = appPool(app);
+    const access = await resolveChatAccess(pool, { tenantId, userId: helper.userId }, requestId);
+    await cancelQrf(pool, { tenantId, veteranUserId: vet.userId, correlationId: randomUUID() });
+
+    await expect(
+      sendChatMessage(pool, {
+        tenantId,
+        senderUserId: helper.userId,
+        access,
+        body: 'Synthetic late message',
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toBeInstanceOf(ChatClosedError);
+  });
+
+  it("keeps the helper's other request in the same case readable after one is cancelled", async () => {
+    const { vet, helper, caseId, requestId } = await acceptedRequest();
+    const otherId = await acceptInCase(vet, helper, caseId, 'PEER_SUPPORT');
+    await cancel(vet, requestId);
+
+    const cancelled = await call('GET', `/service-requests/${requestId}`, helper.headers);
+    const other = await call('GET', `/service-requests/${otherId}`, helper.headers);
+    const otherChat = await call(
+      'GET',
+      `/service-requests/${otherId}/chat/messages`,
+      helper.headers,
+    );
+    expect({
+      cancelled: cancelled.statusCode,
+      other: other.statusCode,
+      otherChat: otherChat.statusCode,
+    }).toEqual({ cancelled: 404, other: 200, otherChat: 200 });
+    expect(await helperThreadIds(helper)).toEqual([otherId]);
   });
 });
