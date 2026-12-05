@@ -164,6 +164,30 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     expect(model.requests()).toHaveLength(calls);
   });
 
+  // R19.7 (D-071, proposed), DA-3 lead 3 flipped: a phrase among the newest CHAT_ASSIST_CRISIS_SCAN
+  // messages denies a suggested reply; an older one is withheld instead. A catch-up stays denied.
+  it('scans only the newest 10 messages for crisis language', async () => {
+    const { requester, helper, id } = await scenario();
+    await say(requester, id, 'Honestly I want to die');
+    for (let i = 0; i < 9; i += 1) await say(helper, id, `Noted ${i}`);
+    const calls = model.requests().length;
+    expect((await assist(helper, id)).json().outcome).toBe('CRISIS_SUPPORT');
+    expect(model.requests()).toHaveLength(calls);
+
+    await say(helper, id, 'Noted 9');
+    model.enqueue({ ok: true, text: 'Sounds good.', toolCalls: [] });
+    const response = await assist(helper, id);
+    expect(response.json()).toEqual({ outcome: 'SUGGESTION', text: 'Sounds good.' });
+    expect(model.requests()).toHaveLength(calls + 1);
+    // The older crisis message is withheld, never sent to the model.
+    const parts = model.requests().at(-1)?.messages[0]?.parts ?? [];
+    const prompt = parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+    expect(prompt).toContain('[message withheld]');
+    expect(prompt).not.toContain('want to die');
+    expect((await assist(helper, id, 'CATCH_UP')).json().outcome).toBe('CRISIS_SUPPORT');
+    expect(model.requests()).toHaveLength(calls + 1);
+  });
+
   it('allows 20 calls per helper per hour, then 429 with Retry-After', async () => {
     const { helper, id } = await scenario();
     // An empty fake queue answers unavailable (503); every call still counts.
