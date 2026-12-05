@@ -251,6 +251,8 @@ describe('after a release', () => {
 
   it('removes the released helper: detail, chat and counts all go', async () => {
     const { requester, helper, id } = await acceptedRequest();
+    // Chat waits for the requester's approval of the helper (R19.3).
+    await approveHelper(app, requester, id);
     expect((await say(helper, id, 'On my way')).statusCode).toBe(201);
     const before = await get(helper, '/service-requests?ownership=mine');
     expect(before.json().counts).toEqual({ helping_now: 1, closed_last_30_days: 0 });
@@ -284,12 +286,15 @@ describe('accepting again', () => {
   it('lets the same helper accept, with a new live thread and a new accepted_at', async () => {
     const { requester, helper, id } = await acceptedRequest();
     const firstAt = (await get(requester, `/service-requests/${id}`)).json().accepted_at;
+    // Chat waits for the requester's approval, which every new accept needs again (R19.3).
+    await approveHelper(app, requester, id);
     expect((await say(helper, id, 'First thread')).statusCode).toBe(201);
     const released = await command(helper, id, 'RELEASE', { reason: 'cannot make it' });
     expect(released.statusCode).toBe(200);
     expect((await get(requester, `/service-requests/${id}`)).json().accepted_at).toBeNull();
 
     expect((await accept(helper, id)).statusCode).toBe(200);
+    await approveHelper(app, requester, id);
 
     const detail = (await get(helper, `/service-requests/${id}`)).json();
     expect(detail.status).toBe('ACCEPTED');
