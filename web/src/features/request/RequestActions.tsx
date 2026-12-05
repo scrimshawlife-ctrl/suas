@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { useSingleFlight } from '../../lib/single-flight';
-import { useRequestCommand } from './api';
+import { useHelperApproval, useRequestCommand } from './api';
 import { requestErrorMessage } from './errors';
 
 /**
@@ -67,6 +67,46 @@ export function ConfirmDone({ requestId }: { requestId: string }) {
         </Button>
       </div>
       {confirm.isError ? <p role="alert">{requestErrorMessage(confirm.error)}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * R19.3: the requester approves or declines the person who accepted. Until they approve, that
+ * helper sees no meeting place, destination or name and cannot start. Decline reopens the request.
+ */
+export function ApproveHelper({
+  requestId,
+  helperName,
+}: {
+  requestId: string;
+  helperName: string | null | undefined;
+}) {
+  const decide = useHelperApproval(requestId);
+  const flight = useSingleFlight();
+  const who = helperName ?? 'This helper';
+  return (
+    <div className="flex flex-col gap-2.5 rounded-8 bg-mist px-4.5 py-4">
+      <p className="font-bold">{who} offered to help. Do you want them to?</p>
+      <p className="text-16 text-slate">
+        Approving shares where to meet with them. Declining puts your request back on the open list.
+      </p>
+      <div className="flex flex-wrap gap-2.5">
+        <Button
+          disabled={decide.isPending}
+          onClick={() => flight(() => decide.mutateAsync('APPROVE'))}
+        >
+          {decide.isPending && decide.variables === 'APPROVE' ? 'Approving…' : 'Approve'}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={decide.isPending}
+          onClick={() => flight(() => decide.mutateAsync('DECLINE'))}
+        >
+          {decide.isPending && decide.variables === 'DECLINE' ? 'Declining…' : 'Decline'}
+        </Button>
+      </div>
+      {decide.isError ? <p role="alert">{requestErrorMessage(decide.error)}</p> : null}
     </div>
   );
 }

@@ -21,11 +21,15 @@ describe('canRelease', () => {
 
 describe('next progress step for the accepter', () => {
   it('offers only the legal forward command', () => {
-    expect(nextStep('ACCEPTED')).toEqual({ command: 'START', label: "I've started helping" });
-    expect(nextStep('IN_PROGRESS')).toEqual({ command: 'FULFILL', label: 'Mark as done' });
-    expect(nextStep('ASSIGNED')?.command).toBe('ACCEPT');
+    expect(nextStep('ACCEPTED', true)).toEqual({ command: 'START', label: "I've started helping" });
+    expect(nextStep('IN_PROGRESS', true)).toEqual({ command: 'FULFILL', label: 'Mark as done' });
+    expect(nextStep('ASSIGNED', true)?.command).toBe('ACCEPT');
     // DISPATCH.md §14.2: the accepter closes a request the requester confirmed.
-    expect(nextStep('CONFIRMED')).toEqual({ command: 'CLOSE', label: 'Close this request' });
+    expect(nextStep('CONFIRMED', true)).toEqual({ command: 'CLOSE', label: 'Close this request' });
+  });
+
+  it('offers no START until the requester approves the accepter (R19.3)', () => {
+    expect(nextStep('ACCEPTED', false)).toBeNull();
   });
 
   it('offers nothing before or after the helper steps, or for requester-only steps', () => {
@@ -42,7 +46,7 @@ describe('next progress step for the accepter', () => {
       'UNFULFILLABLE',
       'ESCALATED',
     ];
-    for (const status of none) expect(nextStep(status), status).toBeNull();
+    for (const status of none) expect(nextStep(status, true), status).toBeNull();
   });
 
   it('has a plain label for every status', () => {
