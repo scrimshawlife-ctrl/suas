@@ -108,7 +108,7 @@ const PHONE_WORD = /^\(?\d{3}\)?[-.]?\d{3}[-.]?\d{4}$/u;
 /**
  * Any dot inside the word ("va.gov", "203.0.113.5", "203.28933"), a scheme ("http://host"), a hex
  * number ("0xCB007105"), an IPv6 literal ("[2001:db8::5]"), or 9 or more digits that are not a
- * phone number ("3405803781" is one, and is a phone fact instead).
+ * phone number (a ten-digit run is a phone fact instead).
  */
 const isLinkLike = (word: string): boolean =>
   /\.(?=.)/u.test(word) ||

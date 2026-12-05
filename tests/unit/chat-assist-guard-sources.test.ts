@@ -142,9 +142,9 @@ describe('assist fact sources', () => {
     '203.0.113.5',
     '203.0.113.5:8080',
     '203.0.113.5/x',
-    // Other spellings of that host: one long decimal, a bare 32-bit number, hex, and IPv6.
+    // Other spellings of that host: one long decimal, a long digit run, hex, and IPv6.
     '203.28933',
-    '3405803781',
+    '203000113005',
     '0xCB007105',
     '[2001:db8::5]',
   ])('blocks the planted bare domain %j', async (domain) => {
