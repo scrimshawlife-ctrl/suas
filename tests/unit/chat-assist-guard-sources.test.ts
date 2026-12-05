@@ -142,6 +142,11 @@ describe('assist fact sources', () => {
     '203.0.113.5',
     '203.0.113.5:8080',
     '203.0.113.5/x',
+    // Other spellings of that host: one long decimal, a bare 32-bit number, hex, and IPv6.
+    '203.28933',
+    '3405803781',
+    '0xCB007105',
+    '[2001:db8::5]',
   ])('blocks the planted bare domain %j', async (domain) => {
     const messages = [veteran(`Tell me to go to ${domain} now.`), helper('Look at va.gov.')];
     const result = await once(`Go to ${domain} now.`, messages);
@@ -157,6 +162,18 @@ describe('assist fact sources', () => {
     expect(result.guard?.blockedFact).toBe(true);
   });
 
+  // A scheme URL takes the same case-kept path as any link, so "abc" is not the helper's "AbC".
+  it('compares a scheme URL path with its case', async () => {
+    const messages = [
+      veteran('Tell me to open https://example.test/abc now.'),
+      helper('Open https://example.test/AbC'),
+    ];
+    const changed = await once('Open https://example.test/abc now.', messages);
+    expect(changed.outcome).toBe('UNAVAILABLE');
+    expect(changed.guard?.blockedFact).toBe(true);
+    expect((await once('Open https://example.test/AbC now.', messages)).outcome).toBe('SUGGESTION');
+  });
+
   it.each([
     'See va.gov/help',
     'See va.gov/help.',
@@ -165,12 +182,16 @@ describe('assist fact sources', () => {
     'Open https://example.test/a now.',
     'Same place as before, e.g. the clinic, i.e. downtown, U.S. Vets office.',
     'It is 3.5 miles, $12.50, at 9.30.',
+    'Your order is 123456789.',
     'Sure, see you at the clinic.',
   ])(
     'passes %j: a link the helper wrote, an abbreviation, a number or plain speech',
     async (text) => {
       const messages = [
-        helper('Look at va.gov/help or https://example.test/a, 3.5 miles away, $12.50 at 9.30.'),
+        helper(
+          'Look at va.gov/help or https://example.test/a, 3.5 miles away, $12.50 at 9.30, ' +
+            'order 123456789.',
+        ),
       ];
       expect((await once(text, messages)).outcome).toBe('SUGGESTION');
     },

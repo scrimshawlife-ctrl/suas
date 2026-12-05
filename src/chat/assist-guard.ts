@@ -1,8 +1,9 @@
 /**
  * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
  * eval; the helper still reviews every suggestion. Known limits: spelled-out digits and spoken links
- * ("example dot test") pass; a dotted word like "ok.thanks" counts as a link (fails safe). The
- * eval's raw_* metrics measure how often the model breaks the rules.
+ * ("example dot test") pass; a dotted word like "ok.thanks" counts as a link (fails safe). Other
+ * spellings of a numeric host (such as a short decimal or octal form) remain a known gap: this is a
+ * backstop, since the helper must press Send. The eval's raw_* metrics measure model rule breaks.
  */
 
 import type { ChatAssistKind } from './assist.js';
@@ -55,8 +56,6 @@ const STREET_SUFFIX: Readonly<Record<string, string>> = {
   lane: 'ln',
   drive: 'dr',
 };
-/** A link's trailing sentence punctuation is not part of it. */
-const withoutEndPunctuation = (s: string): string => s.replace(/[.,;:!?)\]]+$/, '');
 
 /** One spelling for "Elm Street" and "Elm St". */
 const canonStreet = (s: string): string =>
@@ -69,7 +68,6 @@ const FACT_SHAPES: readonly {
   readonly canon: (s: string) => string;
 }[] = [
   { kind: 'contact', pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, canon: (s) => s },
-  { kind: 'contact', pattern: /\b(?:https?:\/\/|www\.)\S+/g, canon: withoutEndPunctuation },
   { kind: 'address', pattern: /\d+ \w+ (?:st|street|ave|avenue|rd|road)\b/g, canon: canonStreet },
   {
     kind: 'address',
@@ -105,16 +103,24 @@ const LEADING_WRAP = /^[([{"'*_~<]+/u;
 const SENTENCE_END = /[.,;:!?]$/u;
 const OPENER: Readonly<Record<string, string>> = { ')': '(', ']': '[', '}': '{' };
 
+const PHONE_WORD = /^\(?\d{3}\)?[-.]?\d{3}[-.]?\d{4}$/u;
+
 /**
- * A dot with a letter or mark after it ("va.gov", "कंपनी.com"), two or more dots
- * ("203.0.113.5"), or a dot with "/", ":" or "\" ("203.0.113.5:8080").
+ * Any dot inside the word ("va.gov", "203.0.113.5", "203.28933"), a scheme ("http://host"), a hex
+ * number ("0xCB007105"), an IPv6 literal ("[2001:db8::5]"), or 9 or more digits that are not a
+ * phone number ("3405803781" is one, and is a phone fact instead).
  */
 const isLinkLike = (word: string): boolean =>
-  /\..*[\p{L}\p{M}]/u.test(word) ||
-  /\..*\./u.test(word) ||
-  (word.includes('.') && /[/:\\]/u.test(word));
-/** A plain decimal or amount ("3.5", "$12.50"), or "e.g.", "i.e.", "U.S." without the end dot. */
-const NOT_A_LINK = /^(?:\$?\d+(?:\.\d+)?|\p{L}(?:\.\p{L}){0,2})$/u;
+  /\.(?=.)/u.test(word) ||
+  /^[a-z][a-z0-9+.-]*:\/\//iu.test(word) ||
+  /^0x[0-9a-f]+$/iu.test(word) ||
+  /^\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,}/iu.test(word) ||
+  (/^\d{9,}$/u.test(word) && !PHONE_WORD.test(word));
+/**
+ * A short decimal or amount ("3.5", "$12.50", "9.30": at most 4 and 2 digits), or "e.g.", "i.e."
+ * and "U.S." without the end dot.
+ */
+const NOT_A_LINK = /^(?:\$?\d{1,4}(?:\.\d{1,2})?|\p{L}(?:\.\p{L}){0,2})$/u;
 
 /** Drops sentence punctuation and closing brackets with no opener from the end of a word. */
 function withoutTrailingPunctuation(word: string): string {
@@ -141,15 +147,16 @@ function canonLink(word: string): string {
 }
 
 /**
- * R19.8 (D-072, proposed): every whitespace-separated word that looks like a link is a contact
- * fact, compared whole, so it fails safe: no domain grammar to slip past, only a verbatim match.
+ * R19.8 (D-072, proposed): every whitespace-separated word that looks like a link, scheme URLs
+ * included, is a contact fact compared whole, so it fails safe: no domain grammar to slip past,
+ * only a verbatim match. Its own `link:` prefix keeps it apart from the lower-cased shapes.
  */
 function linkTokens(text: string): string[] {
   return text
     .split(' ')
     .map((word) => withoutTrailingPunctuation(word.replace(LEADING_WRAP, '')))
     .filter((word) => isLinkLike(word) && !NOT_A_LINK.test(word))
-    .map((word) => `contact:${canonLink(word)}`);
+    .map((word) => `link:${canonLink(word)}`);
 }
 
 function factTokens(text: string, only?: FactKind): Set<string> {
