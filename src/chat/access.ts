@@ -12,10 +12,12 @@
  * the next accept opens a new live thread, which is the one a request resolves to.
  * A caller may name one thread of the request to read (R8.11): a closed thread opens only
  * for the requester, and any thread that is not this request's, or not theirs, is a 404.
+ * The live thread stays shut to both sides until the requester approves the helper (R19.3).
  */
 
 import { ResourceNotVisibleError } from '../authz/index.js';
 import { requestHeldInCurrentCycle } from '../coordination/cases.js';
+import { HelperNotApprovedError } from '../coordination/requests.js';
 import type { Queryable } from '../db/index.js';
 
 /** The request has not been accepted, so there is nobody to chat with yet. */
@@ -59,6 +61,17 @@ interface ThreadRow {
   requester_user_id: string;
   accepted_by_user_id: string;
   released_at: Date | null;
+  helper_approved: boolean;
+}
+
+/**
+ * R19.3 / D-069 (owner's answer 3b): no chat, read or send, until the requester approves the
+ * helper. Same 409 status as before an accept, with the approval code the START refusal uses.
+ */
+function chatAwaitingApproval(): HelperNotApprovedError {
+  return new HelperNotApprovedError(
+    'Chat opens once the person who asked for help approves the helper.',
+  );
 }
 
 export async function resolveChatAccess(
@@ -68,18 +81,24 @@ export async function resolveChatAccess(
   chatThreadId?: string,
 ): Promise<ChatAccess> {
   const thread = await db.query<ThreadRow>(
-    `SELECT chat_thread_id, requester_user_id, accepted_by_user_id, released_at
-       FROM chat_threads
-      WHERE tenant_id = $1 AND service_request_id = $2
-        AND ($3::uuid IS NULL OR chat_thread_id = $3::uuid)
-      ORDER BY (released_at IS NULL) DESC, created_at DESC
+    `SELECT t.chat_thread_id, t.requester_user_id, t.accepted_by_user_id, t.released_at,
+            r.helper_approved_at IS NOT NULL AS helper_approved
+       FROM chat_threads t
+       JOIN service_requests r
+         ON r.tenant_id = t.tenant_id AND r.service_request_id = t.service_request_id
+      WHERE t.tenant_id = $1 AND t.service_request_id = $2
+        AND ($3::uuid IS NULL OR t.chat_thread_id = $3::uuid)
+      ORDER BY (t.released_at IS NULL) DESC, t.created_at DESC
       LIMIT 1`,
     [caller.tenantId, serviceRequestId, chatThreadId ?? null],
   );
   const row = thread.rows[0];
   if (row === undefined && chatThreadId !== undefined) throw new ResourceNotVisibleError();
   if (row !== undefined) {
+    // A live thread's holder is the request's holder, so its approval is this thread's.
+    const awaitingApproval = row.released_at === null && !row.helper_approved;
     if (row.requester_user_id === caller.userId) {
+      if (awaitingApproval) throw chatAwaitingApproval();
       return access(row, serviceRequestId, row.accepted_by_user_id, 'HOLDER');
     }
     if (row.accepted_by_user_id === caller.userId && row.released_at === null) {
@@ -90,6 +109,7 @@ export async function resolveChatAccess(
         caller.userId,
       );
       if (!stands) throw new ResourceNotVisibleError();
+      if (awaitingApproval) throw chatAwaitingApproval();
       return access(row, serviceRequestId, row.requester_user_id, 'REQUESTER');
     }
     throw new ResourceNotVisibleError();

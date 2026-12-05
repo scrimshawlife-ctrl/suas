@@ -227,8 +227,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
         category: serviceRequest.category,
         summary: detail.summary,
         timing: detail.timing,
-        meetingPlace: detail.meetingPlace,
-        destination: detail.destination,
+        // R19.3: before approval the helper may not see these, so neither may their assistant.
+        meetingPlace: serviceRequest.helperApproved ? detail.meetingPlace : null,
+        destination: serviceRequest.helperApproved ? detail.destination : null,
       },
       messages: [...page.messages].reverse().map((message) => ({
         fromHelper: message.senderUserId === context.userId,

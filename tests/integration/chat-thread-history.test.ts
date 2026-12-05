@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { ChatClosedError } from '../../src/chat/index.js';
 import { insertChatMessage } from '../../src/chat/messages.js';
-import { type Actor, appPool, createPerson, keyed } from '../helpers/actors.js';
+import { type Actor, appPool, approveHelper, createPerson, keyed } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -105,8 +105,9 @@ async function threadsOf(who: Actor, id: string): Promise<ListedThread[]> {
 }
 
 /**
- * helper1 accepts, chats and releases; helper2 then accepts and chats on the live thread.
- * Returns the old thread id (read by the requester only) and the live one.
+ * helper1 accepts, chats and releases; helper2 then accepts and chats on the live thread. The
+ * requester approves each helper first, as chat waits for that (R19.3). Returns the old thread
+ * id (read by the requester only) and the live one.
  */
 async function releasedAndReaccepted() {
   const tenantId = randomUUID();
@@ -115,10 +116,12 @@ async function releasedAndReaccepted() {
   const helper2 = await person(tenantId, 'helper2');
   const id = await submittedRequest(requester);
   expect((await accept(helper1, id)).statusCode).toBe(200);
+  await approveHelper(app, requester, id);
   expect((await say(helper1, id, 'Old hello')).statusCode).toBe(201);
   expect((await say(requester, id, 'Old reply')).statusCode).toBe(201);
   expect((await release(helper1, id)).statusCode).toBe(200);
   expect((await accept(helper2, id)).statusCode).toBe(200);
+  await approveHelper(app, requester, id);
   expect((await say(helper2, id, 'New hello')).statusCode).toBe(201);
 
   const listed = await threadsOf(requester, id);

@@ -1,0 +1,332 @@
+/**
+ * The Veteran approves the helper who accepted (R19.3 / D-069, suas-specs Round 19 proposal, not
+ * released): the helper sees no meeting place, destination or Veteran's name until then, cannot
+ * START or FULFILL, and a decline works like a release. Synthetic people only.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startApp, type StartedApp } from '../../src/app.js';
+import { MAX_ACTIVE_HELPER_ACCEPTS } from '../../src/coordination/index.js';
+import { repairMissedRequestNotices } from '../../src/coordination/request-notices.js';
+import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { testDatabaseUrl, validEnv } from '../helpers/env.js';
+
+let app: StartedApp;
+
+beforeAll(async () => {
+  app = await startApp({
+    env: validEnv({ SUAS_MIGRATIONS_MODE: 'apply', DATABASE_URL: testDatabaseUrl() }),
+    listen: false,
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+const MEETING_PLACE = 'Synthetic library steps';
+const DESTINATION = 'Synthetic clinic';
+
+/** A verified Santa Clara Veteran with an open case. */
+async function veteranWithCase(tenantId: string): Promise<Actor & { caseId: string }> {
+  const vet = await createPerson(app, {
+    tenantId,
+    label: 'vet',
+    county: 'SANTA_CLARA',
+    verified: true,
+    displayName: 'Synthetic Vet',
+  });
+  const opened = await app.server.inject({
+    method: 'POST',
+    url: '/api/v0/cases',
+    headers: keyed(vet),
+  });
+  expect(opened.statusCode).toBe(201);
+  return { ...vet, caseId: opened.json().case_id as string };
+}
+
+/** A submitted ride request with a meeting place and destination; returns its id. */
+async function submittedRide(vet: Actor & { caseId: string }): Promise<string> {
+  const created = await app.server.inject({
+    method: 'POST',
+    url: `/api/v0/cases/${vet.caseId}/service-requests`,
+    headers: keyed(vet),
+    payload: {
+      category: 'TRANSPORTATION',
+      details: {
+        summary: 'Synthetic ride',
+        meeting_place: MEETING_PLACE,
+        destination: DESTINATION,
+      },
+    },
+  });
+  expect(created.statusCode).toBe(201);
+  const id = created.json().service_request_id as string;
+  expect((await command(vet, id, 'SUBMIT')).statusCode).toBe(200);
+  return id;
+}
+
+function helper(tenantId: string, label = 'helper'): Promise<Actor> {
+  return createPerson(app, {
+    tenantId,
+    label,
+    county: 'SANTA_CLARA',
+    displayName: `Synthetic ${label}`,
+  });
+}
+
+function accept(who: Actor, id: string) {
+  return app.server.inject({
+    method: 'POST',
+    url: `/api/v0/service-requests/${id}/accept`,
+    headers: who.headers,
+  });
+}
+
+function command(who: Actor, id: string, name: string, payload: Record<string, unknown> = {}) {
+  return app.server.inject({
+    method: 'POST',
+    url: `/api/v0/service-requests/${id}/commands/${name}`,
+    headers: keyed(who),
+    payload,
+  });
+}
+
+function decide(who: Actor, id: string, decision: 'APPROVE' | 'DECLINE', key?: string) {
+  return app.server.inject({
+    method: 'POST',
+    url: `/api/v0/service-requests/${id}/helper-approval`,
+    headers: keyed(who, key),
+    payload: { decision },
+  });
+}
+
+function detail(who: Actor, id: string) {
+  return app.server.inject({
+    method: 'GET',
+    url: `/api/v0/service-requests/${id}`,
+    headers: who.headers,
+  });
+}
+
+/** A Veteran's submitted ride, accepted by a helper. */
+async function acceptedRide() {
+  const tenantId = randomUUID();
+  const vet = await veteranWithCase(tenantId);
+  const holder = await helper(tenantId);
+  const id = await submittedRide(vet);
+  expect((await accept(holder, id)).statusCode).toBe(200);
+  return { tenantId, vet, holder, id };
+}
+
+async function inAppReasons(userId: string, id: string): Promise<string[]> {
+  const rows = await appPool(app).query<{ reason: string }>(
+    `SELECT reason FROM notifications
+      WHERE recipient_user_id = $1 AND subject_id = $2 AND channel = 'IN_APP'
+      ORDER BY created_at`,
+    [userId, id],
+  );
+  return rows.rows.map((row) => row.reason);
+}
+
+describe('helper approval (R19.3)', () => {
+  it('hides the meeting place, destination and Veteran name from the helper until approval', async () => {
+    const { vet, holder, id } = await acceptedRide();
+
+    const before = (await detail(holder, id)).json();
+    expect(before).toMatchObject({
+      viewer_role: 'ACCEPTER',
+      status: 'ACCEPTED',
+      summary: 'Synthetic ride',
+      helper_approved: false,
+      meeting_place: null,
+      destination: null,
+      counterpart_display_name: null,
+    });
+    // The requester sees everything, including who offered, to decide.
+    expect((await detail(vet, id)).json()).toMatchObject({
+      helper_approved: false,
+      meeting_place: MEETING_PLACE,
+      counterpart_display_name: 'Synthetic helper',
+    });
+    const mine = await app.server.inject({
+      method: 'GET',
+      url: '/api/v0/service-requests?ownership=mine',
+      headers: holder.headers,
+    });
+    expect(mine.json().service_requests[0].counterpart_display_name).toBeNull();
+    const threads = await app.server.inject({
+      method: 'GET',
+      url: '/api/v0/chat/threads',
+      headers: holder.headers,
+    });
+    expect(threads.json().threads[0].counterpart_display_name).toBeNull();
+    expect(await inAppReasons(vet.userId, id)).toEqual(['service_request_helper_offered']);
+
+    const approved = await decide(vet, id, 'APPROVE');
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'ACCEPTED', helper_approved: true });
+    expect((await detail(holder, id)).json()).toMatchObject({
+      helper_approved: true,
+      meeting_place: MEETING_PLACE,
+      destination: DESTINATION,
+      counterpart_display_name: 'Synthetic Vet',
+    });
+  });
+
+  it('refuses START before approval with 409 HELPER_NOT_APPROVED and allows it after', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    const early = await command(holder, id, 'START');
+    expect(early.statusCode).toBe(409);
+    expect(early.json().error.code).toBe('HELPER_NOT_APPROVED');
+    expect((await detail(vet, id)).json().status).toBe('ACCEPTED');
+
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await command(holder, id, 'START')).statusCode).toBe(200);
+    expect((await command(holder, id, 'FULFILL')).statusCode).toBe(200);
+  });
+
+  it('keeps the chat shut to both sides until approval (answer 3b), then opens it', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    const read = (who: Actor) =>
+      app.server.inject({
+        method: 'GET',
+        url: `/api/v0/service-requests/${id}/chat/messages`,
+        headers: who.headers,
+      });
+    const send = (who: Actor, body: string) =>
+      app.server.inject({
+        method: 'POST',
+        url: `/api/v0/service-requests/${id}/chat/messages`,
+        headers: keyed(who),
+        payload: { body },
+      });
+    const assist = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${id}/chat/assist`,
+      headers: holder.headers,
+      payload: { kind: 'SUGGEST_REPLY' },
+    });
+    for (const refused of [
+      await read(holder),
+      await send(holder, 'On my way'),
+      await read(vet),
+      await send(vet, 'Thanks'),
+      assist,
+    ]) {
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.code).toBe('HELPER_NOT_APPROVED');
+    }
+
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await send(holder, 'On my way')).statusCode).toBe(201);
+    expect((await send(vet, 'Thanks')).statusCode).toBe(201);
+    const messages = (await read(holder)).json().messages as { body: string }[];
+    expect(messages.map((message) => message.body).sort()).toEqual(['On my way', 'Thanks']);
+  });
+
+  it('declining clears the holder, closes the chat, reopens the request and tells the helper', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    const key = randomUUID();
+    const declined = await decide(vet, id, 'DECLINE', key);
+    expect(declined.statusCode).toBe(200);
+    expect(declined.json()).toMatchObject({ status: 'SUBMITTED', helper_approved: false });
+    // A replay answers the same and sends nothing more.
+    const replay = await decide(vet, id, 'DECLINE', key);
+    expect(replay.json()).toMatchObject({ status: 'SUBMITTED', replayed: true });
+
+    expect((await detail(holder, id)).statusCode).toBe(404);
+    expect((await detail(vet, id)).json().counterpart_display_name).toBeNull();
+    const chat = await app.server.inject({
+      method: 'GET',
+      url: `/api/v0/service-requests/${id}/chat/messages`,
+      headers: holder.headers,
+    });
+    expect(chat.statusCode).toBe(404);
+    expect(await inAppReasons(holder.userId, id)).toEqual(['service_request_helper_declined']);
+    // The Veteran is not told "the helper released your request", not even by the repair pass.
+    await repairMissedRequestNotices(appPool(app), { now: new Date(Date.now() + 10 * 60_000) });
+    expect(await inAppReasons(vet.userId, id)).toEqual(['service_request_helper_offered']);
+  });
+
+  it('re-accept after decline starts unapproved', async () => {
+    const { tenantId, vet, holder, id } = await acceptedRide();
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    // Approved, then declined while still ACCEPTED: the approval goes with the holder.
+    expect((await decide(vet, id, 'DECLINE')).statusCode).toBe(200);
+
+    expect((await accept(holder, id)).statusCode).toBe(200);
+    expect((await detail(holder, id)).json()).toMatchObject({
+      helper_approved: false,
+      meeting_place: null,
+    });
+    expect((await command(holder, id, 'RELEASE', { reason: 'busy' })).statusCode).toBe(200);
+
+    const next = await helper(tenantId, 'next');
+    expect((await accept(next, id)).statusCode).toBe(200);
+    expect((await detail(next, id)).json()).toMatchObject({ helper_approved: false });
+    expect((await command(next, id, 'START')).json().error.code).toBe('HELPER_NOT_APPROVED');
+  });
+
+  it('lets only the requester decide, and only while a helper waits', async () => {
+    const { tenantId, vet, holder, id } = await acceptedRide();
+    const stranger = await helper(tenantId, 'stranger');
+    expect((await decide(holder, id, 'APPROVE')).statusCode).toBe(403);
+    expect((await decide(stranger, id, 'APPROVE')).statusCode).toBe(404);
+    const missingKey = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${id}/helper-approval`,
+      headers: vet.headers,
+      payload: { decision: 'APPROVE' },
+    });
+    expect(missingKey.statusCode).toBe(400);
+
+    // Once declined there is no helper waiting, so a second decision is a stale one.
+    expect((await decide(vet, id, 'DECLINE')).statusCode).toBe(200);
+    const stale = await decide(vet, id, 'APPROVE');
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('STALE_STATE');
+  });
+
+  it('serializes an APPROVE and a DECLINE sent together: the request always ends declined', async () => {
+    const { vet, id } = await acceptedRide();
+    // Either order is legal: approve then decline (both 200), or decline then a stale approve.
+    const replies = await Promise.all([decide(vet, id, 'APPROVE'), decide(vet, id, 'DECLINE')]);
+    for (const reply of replies) {
+      if (reply.statusCode !== 200) {
+        expect(reply.statusCode).toBe(409);
+        expect(reply.json().error.code).toBe('STALE_STATE');
+      }
+    }
+    expect(replies[1]?.statusCode).toBe(200);
+    expect((await detail(vet, id)).json()).toMatchObject({
+      status: 'SUBMITTED',
+      helper_approved: false,
+      counterpart_display_name: null,
+    });
+  });
+
+  it('unapproved helper cannot free a cap slot', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const hoarder = await helper(tenantId, 'hoarder');
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      ids.push(await submittedRide(vet));
+    }
+    for (const id of ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS)) {
+      expect((await accept(hoarder, id)).statusCode).toBe(200);
+    }
+    const first = ids[0] as string;
+    for (const name of ['START', 'FULFILL']) {
+      const refused = await command(hoarder, first, name);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.code).toBe('HELPER_NOT_APPROVED');
+    }
+    expect((await detail(vet, first)).json().status).toBe('ACCEPTED');
+    const fourth = await accept(hoarder, ids[MAX_ACTIVE_HELPER_ACCEPTS] as string);
+    expect(fourth.statusCode).toBe(409);
+    expect(fourth.json().error.code).toBe('HELPER_ACCEPT_LIMIT');
+  });
+});
