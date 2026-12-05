@@ -669,7 +669,8 @@ describe('sign-in answers do not depend on who is enrolled', () => {
       `SELECT status FROM auth_challenges WHERE user_id = $1`,
       [suspended.userId],
     );
-    expect(rows.rows).toEqual([{ status: 'REVOKED' }]);
+    // A live placeholder whose secret is never sent (R19.6 parity, proposed).
+    expect(rows.rows).toEqual([{ status: 'ISSUED' }]);
     const audit = await appPool(app).query(
       `SELECT 1 FROM audit_events WHERE aggregate_id = $1 AND event_type = 'AUTH_CHALLENGE_ISSUE_SKIPPED'`,
       [suspended.userId],
