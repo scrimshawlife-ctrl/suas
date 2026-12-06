@@ -28,7 +28,7 @@ import {
 } from '../../src/realtime/index.js';
 import { createServer } from '../../src/http/server.js';
 import { CRISIS_CHECK_MAX_LENGTH } from '../../src/intake/crisis-check.js';
-import { crisisNotice } from '../../src/ui/safety.js';
+import { resolveImmediateResourceSlot } from '../../src/ui/safety.js';
 import { appPool, createPerson, keyed } from '../helpers/actors.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -235,13 +235,15 @@ describe('idempotent send', () => {
 
 // R19.7 (D-071, proposal): crisis language in a sent message gives the sender the crisis notice.
 describe('crisis notice on send', () => {
-  // TEST keeps placeholder_test_only, so the notice is the slot's labelled placeholder.
-  const NOTICE = crisisNotice('placeholder_test_only');
+  // TEST keeps placeholder_test_only, so the notice is the slot's labelled placeholder: a fixed
+  // string, read from the slot rather than from crisisNotice, so the exact text is checked.
+  const NOTICE = resolveImmediateResourceSlot('placeholder_test_only').placeholder;
 
   it('answers a crisis send with the notice and stores the text; an ordinary send has none', async () => {
     const s = await scenario({ accepted: true });
     const sent = await send(s.requester, s.serviceRequestId, 'Honestly I want to die');
     expect(sent.statusCode).toBe(201);
+    expect(NOTICE).toMatch(/\S/);
     expect(sent.json().notice).toBe(NOTICE);
     expect(sent.json().body).toBe('Honestly I want to die');
     const plain = await send(s.requester, s.serviceRequestId, 'See you at noon');

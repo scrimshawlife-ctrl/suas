@@ -241,6 +241,8 @@ describe('detectCrisisLanguage', () => {
     'suici1ide',
     'ki1ll myself',
     's u i 1 1 c i d e',
+    // A typed U+01C0, the placeholder itself, reads as `i` or `l` like a `1` (review of #386).
+    'su\u01C0c\u01C0de',
   ])('matches %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
@@ -261,6 +263,8 @@ describe('detectCrisisLanguage', () => {
     ['a four-digit count', 'I have 1111 reasons'],
     ['a phone number', 'call 555-1234'],
     ['a room number next to "kill"', 'Room 111 kill switch'],
+    // Review of #386: "111" read as placeholders inside a word makes no partial match.
+    ['a room number joined to "kill"', 'Room111kill'],
   ])('does not match %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
