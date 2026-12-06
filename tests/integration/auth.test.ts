@@ -154,6 +154,28 @@ describe('AUTH.md §3 — challenge contract', () => {
     expect(fulfilled).toHaveLength(1);
   });
 
+  // Review of #384: a match revokes the address's other live codes in the verify transaction,
+  // under its per-address lock, so a second live code cannot also verify before sign-in.
+  it('revokes the other live codes in the same transaction as a match', async () => {
+    const { tenantId, email } = await enrolledVeteran();
+    const delivery = new RecordingChallengeDelivery('fake', ['EMAIL']);
+    const codes: string[] = [];
+    for (let issue = 0; issue < 2; issue += 1) {
+      await issueChallenge(deps(delivery), { tenantId, destination: email, method: 'EMAIL_OTP' });
+      codes.push(delivery.lastFor(email.toLowerCase())?.secret ?? '');
+    }
+
+    await verifyChallenge(deps(delivery), { tenantId, destination: email, secret: codes[1] ?? '' });
+    await expect(
+      verifyChallenge(deps(delivery), { tenantId, destination: email, secret: codes[0] ?? '' }),
+    ).rejects.toThrow(ChallengeVerificationFailedError);
+    const rows = await pool.query<{ status: string }>(
+      'SELECT status FROM auth_challenges WHERE tenant_id = $1 ORDER BY issued_at',
+      [tenantId],
+    );
+    expect(rows.rows.map((row) => row.status)).toEqual(['REVOKED', 'CONSUMED']);
+  });
+
   it('rejects a wrong code and counts the attempt', async () => {
     const { tenantId, email } = await enrolledVeteran();
     const delivery = new RecordingChallengeDelivery('fake', ['EMAIL']);
