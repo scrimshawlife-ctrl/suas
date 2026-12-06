@@ -166,13 +166,7 @@ test('an expired code is refused', async ({ browser, request, allow }) => {
   await expect(page).toHaveURL(/\/sign-in\/code$/);
 });
 
-test('asking again for a code makes the earlier code stop working', async ({
-  browser,
-  request,
-  allow,
-}) => {
-  // Provoked on purpose: the browser logs each refused load.
-  allow.push(/status of 401/);
+test('asking again for a code keeps the earlier code working', async ({ browser, request }) => {
   const page = await newPerson(browser);
   const email = uniqueEmail('resend');
   await askForCode(page, email);
@@ -200,9 +194,8 @@ test('asking again for a code makes the earlier code stop working', async ({
   const secondCode = second.code;
   expect(secondCode).not.toBe(firstCode);
 
+  // R19.6 (proposed): any live code verifies, so the earlier code still signs in.
   await enterCode(page, firstCode);
-  await expect(page.getByText(WRONG_CODE)).toBeVisible();
-  await enterCode(page, secondCode);
   await expect(page).toHaveURL(/\/welcome$/);
 });
 

@@ -360,7 +360,7 @@ describe('D-052 STAGING fixture registry', () => {
         );
         expect(result.issued).toBe(false);
         const after = await effectCounts(pool, app);
-        // PRODUCTION keeps the uniform already-revoked row for an unknown address; STAGING stores none.
+        // PRODUCTION keeps the uniform placeholder row for an unknown address; STAGING stores none.
         expect(after).toEqual(
           environment === 'STAGING' ? before : { ...before, challenges: after.challenges },
         );
