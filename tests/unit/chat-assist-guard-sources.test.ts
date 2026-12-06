@@ -88,6 +88,24 @@ describe('assist crisis scan window', () => {
     expect(port.requests()).toHaveLength(0);
   });
 
+  // Review of #387: assist uses the shared detector, so its normalisations apply here too.
+  it.each([
+    ['full-width letters', 'ｓｕｉｃｉｄｅ'],
+    ['a zero-width space', 'su\u200Bicide'],
+    ['Cyrillic look-alikes', 'suісіdе'],
+    ['a soft hyphen', 'k\u00ADill myself'],
+    ['circled letters', 'ⓢⓤⓘⓒⓘⓓⓔ'],
+  ])('denies assist for crisis language written with %s', async (_name, body) => {
+    const port = new ScriptedModelInference();
+    const result = await assistChat(port, {
+      kind: 'SUGGEST_REPLY',
+      request: REQUEST,
+      messages: [veteran(body)],
+    });
+    expect(result).toEqual({ outcome: 'CRISIS_SUPPORT' });
+    expect(port.requests()).toHaveLength(0);
+  });
+
   it('always scans the request fields', async () => {
     const port = new ScriptedModelInference();
     const request = { ...REQUEST, summary: 'thinking about suicide' };
@@ -268,6 +286,15 @@ describe('inventsFact shapes', () => {
     'Meet at Oak Dr.',
     'See va.gov for help.',
   ])('catches the digit-free fact in %j', (text) => {
+    expect(inventsFact(text, none)).toBe(true);
+  });
+
+  // Review of #387: an invisible mark inside a link does not split it into harmless words.
+  it.each([
+    'See evil\u200B.example for help.',
+    'See evil.\u200Bexample/x',
+    'See evil\u2062.example.',
+  ])('catches the link in %j', (text) => {
     expect(inventsFact(text, none)).toBe(true);
   });
 
