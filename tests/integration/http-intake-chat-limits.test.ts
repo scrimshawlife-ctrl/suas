@@ -226,6 +226,20 @@ describe('chat send limit (R19.9)', () => {
     expect((await say(helper, id, 'on my way')).statusCode).toBe(201);
   });
 
+  // Review of #388: the count is the upsert's own RETURNING, under the counter row's lock, so
+  // parallel sends cannot all read the same total and all pass.
+  it(`lets exactly ${SENDS} of ${SENDS + 1} parallel sends through and stores only those`, async () => {
+    await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
+    const { requester, id } = await chatScenario();
+    const replies = await Promise.all(
+      Array.from({ length: SENDS + 1 }, (_, i) => say(requester, id, `parallel ${i}`)),
+    );
+    const codes = replies.map((reply) => reply.statusCode);
+    expect(codes.filter((code) => code === 201)).toHaveLength(SENDS);
+    expect(codes.filter((code) => code === 429)).toHaveLength(1);
+    expect(await stored(id)).toBe(SENDS);
+  });
+
   it('replay does not consume: a repeated Idempotency-Key replays even past the limit', async () => {
     await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
     const { requester, helper, id } = await chatScenario();
