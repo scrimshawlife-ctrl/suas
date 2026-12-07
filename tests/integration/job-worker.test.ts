@@ -32,7 +32,10 @@ import {
   decideHelperInTx,
   executeServiceRequestCommand,
   openCase,
+  ServiceRequestNotFoundError,
+  StaleRequestStateError,
 } from '../../src/coordination/index.js';
+import { releaseUnapprovedHelpers } from '../../src/coordination/helper-approval-timeout.js';
 import { withTransaction } from '../../src/db/index.js';
 import { createUser, setUserCounty } from '../../src/identity/index.js';
 import { PostgresOutboxJobQueue } from '../../src/jobs/index.js';
@@ -460,6 +463,89 @@ describe('job-worker --once and the helper approval timeout (R19.3, answer 3d)',
     expect(
       (await pool.query(`SELECT 1 FROM notifications WHERE subject_id = $1`, [lapsed])).rowCount,
     ).toBe(1);
+  });
+
+  /** A Veteran, a helper in their county, and the Veteran's open case. */
+  async function veteranHelperCase() {
+    const tenantId = syntheticTenantId();
+    const veteran = await newUser(tenantId, 'veteran');
+    const helper = await newUser(tenantId, 'helper');
+    for (const user of [veteran, helper]) {
+      await setUserCounty(pool, tenantId, user.userId, 'SANTA_CLARA');
+    }
+    const opened = await withTransaction(pool, (tx) =>
+      openCase(tx, {
+        tenantId,
+        veteranUserId: veteran.userId,
+        actorType: 'VETERAN',
+        actorId: veteran.userId,
+      }),
+    );
+    return { tenantId, veteran, helper, caseId: opened.supportCase.caseId };
+  }
+
+  const approvalOf = async (id: string) =>
+    (
+      await pool.query<{ status: string; accepted_by_user_id: string | null; approved: boolean }>(
+        `SELECT status, accepted_by_user_id, helper_approved_at IS NOT NULL AS approved
+           FROM service_requests WHERE service_request_id = $1`,
+        [id],
+      )
+    ).rows[0];
+
+  // Review of #391: the owner is re-checked under the row lock, not only by the route.
+  it('approves nothing when the decision names someone other than the requester', async () => {
+    const { tenantId, veteran, helper, caseId } = await veteranHelperCase();
+    const id = await acceptedHoursAgo(tenantId, caseId, veteran.userId, helper.userId, 1);
+    const decide = withTransaction(pool, (tx) =>
+      decideHelperInTx(tx, {
+        tenantId,
+        serviceRequestId: id,
+        veteranUserId: helper.userId,
+        decision: 'APPROVE',
+      }),
+    );
+    await expect(decide).rejects.toBeInstanceOf(ServiceRequestNotFoundError);
+    expect(await approvalOf(id)).toEqual({
+      status: 'ACCEPTED',
+      accepted_by_user_id: helper.userId,
+      approved: false,
+    });
+  });
+
+  // Review of #391: both take the request row lock, so one of them wins and the other changes nothing.
+  it('settles an APPROVE racing the timeout sweep one way only', async () => {
+    const { tenantId, veteran, helper, caseId } = await veteranHelperCase();
+    const id = await acceptedHoursAgo(tenantId, caseId, veteran.userId, helper.userId, 25);
+    const [decided, swept] = await Promise.allSettled([
+      withTransaction(pool, (tx) =>
+        decideHelperInTx(tx, {
+          tenantId,
+          serviceRequestId: id,
+          veteranUserId: veteran.userId,
+          decision: 'APPROVE',
+        }),
+      ),
+      releaseUnapprovedHelpers(pool),
+    ]);
+    if (swept.status === 'rejected') throw swept.reason;
+    const sweptThis = swept.value.released.some((item) => item.serviceRequestId === id);
+    if (decided.status === 'fulfilled') {
+      expect(sweptThis).toBe(false);
+      expect(await approvalOf(id)).toEqual({
+        status: 'ACCEPTED',
+        accepted_by_user_id: helper.userId,
+        approved: true,
+      });
+    } else {
+      expect(decided.reason).toBeInstanceOf(StaleRequestStateError);
+      expect(sweptThis).toBe(true);
+      expect(await approvalOf(id)).toEqual({
+        status: 'SUBMITTED',
+        accepted_by_user_id: null,
+        approved: false,
+      });
+    }
   });
 });
 

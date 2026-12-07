@@ -39,7 +39,8 @@ export interface HelperApprovalResult {
 
 /**
  * Records the decision under the request row lock. Only an ACCEPTED request with a holder has a
- * helper to approve (409 STALE_STATE otherwise); approving twice changes nothing.
+ * helper to approve (409 STALE_STATE otherwise); approving twice changes nothing. The owner is
+ * re-checked under the lock too, so a caller that names someone else's request finds nothing.
  */
 export async function decideHelperInTx(
   tx: Queryable,
@@ -52,11 +53,12 @@ export async function decideHelperInTx(
     accepted_by_user_id: string | null;
     helper_approved_at: Date | null;
   }>(
-    `SELECT status, case_id, category, accepted_by_user_id, helper_approved_at
-       FROM service_requests
-      WHERE tenant_id = $1 AND service_request_id = $2
-      FOR UPDATE`,
-    [input.tenantId, input.serviceRequestId],
+    `SELECT r.status, r.case_id, r.category, r.accepted_by_user_id, r.helper_approved_at
+       FROM service_requests r
+       JOIN support_cases c ON c.tenant_id = r.tenant_id AND c.case_id = r.case_id
+      WHERE r.tenant_id = $1 AND r.service_request_id = $2 AND c.veteran_user_id = $3
+      FOR UPDATE OF r`,
+    [input.tenantId, input.serviceRequestId, input.veteranUserId],
   );
   const row = locked.rows[0];
   if (row === undefined) throw new ServiceRequestNotFoundError();
@@ -81,12 +83,14 @@ export async function decideHelperInTx(
     return { serviceRequest, helperUserId };
   }
 
-  if (row.helper_approved_at === null) {
-    await tx.query(
-      `UPDATE service_requests SET helper_approved_at = now(), updated_at = now()
-        WHERE tenant_id = $1 AND service_request_id = $2`,
-      [input.tenantId, input.serviceRequestId],
-    );
+  // The statement carries its own guard: only an unapproved accept by this holder is approved.
+  const approved = await tx.query(
+    `UPDATE service_requests SET helper_approved_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND service_request_id = $2 AND status = 'ACCEPTED'
+        AND accepted_by_user_id = $3 AND helper_approved_at IS NULL`,
+    [input.tenantId, input.serviceRequestId, helperUserId],
+  );
+  if ((approved.rowCount ?? 0) > 0) {
     // Ids only, as for the release audit.
     await appendAuditEvent(tx, {
       eventType: 'SERVICE_REQUEST_HELPER_APPROVED',
