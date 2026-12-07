@@ -52,7 +52,8 @@ export function serviceRequestQueryOptions(id: string) {
 
 /**
  * One request's detail. `refetchInterval` lets a screen poll while the request waits on
- * someone else, since the app does not refetch on window focus.
+ * someone else, since the app does not refetch on window focus. A failed read stops the poll:
+ * the last good answer stays cached, so it would otherwise keep asking (a declined helper's 404).
  */
 export function useServiceRequest(
   id: string | undefined,
@@ -64,7 +65,8 @@ export function useServiceRequest(
   return useSignedInQuery({
     ...serviceRequestQueryOptions(id ?? ''),
     enabled: id !== undefined && id !== '',
-    refetchInterval: (query) => refetchInterval?.(query.state.data) ?? false,
+    refetchInterval: (query) =>
+      query.state.status === 'error' ? false : (refetchInterval?.(query.state.data) ?? false),
   });
 }
 

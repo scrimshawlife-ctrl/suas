@@ -322,6 +322,30 @@ describe('Progress step', () => {
     }
   });
 
+  // A decline or the 24-hour release ends the helper's access; the last good answer still says
+  // "waiting", so the poll must stop on the error rather than read that 404 every 15 seconds.
+  it('stops polling once a decline turns the request into not found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies.detail = {
+        data: { ...detail(), helper_approved: false, meeting_place: null },
+      };
+      renderCase();
+      await screen.findByText(AWAITING_APPROVAL_MESSAGE);
+
+      replies.detail = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS));
+      await screen.findByRole('heading', { name: "We couldn't find that request." });
+      const detailReads = () =>
+        client.GET.mock.calls.filter(([path]) => path === '/api/v0/service-requests/{id}').length;
+      const afterDecline = detailReads();
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS * 3));
+      expect(detailReads()).toBe(afterDecline);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows no step before the request is accepted', async () => {
     replies.detail = { data: detail('SUBMITTED') };
     renderCase();
