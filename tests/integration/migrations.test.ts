@@ -1388,6 +1388,78 @@ describe('0022 and 0023 VA veteran confirmation', () => {
   });
 });
 
+describe('0028 helper approval backfill', () => {
+  /** A migrations directory holding only versions 1 to 27, to build the old shape first. */
+  async function migrationsUpTo27(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'suas-migrations-'));
+    const source = resolveMigrationsDir();
+    for (const name of await readdir(source)) {
+      if (/^\d{4}_/.test(name) && Number.parseInt(name.slice(0, 4), 10) <= 27) {
+        await cp(join(source, name), join(dir, name));
+      }
+    }
+    return dir;
+  }
+
+  // Option B: help under way stays approved; an unstarted accept waits for the Veteran (R19.3).
+  it('approves holds past ACCEPTED and leaves an ACCEPTED hold waiting', async () => {
+    const dir = await migrationsUpTo27();
+    try {
+      await runMigrations(pool, {
+        mode: 'apply',
+        provenance,
+        migrationsDir: dir,
+        expectedSchemaVersion: 27,
+      });
+
+      const tenantId = randomUUID();
+      const person = async () => {
+        const id = randomUUID();
+        await pool.query(
+          `INSERT INTO users (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`,
+          [id, tenantId],
+        );
+        return id;
+      };
+      const [requester, helper] = [await person(), await person()];
+      const caseId = randomUUID();
+      await pool.query(
+        `INSERT INTO support_cases (case_id, tenant_id, veteran_user_id, status)
+         VALUES ($1, $2, $3, 'ASSIGNED')`,
+        [caseId, tenantId, requester],
+      );
+      const acceptedAt = '2026-01-02T03:04:05.000Z';
+      const held = async (status: string) => {
+        const id = randomUUID();
+        await pool.query(
+          `INSERT INTO service_requests
+             (service_request_id, tenant_id, case_id, category, status, created_by,
+              accepted_by_user_id, accepted_at)
+           VALUES ($1, $2, $3, 'FOOD', $4::suas_service_request_status, $5, $6, $7)`,
+          [id, tenantId, caseId, status, requester, helper, acceptedAt],
+        );
+        return id;
+      };
+      const accepted = await held('ACCEPTED');
+      const inProgress = await held('IN_PROGRESS');
+      const fulfilled = await held('FULFILLED');
+
+      const result = await runMigrations(pool, { mode: 'apply', provenance });
+      expect(result.appliedNow).toEqual([28]);
+
+      const rows = await pool.query<{ id: string; approved: Date | null }>(
+        `SELECT service_request_id AS id, helper_approved_at AS approved FROM service_requests`,
+      );
+      const byId = Object.fromEntries(rows.rows.map((row) => [row.id, row.approved]));
+      expect(byId[accepted]).toBeNull();
+      expect(byId[inProgress]?.toISOString()).toBe(acceptedAt);
+      expect(byId[fulfilled]?.toISOString()).toBe(acceptedAt);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('0024 licence reviews', () => {
   const setUpPerson = async (tenantId: string) => {
     const userId = randomUUID();

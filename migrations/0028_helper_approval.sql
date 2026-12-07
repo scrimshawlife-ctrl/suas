@@ -10,8 +10,12 @@ ALTER TABLE service_requests
     ADD CONSTRAINT service_requests_helper_approved_needs_holder
         CHECK (helper_approved_at IS NULL OR accepted_by_user_id IS NOT NULL);
 
--- Requests already held keep what their helper could already see and do: one in progress or
--- done must not lose its meeting place or its next step.
+-- Existing holds at deploy (option B, contributor proposal; option C remains the owner's call):
+-- help already under way counts as approved, so a request past ACCEPTED keeps its meeting place
+-- and next step. A request that is only ACCEPTED stays unapproved: it waits for the Veteran's
+-- approval, and the 24-hour timeout releases it otherwise. CANCELLED is left out: the cancel
+-- already ends the helper's access (R19.1), and it may come straight from ACCEPTED.
 UPDATE service_requests
    SET helper_approved_at = COALESCE(accepted_at, updated_at)
- WHERE accepted_by_user_id IS NOT NULL;
+ WHERE accepted_by_user_id IS NOT NULL
+   AND status IN ('IN_PROGRESS', 'FULFILLED', 'CONFIRMED', 'CLOSED', 'ESCALATED');
