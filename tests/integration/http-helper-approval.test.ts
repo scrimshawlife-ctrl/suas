@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { MAX_ACTIVE_HELPER_ACCEPTS } from '../../src/coordination/index.js';
 import { repairMissedRequestNotices } from '../../src/coordination/request-notices.js';
@@ -323,6 +323,43 @@ describe('helper approval (R19.3)', () => {
         payload: { released_by_user_id: vet.userId },
       },
     ]);
+  });
+
+  // Review of #391: the decision holds the case row, so its owner cannot change under it. No code
+  // reassigns a case today; this forces one from a second session to prove the lock and re-check.
+  it('approves nothing if the case changes owner while the decision waits on its lock', async () => {
+    const { tenantId, vet, holder, id } = await acceptedRide();
+    const other = await helper(tenantId, 'other');
+    const locker = await appPool(app).connect();
+    try {
+      await locker.query('BEGIN');
+      await locker.query('SELECT 1 FROM support_cases WHERE case_id = $1 FOR UPDATE', [vet.caseId]);
+      const pid = (await locker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]
+        ?.pid;
+      const decision = decide(vet, id, 'APPROVE');
+      await vi.waitFor(async () => {
+        const waiting = await appPool(app).query(
+          'SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))',
+          [pid],
+        );
+        expect(waiting.rowCount).toBe(1);
+      });
+      await locker.query('UPDATE support_cases SET veteran_user_id = $2 WHERE case_id = $1', [
+        vet.caseId,
+        other.userId,
+      ]);
+      await locker.query('COMMIT');
+      expect((await decision).statusCode).toBe(404);
+    } finally {
+      await locker.query('ROLLBACK');
+      locker.release();
+    }
+    const row = await appPool(app).query<{ helper_approved_at: Date | null }>(
+      'SELECT helper_approved_at FROM service_requests WHERE service_request_id = $1',
+      [id],
+    );
+    expect(row.rows[0]?.helper_approved_at).toBeNull();
+    expect((await detail(holder, id)).json()).toMatchObject({ helper_approved: false });
   });
 
   it('serializes an APPROVE and a DECLINE sent together: the request always ends declined', async () => {
