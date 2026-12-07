@@ -1957,13 +1957,20 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
+            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, proposed). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
-            /** Format: uuid */
-            authored_by: string;
-            /** Format: uuid */
-            accepted_by_user_id: string;
+            /**
+             * Format: uuid
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             */
+            authored_by: string | null;
+            /**
+             * Format: uuid
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             */
+            accepted_by_user_id: string | null;
             /** Format: uuid */
             veteran_confirmed_by: string | null;
             /** Format: date-time */
@@ -1982,6 +1989,7 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
+            /** @description Carried-forward follow-ups. The Veteran's copy omits responsible_id, so it names no helper (R19.4, proposed). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
@@ -2137,8 +2145,11 @@ export interface components {
             contact_attempt_id: string;
             /** Format: uuid */
             case_id: string;
-            /** Format: uuid */
-            logged_by_user_id: string;
+            /**
+             * Format: uuid
+             * @description The logger's id, shown only to the person who logged the attempt; null for everyone else (R19.4, proposed).
+             */
+            logged_by_user_id: string | null;
             /** Format: date-time */
             attempted_at: string;
             /** @enum {string} */
@@ -2180,8 +2191,11 @@ export interface components {
             schedule_version: number;
             /** @enum {string} */
             responsible_type: "USER" | "VETERAN" | "SYSTEM";
-            /** Format: uuid */
-            responsible_id: string;
+            /**
+             * Format: uuid
+             * @description Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, proposed).
+             */
+            responsible_id: string | null;
             /** @enum {string} */
             status: "SCHEDULED" | "DUE" | "COMPLETED" | "RESCHEDULED" | "OVERDUE" | "ESCALATED" | "CANCELLED";
             coordination_attempt_count: number;
@@ -3991,7 +4005,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Open Follow-Ups */
+            /** @description Open Follow-Ups. A helper sees those with no request or on a request they hold (R19.4, proposed). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4041,7 +4055,7 @@ export interface operations {
                     "application/json": components["schemas"]["FollowUpResult"];
                 };
             };
-            /** @description VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case, or a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, a user of the tenant for USER) */
+            /** @description VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case or that the caller does not hold, a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, the caller for USER), or responsible_type SYSTEM (R19.4, proposed) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4090,6 +4104,15 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            /** @description FORBIDDEN: the Veteran completes only follow-ups with responsible_type VETERAN; a helper only one they are responsible for or whose request they hold (R19.4, proposed) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
