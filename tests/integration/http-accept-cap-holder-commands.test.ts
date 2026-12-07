@@ -12,7 +12,7 @@ import {
   MAX_ACTIVE_HELPER_ACCEPTS,
   SERVICE_REQUEST_COMMANDS,
 } from '../../src/coordination/index.js';
-import { approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -144,6 +144,27 @@ describe('helper accept limit (R19.2)', () => {
     expect(refused.statusCode).toBe(404);
     expect(await statusOf(vet, id)).toBe('SUBMITTED');
     expect((await command(elsewhere, id, 'START')).statusCode).toBe(404);
+  });
+
+  // REOPEN keeps closed_at as the cycle boundary, so an earlier cycle's hold never takes a place.
+  // The stale ACCEPTED row is forced in SQL: a real close needs every request terminal first.
+  it('does not count a hold from before a REOPEN against the limit', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const hoarder = await helper(tenantId, 'hoarder');
+    const old = await submittedRequest(vet);
+    expect((await accept(hoarder, old)).statusCode).toBe(200);
+    await appPool(app).query(
+      `UPDATE support_cases SET status = 'CLOSED', closed_at = clock_timestamp() WHERE case_id = $1`,
+      [vet.caseId],
+    );
+    await appPool(app).query(`UPDATE support_cases SET status = 'OPEN' WHERE case_id = $1`, [
+      vet.caseId,
+    ]);
+
+    for (let index = 0; index < MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      expect((await accept(hoarder, await submittedRequest(vet))).statusCode).toBe(200);
+    }
   });
 
   it('lets exactly one of two parallel accepts through at the limit minus one', async () => {

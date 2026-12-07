@@ -41,11 +41,22 @@ export interface HelperApprovalResult {
  * Records the decision under the request row lock. Only an ACCEPTED request with a holder has a
  * helper to approve (409 STALE_STATE otherwise); approving twice changes nothing. The owner is
  * re-checked under the lock too, so a caller that names someone else's request finds nothing.
+ * The case row is locked first, in the order accept and expiry use, so its owner cannot change
+ * while the decision is made.
  */
 export async function decideHelperInTx(
   tx: Queryable,
   input: HelperApprovalInput,
 ): Promise<HelperApprovalResult> {
+  const ownedCase = await tx.query(
+    `SELECT 1
+       FROM support_cases c
+       JOIN service_requests r ON r.tenant_id = c.tenant_id AND r.case_id = c.case_id
+      WHERE r.tenant_id = $1 AND r.service_request_id = $2 AND c.veteran_user_id = $3
+      FOR UPDATE OF c`,
+    [input.tenantId, input.serviceRequestId, input.veteranUserId],
+  );
+  if ((ownedCase.rowCount ?? 0) === 0) throw new ServiceRequestNotFoundError();
   const locked = await tx.query<{
     status: string;
     case_id: string;
