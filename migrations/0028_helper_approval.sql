@@ -11,11 +11,12 @@ ALTER TABLE service_requests
         CHECK (helper_approved_at IS NULL OR accepted_by_user_id IS NOT NULL);
 
 -- Existing holds at deploy (option B, contributor proposal; option C remains the owner's call):
--- help already under way counts as approved, so a request past ACCEPTED keeps its meeting place
--- and next step. A request that is only ACCEPTED stays unapproved: it waits for the Veteran's
--- approval, and the 24-hour timeout releases it otherwise. CANCELLED is left out: the cancel
--- already ends the helper's access (R19.1), and it may come straight from ACCEPTED.
+-- help already under way counts as approved, so its meeting place and next step stay. Only the
+-- statuses reachable solely through the holder's START count: IN_PROGRESS, then FULFILLED,
+-- CONFIRMED and CLOSED (only from CONFIRMED). ESCALATED and CANCELLED are left out, since both
+-- can follow ACCEPTED directly and START leaves no record to tell them apart. Anything else held
+-- stays unapproved: it waits for the Veteran, and an ACCEPTED one for the 24-hour timeout.
 UPDATE service_requests
    SET helper_approved_at = COALESCE(accepted_at, updated_at)
  WHERE accepted_by_user_id IS NOT NULL
-   AND status IN ('IN_PROGRESS', 'FULFILLED', 'CONFIRMED', 'CLOSED', 'ESCALATED');
+   AND status IN ('IN_PROGRESS', 'FULFILLED', 'CONFIRMED', 'CLOSED');
