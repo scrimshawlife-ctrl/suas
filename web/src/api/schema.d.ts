@@ -4758,7 +4758,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Accepted (or the same answer again for the person who already holds it) */
+            /** @description Accepted (or the same answer again for the person who already holds it; once the requester cancels it, that person gets 404, R19.1 proposal) */
             200: {
                 headers: {
                     [name: string]: unknown;

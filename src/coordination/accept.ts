@@ -93,9 +93,12 @@ export async function acceptServiceRequest(
     if (locked.rows[0] === undefined) throw new ServiceRequestNotFoundError();
 
     // A replay by the person who already holds it returns the same answer and writes nothing.
+    // R19.1 (proposal): once the Veteran cancels, the former holder gets 404 here too.
     if (holder === input.acceptedByUserId) {
       const held = await findServiceRequest(tx, input.tenantId, input.serviceRequestId);
-      if (held === undefined) throw new ServiceRequestNotFoundError();
+      if (held === undefined || held.status === 'CANCELLED') {
+        throw new ServiceRequestNotFoundError();
+      }
       return { supportCase, serviceRequest: held };
     }
 

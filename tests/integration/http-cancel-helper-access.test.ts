@@ -422,6 +422,19 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     expect(await helperThreadIds(helper)).toEqual([otherId]);
   });
 
+  // The holder's accept replay must not answer 200 for a request the Veteran has cancelled.
+  it("answers 404 to the former helper's accept of the cancelled request and changes nothing", async () => {
+    const { vet, helper, requestId } = await acceptedRequest();
+    await cancel(vet, requestId);
+
+    const again = await call('POST', `/service-requests/${requestId}/accept`, helper.headers);
+    expect(again.statusCode).toBe(404);
+    expect(again.json().error.code).toBe('NOT_FOUND');
+    const read = await call('GET', `/service-requests/${requestId}`, vet.headers);
+    expect(read.json()).toMatchObject({ status: 'CANCELLED' });
+    expect(await helperThreadIds(helper)).toEqual([]);
+  });
+
   // The cancel ends one request's access, not the helper's standing to accept the next one.
   it('lets the helper accept a new request in the same case after a cancel, with a live chat', async () => {
     const { vet, helper, caseId, requestId } = await acceptedRequest();

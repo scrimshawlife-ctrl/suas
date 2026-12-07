@@ -3199,7 +3199,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Accepted (or the same answer again for the person who already holds it)",
+            "description": "Accepted (or the same answer again for the person who already holds it; once the requester cancels it, that person gets 404, R19.1 proposal)",
             "content": {
               "application/json": {
                 "schema": {

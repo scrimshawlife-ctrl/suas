@@ -170,6 +170,7 @@ export async function holdsRequestInCase(
 /**
  * R19.1 (proposal): the holder may read a request's own content only while the Veteran has
  * not cancelled it. One predicate for every holder read path; alias `r` = service_requests.
+ * A fixed SQL fragment: never build it from a value; values stay `$n` parameters.
  */
 export const HOLDER_MAY_READ_REQUEST = `r.status <> 'CANCELLED'`;
 
