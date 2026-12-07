@@ -7,7 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
-import { MAX_ACTIVE_HELPER_ACCEPTS } from '../../src/coordination/index.js';
+import {
+  executeServiceRequestCommand,
+  MAX_ACTIVE_HELPER_ACCEPTS,
+} from '../../src/coordination/index.js';
 import { repairMissedRequestNotices } from '../../src/coordination/request-notices.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
@@ -360,6 +363,39 @@ describe('helper approval (R19.3)', () => {
     );
     expect(row.rows[0]?.helper_approved_at).toBeNull();
     expect((await detail(holder, id)).json()).toMatchObject({ helper_approved: false });
+  });
+
+  // Review of #391: an approval belongs to its hold. Escalation and its return keep the holder,
+  // so the request never reopens to someone new while the old approval stands.
+  it('keeps an approval with its holder through an escalation and return to matching', async () => {
+    const { tenantId, vet, holder, id } = await acceptedRide();
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    const system = { tenantId, serviceRequestId: id, actorId: 'synthetic-system' } as const;
+    await executeServiceRequestCommand(appPool(app), {
+      ...system,
+      command: 'ESCALATE',
+      actorType: 'SYSTEM',
+      reason: 'synthetic',
+    });
+    await executeServiceRequestCommand(appPool(app), {
+      ...system,
+      command: 'RETURN_FROM_ESCALATION',
+      actorType: 'SYSTEM',
+      to: 'MATCHING',
+    });
+
+    const newcomer = await helper(tenantId, 'newcomer');
+    const taken = await accept(newcomer, id);
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json().error.code).toBe('ALREADY_CLAIMED');
+    expect((await detail(newcomer, id)).statusCode).toBe(404);
+    const row = await appPool(app).query<{ holder: string; approved: Date | null }>(
+      `SELECT accepted_by_user_id AS holder, helper_approved_at AS approved
+         FROM service_requests WHERE service_request_id = $1`,
+      [id],
+    );
+    expect(row.rows[0]?.holder).toBe(holder.userId);
+    expect(row.rows[0]?.approved).not.toBeNull();
   });
 
   it('serializes an APPROVE and a DECLINE sent together: the request always ends declined', async () => {

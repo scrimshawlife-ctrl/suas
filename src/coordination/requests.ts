@@ -545,7 +545,8 @@ export async function peerAcceptRequestInTx(
 
   const updated = await tx.query<RequestRow>(
     `UPDATE service_requests
-        SET status = 'ACCEPTED', accepted_by_user_id = $3, accepted_at = now(), updated_at = now()
+        SET status = 'ACCEPTED', accepted_by_user_id = $3, accepted_at = now(),
+            helper_approved_at = NULL, updated_at = now()
       WHERE tenant_id = $1 AND service_request_id = $2
       RETURNING ${REQUEST_COLUMNS}`,
     [input.tenantId, input.serviceRequestId, input.actorId],

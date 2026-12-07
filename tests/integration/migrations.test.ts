@@ -1402,7 +1402,7 @@ describe('0028 helper approval backfill', () => {
   }
 
   // Option B: help under way stays approved; an unstarted accept waits for the Veteran (R19.3).
-  it('approves holds past ACCEPTED and leaves an ACCEPTED hold waiting', async () => {
+  it('approves only holds a START led to, and leaves ACCEPTED, ESCALATED and CANCELLED waiting', async () => {
     const dir = await migrationsUpTo27();
     try {
       await runMigrations(pool, {
@@ -1443,6 +1443,11 @@ describe('0028 helper approval backfill', () => {
       const accepted = await held('ACCEPTED');
       const inProgress = await held('IN_PROGRESS');
       const fulfilled = await held('FULFILLED');
+      const confirmed = await held('CONFIRMED');
+      const closed = await held('CLOSED');
+      // ESCALATED may come from ACCEPTED or IN_PROGRESS; the row cannot tell which, so neither counts.
+      const escalated = await held('ESCALATED');
+      const cancelled = await held('CANCELLED');
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
       expect(result.appliedNow).toEqual([28]);
@@ -1451,9 +1456,10 @@ describe('0028 helper approval backfill', () => {
         `SELECT service_request_id AS id, helper_approved_at AS approved FROM service_requests`,
       );
       const byId = Object.fromEntries(rows.rows.map((row) => [row.id, row.approved]));
-      expect(byId[accepted]).toBeNull();
-      expect(byId[inProgress]?.toISOString()).toBe(acceptedAt);
-      expect(byId[fulfilled]?.toISOString()).toBe(acceptedAt);
+      for (const waiting of [accepted, escalated, cancelled]) expect(byId[waiting]).toBeNull();
+      for (const started of [inProgress, fulfilled, confirmed, closed]) {
+        expect(byId[started]?.toISOString()).toBe(acceptedAt);
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
