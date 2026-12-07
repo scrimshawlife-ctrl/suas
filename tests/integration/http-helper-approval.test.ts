@@ -289,6 +289,42 @@ describe('helper approval (R19.3)', () => {
     expect(stale.json().error.code).toBe('STALE_STATE');
   });
 
+  // The audit tells the decisions apart: one approval however often it is sent, and a decline
+  // recorded as the requester's release, not the helper's or the System's.
+  it('audits one approval for two APPROVEs, and a decline as the requester releasing', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await decide(vet, id, 'DECLINE')).statusCode).toBe(200);
+
+    const audit = await appPool(app).query<{
+      event_type: string;
+      actor_type: string;
+      actor_id: string;
+      payload: Record<string, unknown>;
+    }>(
+      `SELECT event_type, actor_type, actor_id, payload FROM audit_events
+        WHERE target_id = $1 AND event_type IN
+          ('SERVICE_REQUEST_HELPER_APPROVED', 'SERVICE_REQUEST_RELEASED')
+        ORDER BY occurred_at, event_type`,
+      [id],
+    );
+    expect(audit.rows).toMatchObject([
+      {
+        event_type: 'SERVICE_REQUEST_HELPER_APPROVED',
+        actor_type: 'VETERAN',
+        actor_id: vet.userId,
+        payload: { helper_user_id: holder.userId },
+      },
+      {
+        event_type: 'SERVICE_REQUEST_RELEASED',
+        actor_type: 'VETERAN',
+        actor_id: vet.userId,
+        payload: { released_by_user_id: vet.userId },
+      },
+    ]);
+  });
+
   it('serializes an APPROVE and a DECLINE sent together: the request always ends declined', async () => {
     const { vet, id } = await acceptedRide();
     // Either order is legal: approve then decline (both 200), or decline then a stale approve.

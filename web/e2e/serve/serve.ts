@@ -87,12 +87,6 @@ export async function cancelOwnRequest(requester: Page, requestId: string): Prom
 }
 
 /**
- * Seeds `count` peer-support requests from `requester` and has `helper` accept each, through
- * the API (POST /service-requests, POST /service-requests/{id}/accept). Returns the summaries,
- * oldest first. Each is started and marked done at once: a helper may hold only 3 requests they
- * can still move (R19.2), and FULFILLED ones stay on their lists without using a place.
- */
-/**
  * The requester approves the helper who took `id` (R19.3), through the API, so the helper sees
  * where to meet and may start. The approve card itself is exercised in its own specs.
  */
@@ -123,6 +117,12 @@ export async function finishStep(
   expect(response.ok(), await response.text()).toBe(true);
 }
 
+/**
+ * Seeds `count` peer-support requests from `requester` and has `helper` accept each, through
+ * the API (POST /service-requests, POST /service-requests/{id}/accept). Returns the summaries,
+ * oldest first. Each is started and marked done at once: a helper may hold only 3 requests they
+ * can still move (R19.2), and FULFILLED ones stay on their lists without using a place.
+ */
 export async function seedAcceptedRequests(
   request: APIRequestContext,
   requester: Page,
