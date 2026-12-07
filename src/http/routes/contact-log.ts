@@ -45,11 +45,12 @@ const completeBody = z.object({
   attempted_at: z.string().datetime().optional(),
 });
 
-function publicContactAttempt(attempt: ContactAttempt) {
+/** R19.4 (proposed): the logger's id is shown only to that logger, never to another helper. */
+function publicContactAttempt(attempt: ContactAttempt, viewerId: string) {
   return {
     contact_attempt_id: attempt.contactAttemptId,
     case_id: attempt.caseId,
-    logged_by_user_id: attempt.loggedByUserId,
+    logged_by_user_id: attempt.loggedByUserId === viewerId ? attempt.loggedByUserId : null,
     attempted_at: attempt.attemptedAt.toISOString(),
     channel: attempt.channel,
     outcome: attempt.outcome,
@@ -64,7 +65,9 @@ export function registerContactLogRoutes(app: FastifyInstance, deps: RouteContex
     const query = pageQuery.parse(request.query);
     const page = await listContactAttempts(deps.pool, context.tenantId, caseId, query);
     return {
-      contact_attempts: page.attempts.map(publicContactAttempt),
+      contact_attempts: page.attempts.map((attempt) =>
+        publicContactAttempt(attempt, context.userId),
+      ),
       next_cursor: page.nextCursor ?? null,
     };
   });
@@ -116,7 +119,7 @@ export function registerContactLogRoutes(app: FastifyInstance, deps: RouteContex
         });
         return {
           result: {
-            ...publicContactAttempt(recorded.contactAttempt),
+            ...publicContactAttempt(recorded.contactAttempt, context.userId),
             deduplicated: recorded.deduplicated,
           },
           aggregateType: 'SupportCase',
@@ -177,7 +180,7 @@ export function registerContactLogRoutes(app: FastifyInstance, deps: RouteContex
         });
         return {
           result: {
-            ...publicContactAttempt(recorded.contactAttempt),
+            ...publicContactAttempt(recorded.contactAttempt, context.userId),
             deduplicated: recorded.deduplicated,
           },
           aggregateType: 'SupportCase',
