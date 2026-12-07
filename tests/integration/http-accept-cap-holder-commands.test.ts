@@ -133,6 +133,18 @@ describe('helper accept limit (R19.2)', () => {
     expect((await accept(doer, ids[MAX_ACTIVE_HELPER_ACCEPTS] as string)).statusCode).toBe(200);
   });
 
+  // A request id from another tenant is not found, and the refusal takes nothing from it.
+  it('answers 404 to a helper of another tenant and leaves the request open', async () => {
+    const vet = await veteranWithCase(randomUUID());
+    const id = await submittedRequest(vet);
+    const elsewhere = await helper(randomUUID(), 'elsewhere');
+
+    const refused = await accept(elsewhere, id);
+    expect(refused.statusCode).toBe(404);
+    expect(await statusOf(vet, id)).toBe('SUBMITTED');
+    expect((await command(elsewhere, id, 'START')).statusCode).toBe(404);
+  });
+
   it('lets exactly one of two parallel accepts through at the limit minus one', async () => {
     const tenantId = randomUUID();
     const racer = await helper(tenantId, 'racer');
