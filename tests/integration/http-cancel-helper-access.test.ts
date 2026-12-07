@@ -421,4 +421,16 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     }).toEqual({ cancelled: 404, other: 200, otherChat: 200 });
     expect(await helperThreadIds(helper)).toEqual([otherId]);
   });
+
+  // The cancel ends one request's access, not the helper's standing to accept the next one.
+  it('lets the helper accept a new request in the same case after a cancel, with a live chat', async () => {
+    const { vet, helper, caseId, requestId } = await acceptedRequest();
+    await cancel(vet, requestId);
+    // acceptInCase checks the accept (200) and the helper's first message (201).
+    const nextId = await acceptInCase(vet, helper, caseId, 'PEER_SUPPORT');
+
+    const next = await call('GET', `/service-requests/${nextId}`, helper.headers);
+    expect(next.statusCode).toBe(200);
+    expect(await helperThreadIds(helper)).toEqual([nextId]);
+  });
 });
