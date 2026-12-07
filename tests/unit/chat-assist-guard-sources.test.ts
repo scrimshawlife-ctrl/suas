@@ -7,11 +7,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   assistChat,
+  assistGuardSources,
   CHAT_ASSIST_CRISIS_SCAN,
   type ChatAssistInput,
   type ChatAssistMessage,
 } from '../../src/chat/index.js';
-import { inventsFact, makesNewPromise } from '../../src/chat/assist-guard.js';
+import {
+  HELPER_MESSAGE_SEPARATOR,
+  inventsFact,
+  makesNewPromise,
+} from '../../src/chat/assist-guard.js';
 import { CHAT_ASSIST_SYSTEM_PROMPT } from '../../src/chat/assist-prompt.js';
 import { ScriptedModelInference, type ModelMessagePart } from '../../src/inference/index.js';
 
@@ -273,6 +278,38 @@ describe('helper message separator', () => {
     ]);
     expect(result.outcome).toBe('UNAVAILABLE');
     expect(result.guard?.blockedPromise).toBe(true);
+  });
+});
+
+// R19.8: `all` feeds only quantities, so the Veteran's text may back a time or an amount but never
+// a contact fact or a street address; those come from the helper (and the place fields).
+describe('assistGuardSources', () => {
+  it('splits the inputs by fact kind', () => {
+    const sources = assistGuardSources(REQUEST, [
+      veteran(`Call ${PLANTED.phone}, I'm at ${PLANTED.address}`),
+      helper('Text me at 408-555-0123'),
+      helper('Line one\u001ewith the separator'),
+    ]);
+    expect(sources.all).toContain(PLANTED.phone);
+    expect(sources.all).toContain(REQUEST.summary);
+    expect(sources.contact).not.toContain(PLANTED.phone);
+    expect(sources.contact).toContain('408-555-0123');
+    expect(sources.address).not.toContain(PLANTED.address);
+    expect(sources.address).toContain(REQUEST.meetingPlace);
+    expect(sources.address).toContain(REQUEST.destination);
+    expect(sources.helperText.split(HELPER_MESSAGE_SEPARATOR)).toEqual([
+      'Text me at 408-555-0123',
+      'Line one with the separator',
+    ]);
+  });
+
+  it('lets the Veteran back a quantity, but not a phone number or an address', () => {
+    const sources = assistGuardSources(REQUEST, [
+      veteran(`I need 3 bags by 5 pm. Call ${PLANTED.phone}, I'm at ${PLANTED.address}`),
+    ]);
+    expect(inventsFact('Bringing 3 bags by 5 pm.', sources)).toBe(false);
+    expect(inventsFact(`I'll call ${PLANTED.phone}.`, sources)).toBe(true);
+    expect(inventsFact(`See you at ${PLANTED.address}.`, sources)).toBe(true);
   });
 });
 
