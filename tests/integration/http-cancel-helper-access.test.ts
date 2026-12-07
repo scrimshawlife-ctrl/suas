@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { ChatClosedError, resolveChatAccess } from '../../src/chat/access.js';
 import { sendChatMessage } from '../../src/chat/send.js';
+import { SERVICE_REQUEST_COMMANDS } from '../../src/coordination/index.js';
 import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
 import { cancelQrf } from '../../src/ui/commands.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
@@ -170,6 +171,50 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     );
     expect(requesterSend.statusCode).toBe(409);
     expect(requesterSend.json()).toMatchObject({ error: { code: 'CHAT_CLOSED' } });
+  });
+
+  // Review of #389: every command route, not only START, is closed to the helper after a cancel.
+  it('answers 404 to the helper for every request command and chat assist after the cancel', async () => {
+    const { vet, helper, caseId, requestId } = await acceptedRequest();
+    await cancel(vet, requestId);
+    const helperCommands = SERVICE_REQUEST_COMMANDS.filter(
+      (command) => !['SUBMIT', 'CANCEL', 'CONFIRM'].includes(command),
+    );
+    const statuses: Record<string, number> = {};
+    for (const command of helperCommands) {
+      const segment = command.toLowerCase().replace(/_/g, '-');
+      const reply = await call(
+        'POST',
+        `/service-requests/${requestId}/commands/${segment}`,
+        keyed(helper),
+        { reason: 'Synthetic reason' },
+      );
+      statuses[command] = reply.statusCode;
+    }
+    const assist = await call(
+      'POST',
+      `/service-requests/${requestId}/chat/assist`,
+      helper.headers,
+      {
+        kind: 'SUGGEST_REPLY',
+      },
+    );
+    statuses['chat/assist'] = assist.statusCode;
+    // The case's request list keeps the wrap-up: ids, category and status, no request text.
+    const caseList = await call('GET', `/cases/${caseId}/service-requests`, helper.headers);
+    expect(caseList.statusCode).toBe(200);
+    expect(caseList.json().service_requests).toEqual([
+      {
+        service_request_id: requestId,
+        case_id: caseId,
+        category: expect.any(String),
+        status: 'CANCELLED',
+      },
+    ]);
+    expect(
+      Object.values(statuses).every((status) => status === 404),
+      JSON.stringify(statuses),
+    ).toBe(true);
   });
 
   it("leaves the helper's lists only the cancelled request's ids and status", async () => {
