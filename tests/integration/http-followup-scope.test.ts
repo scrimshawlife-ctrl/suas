@@ -289,6 +289,47 @@ describe('R19.4: follow-ups bind only the caller and the requests they hold', ()
     );
     expect(completed.statusCode, completed.body).toBe(403);
   });
+
+  // Standing follows the request's current holder: a release hands its follow-ups over.
+  it('moves a request-bound follow-up to the new holder after a release', async () => {
+    const { vet, caseId, h1, h2, r1 } = await twoHelperCase();
+    const bound = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'VETERAN',
+      responsible_id: vet.userId,
+      service_request_id: r1,
+    });
+    expect(bound.statusCode, bound.body).toBe(201);
+    const id = bound.json().follow_up_id as string;
+    await ok('POST', `/service-requests/${r1}/commands/release`, keyed(h1), {
+      reason: 'synthetic',
+    });
+    await ok('POST', `/service-requests/${r1}/accept`, h2.headers);
+
+    const complete = (who: Actor) =>
+      call('POST', `/follow-ups/${id}/commands/complete`, keyed(who), {});
+    expect((await call('GET', `/cases/${caseId}/follow-ups`, h1.headers)).statusCode).toBe(404);
+    expect((await complete(h1)).statusCode).toBe(404);
+    const listed = await ok('GET', `/cases/${caseId}/follow-ups`, h2.headers);
+    const rows: { follow_up_id: string }[] = listed.json().follow_ups;
+    expect(rows.map((row) => row.follow_up_id)).toContain(id);
+    expect((await complete(h2)).statusCode).toBe(200);
+  });
+
+  // The SUAS-admin grant is not case standing: owner means the case's Veteran only.
+  it('gives a SUAS admin who holds no request on the case 404', async () => {
+    const { vet, caseId, h1 } = await twoHelperCase();
+    const own = await followUp(h1, {
+      case_id: caseId,
+      responsible_type: 'VETERAN',
+      responsible_id: vet.userId,
+    });
+    const id = own.json().follow_up_id as string;
+    const admin = await createPerson(app, { tenantId: vet.tenantId, label: 'admin', admin: true });
+    expect((await call('GET', `/cases/${caseId}/follow-ups`, admin.headers)).statusCode).toBe(404);
+    const completed = await call('POST', `/follow-ups/${id}/commands/complete`, keyed(admin), {});
+    expect(completed.statusCode).toBe(404);
+  });
 });
 
 describe('R19.4: lists do not reveal the other helper on the case', () => {
