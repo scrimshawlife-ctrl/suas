@@ -215,6 +215,8 @@ describe('detectCrisisLanguage', () => {
     ['symbols for letters', 'su!c!de'],
     ['a long run of a double letter', 'KILLLL MYSELF'],
     ['spaced letters with an accent', 's u í c i d e'],
+    ['a combining accent (decomposed)', 'suícide'],
+    ['capitals with accents', 'KÍLL MYSÉLF'],
   ])('matches with %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
