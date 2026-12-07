@@ -73,12 +73,6 @@ export async function cancelOwnRequest(requester: Page, requestId: string): Prom
   await expect(requester.getByText('Request cancelled.')).toBeVisible();
 }
 
-/**
- * Seeds `count` peer-support requests from `requester` and has `helper` accept each, through
- * the API (POST /service-requests, POST /service-requests/{id}/accept). Returns the summaries,
- * oldest first. Each is started and marked done at once: a helper may hold only 3 requests they
- * can still move (R19.2), and FULFILLED ones stay on their lists without using a place.
- */
 /** One holder command through the API, for seeding. */
 export async function finishStep(
   request: APIRequestContext,
@@ -93,6 +87,12 @@ export async function finishStep(
   expect(response.ok(), await response.text()).toBe(true);
 }
 
+/**
+ * Seeds `count` peer-support requests from `requester` and has `helper` accept each, through
+ * the API (POST /service-requests, POST /service-requests/{id}/accept). Returns the summaries,
+ * oldest first. Each is started and marked done at once: a helper may hold only 3 requests they
+ * can still move (R19.2), and FULFILLED ones stay on their lists without using a place.
+ */
 export async function seedAcceptedRequests(
   request: APIRequestContext,
   requester: Page,
