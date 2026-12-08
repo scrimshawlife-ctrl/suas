@@ -63,10 +63,14 @@ const screens: { path: string; title: string }[] = [
   { path: '/admin/mfa', title: 'Confirm it is you · SUAS' },
 ];
 
-function renderAt(path: string) {
-  tokenStore.setToken('tok', { mfaElevated: true });
+function renderAt(path: string, { signedIn = true }: { signedIn?: boolean } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(queryKeys.me, admin);
+  if (signedIn) {
+    tokenStore.setToken('tok', { mfaElevated: true });
+    queryClient.setQueryData(queryKeys.me, admin);
+  } else {
+    tokenStore.clear();
+  }
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <QueryClientProvider client={queryClient}>
@@ -76,18 +80,18 @@ function renderAt(path: string) {
   return router;
 }
 
-describe('route table', () => {
-  beforeEach(() => {
-    // Pages fetch on mount; keep them pending so the test checks routing, not data.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => new Promise<Response>(() => {})),
-    );
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+beforeEach(() => {
+  // Pages fetch on mount; keep them pending so the tests check routing, not data.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise<Response>(() => {})),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
+describe('route table', () => {
   it.each(screens)('resolves $path to $title', async ({ path, title }) => {
     const router = renderAt(path);
     await waitFor(() => expect(router.state.navigation.state).toBe('idle'));
@@ -128,30 +132,25 @@ describe('route table', () => {
   });
 });
 
-// R20.1 (proposed in SUAS-specs, not released) retires the R16.4 demo banner; the R16.3
+// R20.1 (D-074, proposed in SUAS-specs, not released) retires the R16.4 demo banner; the R16.3
 // sign-in acknowledgement stays. Rendered signed out through the real PublicLayout.
 describe('public demo build', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_SUAS_PUBLIC_DEMO', 'enabled');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => new Promise<Response>(() => {})),
-    );
-    return () => {
-      vi.unstubAllEnvs();
-      vi.unstubAllGlobals();
-    };
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it('shows no demo banner on public pages but keeps the sign-in acknowledgement', async () => {
-    tokenStore.clear();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const router = createMemoryRouter(routes, { initialEntries: ['/sign-in'] });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    );
+  it('shows no demo banner on the landing page', async () => {
+    renderAt('/', { signedIn: false });
+    await waitFor(() => expect(document.title).toBe('SUAS · Veterans helping veterans'));
+    expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
+    expect(screen.queryByText(/Demo site\./)).toBeNull();
+  });
+
+  it('shows no demo banner on sign-in but keeps the acknowledgement', async () => {
+    renderAt('/sign-in', { signedIn: false });
     const ack = await screen.findByRole('checkbox', { name: /I understand this is a demo/ });
     expect(ack).toHaveAttribute('name', 'demo_acknowledged');
     expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();

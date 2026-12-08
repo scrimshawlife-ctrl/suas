@@ -11,7 +11,7 @@ export const DEMO_ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 
 const NOINDEX_META = '<meta name="robots" content="noindex, nofollow" />';
 
-/** Only the exact value `isPublicDemo()` (lib/public-demo.ts) checks marks a public demo build. */
+/** Only `enabled` marks a public demo build; `isPublicDemo()` (lib/public-demo.ts) reuses this. */
 export function isPublicDemoBuild(flag: string | undefined): boolean {
   return flag === 'enabled';
 }
