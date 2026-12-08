@@ -217,6 +217,8 @@ describe('detectCrisisLanguage', () => {
     ['spaced letters with an accent', 's u í c i d e'],
     ['a combining accent (decomposed)', 'suícide'],
     ['capitals with accents', 'KÍLL MYSÉLF'],
+    // Review of #386 (round 6): spaced letters are joined first, then the run is cut.
+    ['spaced letters with a repeated letter', 's u i c i i i d e'],
   ])('matches with %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(true);
   });
@@ -267,6 +269,10 @@ describe('detectCrisisLanguage', () => {
     ['a room number next to "kill"', 'Room 111 kill switch'],
     // Review of #386: "111" read as placeholders inside a word makes no partial match.
     ['a room number joined to "kill"', 'Room111kill'],
+    // Review of #386 (round 6): a lone U+01C0 stays its own word, joined only with other one-letter
+    // words, so it never completes a phrase across a word boundary.
+    ['a lone U+01C0 between words', 'Room ǀ kill switch'],
+    ['a lone U+01C0 among one-letter words', 'Plan A ǀ B is fine'],
   ])('does not match %s', (_name, text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
