@@ -11,6 +11,7 @@ import {
   executeServiceRequestCommand,
   MAX_ACTIVE_HELPER_ACCEPTS,
 } from '../../src/coordination/index.js';
+import { countActiveHelperSlots } from '../../src/coordination/accept-limits.js';
 import { repairMissedRequestNotices } from '../../src/coordination/request-notices.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
@@ -489,7 +490,8 @@ describe('holds from before 0028, left unapproved (option C)', () => {
   }
 
   it('IN_PROGRESS: FULFILL waits for an approval that cannot come, and the Veteran can cancel', async () => {
-    const { vet, holder, id } = await legacyHold('IN_PROGRESS');
+    const { tenantId, vet, holder, id } = await legacyHold('IN_PROGRESS');
+    const slots = () => countActiveHelperSlots(appPool(app), tenantId, holder.userId);
 
     const fulfil = await command(holder, id, 'FULFILL');
     expect(fulfil.statusCode).toBe(409);
@@ -520,10 +522,14 @@ describe('holds from before 0028, left unapproved (option C)', () => {
       expect(chat.json().error.code).toBe('HELPER_NOT_APPROVED');
     }
 
+    // It uses one of the helper's places (R19.2) until the Veteran cancels it.
+    expect(await slots()).toBe(1);
+
     // The way out: IN_PROGRESS -> CANCELLED is the Veteran's.
     const cancel = await command(vet, id, 'CANCEL', { reason: 'Plans changed' });
     expect(cancel.statusCode).toBe(200);
     expect(cancel.json().status).toBe('CANCELLED');
+    expect(await slots()).toBe(0);
   });
 
   it('FULFILLED: the Veteran confirms and the holder closes without an approval', async () => {

@@ -7,10 +7,13 @@
 --
 -- Option C, per the owner's review on suas #391: no backfill. Every hold that exists at deploy
 -- starts unapproved. An ACCEPTED one waits for the Veteran's APPROVE or DECLINE, and the 24-hour
--- timeout releases it (at once if it was accepted over 24 hours ago). Past ACCEPTED, the Veteran
--- can no longer approve: an IN_PROGRESS hold cannot FULFILL, so the Veteran's CANCEL ends it;
--- CONFIRM and CLOSE need no approval, so later holds finish as before. Chat and the helper's view
--- of the meeting place, destination and name stay shut on every unapproved hold.
+-- timeout releases it (at once if it was accepted over 24 hours ago). Past ACCEPTED the Veteran
+-- can no longer approve, so an IN_PROGRESS one is cleared by the Veteran's CANCEL. The helper
+-- cannot FULFILL or RELEASE such a hold, and it counts toward their cap of 3 until the Veteran
+-- cancels. At deploy the operator, signed in as the synthetic Veterans (fixture accounts),
+-- cancels any started request. CONFIRM and CLOSE need no approval, so FULFILLED and CONFIRMED
+-- holds finish as before. Chat and the helper's view of the meeting place, destination and name
+-- stay shut on every unapproved hold.
 
 ALTER TABLE service_requests
     ADD COLUMN helper_approved_at timestamptz,
