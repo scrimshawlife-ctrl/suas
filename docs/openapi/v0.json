@@ -1763,7 +1763,7 @@
       "post": {
         "tags": ["cases"],
         "summary": "Execute a released service-request command",
-        "description": "SUBMIT, CANCEL and CONFIRM may be run only by the requester; every other command only by the person who accepted this request (403 for the requester; 404 for anyone else, including another helper on the same case). SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.",
+        "description": "SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (proposal R19.5, not released). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.",
         "operationId": "executeServiceRequestCommand",
         "security": [
           {
@@ -3228,7 +3228,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Someone else accepted first",
+            "description": "Two distinct refusals, told apart by error.code. (1) ALREADY_CLAIMED: someone else accepted this request first; nothing is written. (2) HELPER_ACCEPT_LIMIT: the caller already holds 3 requests in ACCEPTED or IN_PROGRESS in their cases' current cycles (FULFILLED, CONFIRMED and ESCALATED do not count), so they must mark one done or release it first; nothing is written. Proposal R19.2 / D-068, not released.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3248,7 +3248,7 @@
             }
           }
         },
-        "description": "Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The accepter then runs START, FULFILL; the requester runs CONFIRM.",
+        "description": "Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. A helper who already holds 3 requests they can still move (ACCEPTED or IN_PROGRESS) gets 409 HELPER_ACCEPT_LIMIT (proposal R19.2). The accepter then runs START, FULFILL; the requester runs CONFIRM.",
         "x-requires": ["county"]
       }
     },
@@ -7100,7 +7100,7 @@
             "format": "uuid"
           }
         },
-        "description": "SUBMIT, CANCEL and CONFIRM belong to the requester; every other command belongs to the person who accepted (403 otherwise)."
+        "description": "SUBMIT, CANCEL and CONFIRM belong to the requester; START, FULFILL, CLOSE and RELEASE belong to the person who accepted (proposal R19.5). Every other command is 403 over HTTP."
       },
       "CreateCaseServiceRequestRequest": {
         "type": "object",

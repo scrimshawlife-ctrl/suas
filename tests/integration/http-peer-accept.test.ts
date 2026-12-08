@@ -668,9 +668,13 @@ describe('GET /api/v0/service-requests?ownership=mine counts', () => {
     const old = await request(await person(tenantId, 'SANTA_CLARA', 'requester-c'));
     const cancelled = await request(await person(tenantId, 'SANTA_CLARA', 'requester-e'));
     const others = await request(await person(tenantId, 'SANTA_CLARA', 'requester-d'));
-    for (const { serviceRequestId } of [active, recent, old, cancelled]) {
+    for (const { serviceRequestId } of [active, recent, old]) {
       expect((await accept(helper, serviceRequestId)).statusCode).toBe(200);
     }
+    // A helper holds at most 3 unfinished requests (R19.2, D-068), so the 4th waits.
+    expect((await accept(helper, cancelled.serviceRequestId)).json().error.code).toBe(
+      'HELPER_ACCEPT_LIMIT',
+    );
     expect((await accept(other, others.serviceRequestId)).statusCode).toBe(200);
     const setTerminal = (id: string, status: string, ago: string) =>
       appPool(app).query(
@@ -681,6 +685,7 @@ describe('GET /api/v0/service-requests?ownership=mine counts', () => {
       );
     await setTerminal(recent.serviceRequestId, 'CLOSED', '1 day');
     await setTerminal(old.serviceRequestId, 'CLOSED', '45 days');
+    expect((await accept(helper, cancelled.serviceRequestId)).statusCode).toBe(200);
     // Cancelled is not counted as closed (suas-specs #69 R7.3, D-057).
     await setTerminal(cancelled.serviceRequestId, 'CANCELLED', '1 day');
     await setTerminal(others.serviceRequestId, 'CLOSED', '0 seconds');
