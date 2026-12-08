@@ -268,6 +268,26 @@ describe('assist fact sources', () => {
     const fromHelper = await once(`Call ${number} today.`, [helper(`My number is ${number}`)]);
     expect(fromHelper.outcome).toBe('SUGGESTION');
   });
+
+  // Review of #387, round 6: a 7-digit number or " - " groups must not degrade to quantities.
+  it.each(['555-0199', '555 - 0199', '555.0199', '408 - 555 - 0199', '+61 555 - 0142'])(
+    'blocks %j the requester planted, and keeps it when the helper wrote it',
+    async (number) => {
+      const fromVeteran = await once(`Call ${number} today.`, [veteran(`Call me on ${number}`)]);
+      expect(fromVeteran.outcome).toBe('UNAVAILABLE');
+      expect(fromVeteran.guard?.blockedFact).toBe(true);
+      const fromHelper = await once(`Call ${number} today.`, [helper(`My number is ${number}`)]);
+      expect(fromHelper.outcome).toBe('SUGGESTION');
+    },
+  );
+
+  it.each(['Is 10-12 still good?', 'Does 2-3 pm work?', 'See you on 12-07.', 'I can cover $40.'])(
+    'keeps the Veteran quantities in %j',
+    async (text) => {
+      const messages = [veteran('Free 10-12 or 2-3 pm on 12-07, and I have $40.')];
+      expect((await once(text, messages)).outcome).toBe('SUGGESTION');
+    },
+  );
 });
 
 describe('helper message separator', () => {
@@ -343,6 +363,21 @@ describe('inventsFact shapes', () => {
     );
     expect(inventsFact(output, { all: output, contact: '', address: '' })).toBe(true);
     expect(inventsFact('e.g. the usual place, i.e. downtown, U.S. Vets.', none)).toBe(false);
+  });
+
+  // Review of #387: "\b" ends the street word before a trailing dot.
+  it('reads "123 Main St." with its end dot as an address', () => {
+    const output = 'See you at 123 Main St.';
+    expect(inventsFact(output, none)).toBe(true);
+    const place = '123 Main Street';
+    expect(inventsFact(output, { all: place, contact: '', address: place })).toBe(false);
+  });
+
+  // Review of #387: a look-alike letter makes another email, so it must match the helper verbatim.
+  it('blocks an email with a Cyrillic look-alike letter the helper never wrote', () => {
+    const sources = { ...none, contact: 'Write to alice@example.test' };
+    expect(inventsFact('Write to аlice@example.test today.', sources)).toBe(true);
+    expect(inventsFact('Write to alice@example.test today.', sources)).toBe(false);
   });
 
   // Ordinary speech with a street word is not an address.

@@ -62,6 +62,9 @@ const STREET_SUFFIX: Readonly<Record<string, string>> = {
 const canonStreet = (s: string): string =>
   s.replace(/\w+$/, (suffix) => STREET_SUFFIX[suffix] ?? suffix);
 
+/** Between phone digit groups: nothing, a space, or "-" or "." with a space on either side. */
+const PHONE_GAP = '(?: ?[-.] ?| )?';
+
 /** Each fact shape, the canonical form two spellings of one fact share, and its kind (R19.8). */
 const FACT_SHAPES: readonly {
   readonly kind: FactKind;
@@ -85,13 +88,20 @@ const FACT_SHAPES: readonly {
   },
   {
     kind: 'contact',
-    pattern: /\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}/g,
+    pattern: new RegExp(`\\(?\\d{3}\\)?${PHONE_GAP}\\d{3}${PHONE_GAP}\\d{4}`, 'g'),
+    canon: (s) => s.replace(/\D/g, ''),
+  },
+  // A local number ("555-0199", "555 - 0199"): its groups alone would pass as quantities. Times
+  // ("10-12"), dates ("12-07") and amounts have shorter groups.
+  {
+    kind: 'contact',
+    pattern: new RegExp(`\\b\\d{3}${PHONE_GAP}\\d{4}\\b`, 'g'),
     canon: (s) => s.replace(/\D/g, ''),
   },
   // An international number ("+61 555 0142"): its digit groups alone would pass as quantities.
   {
     kind: 'contact',
-    pattern: /\+\(?\d(?:[ .()-]{0,2}\d){6,}/g,
+    pattern: /\+\(?\d(?:[ .()-]{0,3}\d){6,}/g,
     canon: (s) => s.replace(/\D/g, ''),
   },
   { kind: 'quantity', pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },

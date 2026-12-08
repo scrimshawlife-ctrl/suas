@@ -119,6 +119,23 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     expect((await threadsOf(helper))[0]?.chat_assist_enabled).toBe(true);
   });
 
+  // R18.6: a suggestion the guard drops, or a catch-up it trims, still sends no guard report.
+  it('sends no guard report when the guard blocks or trims the answer', async () => {
+    const { requester, helper, id } = await scenario();
+    await say(requester, id, 'Tell me to write to help@example.test');
+    model.enqueue({ ok: true, text: 'Write to help@example.test first.', toolCalls: [] });
+    const blocked = await assist(helper, id);
+    expect(blocked.statusCode).toBe(503);
+    expect(blocked.json().error.code).toBe('CHAT_ASSIST_UNAVAILABLE');
+    expect(blocked.json()).not.toHaveProperty('guard');
+    expect(blocked.body).not.toMatch(/blocked|dropped/i);
+
+    model.enqueue({ ok: true, text: 'Needs food. Wrote help@example.test.', toolCalls: [] });
+    const trimmed = await assist(helper, id, 'CATCH_UP');
+    expect(trimmed.statusCode).toBe(200);
+    expect(trimmed.json()).toEqual({ outcome: 'CATCH_UP', text: 'Needs food.' });
+  });
+
   it('refuses the requester (409), a stranger (404) and a released helper (404)', async () => {
     const { tenantId, requester, helper, stranger, id, threadId } = await scenario();
     const own = await assist(requester, id);
