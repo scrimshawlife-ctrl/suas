@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Execute a released service-request command
-         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester; every other command only by the person who accepted this request (403 for the requester; 404 for anyone else, including another helper on the same case). SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread.
+         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester; every other command only by the person who accepted this request (403 for the requester; 404 for anyone else, including another helper on the same case). SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread. CANCEL of an accepted request (R19.1, proposal; amends D-061) also closes its chat thread and ends the accepter's access to the request: its detail, chat and commands answer 404. The accepter keeps case-level standing (contact log, activate, resolve, close) until the case closes.
          */
         post: operations["executeServiceRequestCommand"];
         delete?: never;
@@ -2073,7 +2073,7 @@ export interface components {
             case_id?: string;
             category: components["schemas"]["ServiceCategory"];
             status: components["schemas"]["ServiceRequestStatus"];
-            /** @description The requester one-line summary. Timing and meeting place are never listed. */
+            /** @description The requester one-line summary. Timing and meeting place are never listed. Null in ownership=mine for a request the requester cancelled (R19.1, proposal). */
             summary: string | null;
             /** Format: date-time */
             created_at: string;
@@ -2081,7 +2081,7 @@ export interface components {
             county?: components["schemas"]["ServiceCounty"];
             /** @description ownership=open and mine only. */
             widened?: boolean;
-            /** @description ownership=mine only: the requester display name. */
+            /** @description ownership=mine only: the requester display name. Null for a request the requester cancelled (R19.1, proposal). */
             counterpart_display_name?: string | null;
             /**
              * Format: date-time
@@ -3729,7 +3729,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The request, for its requester or the one person who accepted it only (another helper on the same Veteran's case gets 404) */
+            /** @description The request, for its requester or the one person who accepted it only (another helper on the same Veteran's case gets 404, and so does the accepter once the requester cancels it, R19.1 proposal) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4758,7 +4758,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Accepted (or the same answer again for the person who already holds it) */
+            /** @description Accepted (or the same answer again for the person who already holds it; once the requester cancels it, that person gets 404, R19.1 proposal) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5411,7 +5411,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description CHAT_UNAVAILABLE (not accepted yet), CHAT_CLOSED (a release ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT */
+            /** @description CHAT_UNAVAILABLE (not accepted yet), CHAT_CLOSED (a release or a cancel ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5514,7 +5514,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The caller threads (as requester or accepter), newest activity first. A thread that gets a new message moves to the first page. */
+            /** @description The caller threads (as requester or accepter), newest activity first. A thread that gets a new message moves to the first page. An accepter no longer sees a thread whose request was released or cancelled (R19.1, proposal). */
             200: {
                 headers: {
                     [name: string]: unknown;
