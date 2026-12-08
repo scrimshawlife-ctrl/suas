@@ -272,6 +272,37 @@ describe('helper approval (R19.3)', () => {
     expect((await command(next, id, 'START')).json().error.code).toBe('HELPER_NOT_APPROVED');
   });
 
+  // Review of #391: the helper's own release also takes the approval away with the holder.
+  it('re-accept after an approved helper releases starts unapproved', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await command(holder, id, 'RELEASE', { reason: 'busy' })).statusCode).toBe(200);
+
+    expect((await accept(holder, id)).statusCode).toBe(200);
+    expect((await detail(holder, id)).json()).toMatchObject({
+      helper_approved: false,
+      meeting_place: null,
+    });
+    const start = await command(holder, id, 'START');
+    expect(start.statusCode).toBe(409);
+    expect(start.json().error.code).toBe('HELPER_NOT_APPROVED');
+  });
+
+  it('refuses a DECLINE after START with 409 STALE_STATE and changes nothing', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    expect((await command(holder, id, 'START')).statusCode).toBe(200);
+
+    const late = await decide(vet, id, 'DECLINE');
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error.code).toBe('STALE_STATE');
+    expect((await detail(holder, id)).json()).toMatchObject({
+      status: 'IN_PROGRESS',
+      helper_approved: true,
+      meeting_place: MEETING_PLACE,
+    });
+  });
+
   it('lets only the requester decide, and only while a helper waits', async () => {
     const { tenantId, vet, holder, id } = await acceptedRide();
     const stranger = await helper(tenantId, 'stranger');
