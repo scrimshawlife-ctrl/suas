@@ -46,7 +46,8 @@ export class HelperAcceptLimitError extends Error {
 /**
  * Requests in `HELPER_SLOT_STATUSES` this helper holds in their case's current cycle, by the same
  * test as `requestHeldInCurrentCycle` (src/coordination/cases.ts). The caller locks the helper's
- * `users` row first, so two accepts cannot both count below the limit.
+ * `users` row first, so two accepts cannot both count below the limit. REOPEN never clears
+ * `closed_at` (setCaseStatus, cases.ts), so a hold from before a REOPEN stays out of the count.
  */
 export async function countActiveHelperSlots(
   db: Queryable,
@@ -57,7 +58,7 @@ export async function countActiveHelperSlots(
     `SELECT count(*) AS n
        FROM service_requests r
        JOIN support_cases c ON c.case_id = r.case_id AND c.tenant_id = r.tenant_id
-      WHERE r.tenant_id = $1 AND r.accepted_by_user_id = $2::uuid
+      WHERE r.tenant_id = $1 AND c.tenant_id = $1 AND r.accepted_by_user_id = $2::uuid
         AND r.status = ANY($3::suas_service_request_status[])
         AND c.status <> 'CLOSED'
         AND (c.closed_at IS NULL OR r.created_at > c.closed_at)`,
