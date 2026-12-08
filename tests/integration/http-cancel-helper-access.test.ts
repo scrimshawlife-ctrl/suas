@@ -385,6 +385,73 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     expect(after.statusCode).toBe(404);
   });
 
+  // The reverse race: IN_PROGRESS → CANCELLED is a legal cancel edge (DISPATCH.md §4), so a
+  // cancel queued behind the helper's START runs after it, and the cancel still ends access.
+  it("runs a Veteran's cancel that waited on the helper's uncommitted START after it", async () => {
+    const { tenantId, vet, helper, requestId } = await acceptedRequest();
+    const startTx = await appPool(app).connect();
+    let committed = false;
+    try {
+      await startTx.query('BEGIN');
+      await executeServiceRequestCommandInTx(startTx, {
+        tenantId,
+        serviceRequestId: requestId,
+        command: 'START',
+        actorId: helper.userId,
+        actorType: 'USER',
+        requireHolder: true,
+      });
+      const { pid } = (await startTx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+        .rows[0]!;
+      const cancelled = call('POST', `/service-requests/${requestId}/commands/cancel`, keyed(vet), {
+        reason: 'no longer needed',
+      });
+      await waitUntilBlockedBy(pid);
+      await startTx.query('COMMIT');
+      committed = true;
+
+      const answered = await cancelled;
+      expect(answered.statusCode).toBe(200);
+      expect(answered.json()).toMatchObject({ status: 'CANCELLED' });
+    } finally {
+      if (!committed) await startTx.query('ROLLBACK');
+      startTx.release();
+    }
+    const live = await appPool(app).query(
+      `SELECT 1 FROM chat_threads
+        WHERE tenant_id = $1 AND service_request_id = $2 AND released_at IS NULL`,
+      [tenantId, requestId],
+    );
+    expect(live.rowCount).toBe(0);
+    const detail = await call('GET', `/service-requests/${requestId}`, helper.headers);
+    expect(detail.statusCode).toBe(404);
+  });
+
+  it("answers 404 to a Veteran's cancel of another tenant's request and changes nothing", async () => {
+    const { tenantId, requestId } = await acceptedRequest();
+    const outsider = await createPerson(app, {
+      tenantId: randomUUID(),
+      label: 'vet',
+      county: 'SANTA_CLARA',
+      verified: true,
+      displayName: 'Synthetic Outsider',
+    });
+
+    const reply = await call(
+      'POST',
+      `/service-requests/${requestId}/commands/cancel`,
+      keyed(outsider),
+      { reason: 'no longer needed' },
+    );
+    expect(reply.statusCode).toBe(404);
+    expect(reply.json().error.code).toBe('NOT_FOUND');
+    const status = await appPool(app).query<{ status: string }>(
+      `SELECT status FROM service_requests WHERE tenant_id = $1 AND service_request_id = $2`,
+      [tenantId, requestId],
+    );
+    expect(status.rows).toEqual([{ status: 'ACCEPTED' }]);
+  });
+
   it("refuses a helper's chat send whose access was read before cancelQrf committed", async () => {
     const { tenantId, vet, helper, requestId } = await acceptedRequest('PEER_SUPPORT');
     const pool = appPool(app);
