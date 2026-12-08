@@ -81,6 +81,25 @@ describe('outbox', () => {
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
   });
 
+  // R19.7: the crisis panel belongs to the sender; on a shared device sign-out must drop it.
+  it('flags only the conversation whose send came back with a notice, and clear forgets it', async () => {
+    const outbox = createOutbox((_id, body) =>
+      Promise.resolve(body === 'I want to die' ? { ...sent(body), notice: 'notice' } : sent(body)),
+    );
+    const queryClient = new QueryClient();
+    outbox.send(queryClient, 'r1', 'I want to die');
+    outbox.send(queryClient, 'r2', 'Running late');
+    await vi.waitFor(() => {
+      expect(outbox.get('r1')).toHaveLength(0);
+      expect(outbox.get('r2')).toHaveLength(0);
+    });
+    expect(outbox.crisis('r1')).toBe(true);
+    expect(outbox.crisis('r2')).toBe(false);
+
+    outbox.clear();
+    expect(outbox.crisis('r1')).toBe(false);
+  });
+
   it('sends one message at a time per conversation, in the order typed (SERVE-6)', async () => {
     const finish: (() => void)[] = [];
     const send = vi.fn(

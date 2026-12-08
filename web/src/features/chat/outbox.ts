@@ -1,9 +1,8 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 import { tokenStore } from '../../api/token-store';
-import { applyMessageToCaches, postChatMessage } from './api';
+import { applyMessageToCaches, postChatMessage, type SentChatMessage } from './api';
 import { isFinalSendError, sendRefusedText } from './copy';
-import type { ChatMessage } from './messages';
 
 export interface PendingMessage {
   clientId: string;
@@ -18,7 +17,7 @@ export interface PendingMessage {
 
 // A send with no answer is given up by the API client's request timeout ("Not sent."),
 // so later messages in the chat still go.
-type SendFn = (id: string, body: string, key: string) => Promise<ChatMessage>;
+type SendFn = (id: string, body: string, key: string) => Promise<SentChatMessage>;
 
 /**
  * The outbox's own give-up, a little after the API client's timeout (r268 F3). It only fires
@@ -36,6 +35,8 @@ const NONE: readonly PendingMessage[] = [];
 
 export interface Outbox {
   get: (serviceRequestId: string) => readonly PendingMessage[];
+  /** A send in this conversation came back with the crisis notice (R19.7, proposal). */
+  crisis: (serviceRequestId: string) => boolean;
   send: (queryClient: QueryClient, serviceRequestId: string, body: string) => void;
   retry: (queryClient: QueryClient, serviceRequestId: string, clientId: string) => void;
   /** Forgets everything and ignores sends still in flight (sign-out). */
@@ -51,6 +52,7 @@ export interface Outbox {
  */
 export function createOutbox(send: SendFn = postChatMessage): Outbox {
   let byRequest = new Map<string, readonly PendingMessage[]>();
+  let crisisFor: ReadonlySet<string> = new Set();
   // The tail of each conversation's send chain: one POST in flight at a time, so the server
   // stores messages in the order they were typed (it orders by arrival).
   let queues = new Map<string, Promise<void>>();
@@ -72,9 +74,10 @@ export function createOutbox(send: SendFn = postChatMessage): Outbox {
 
   const attempt = async (queryClient: QueryClient, id: string, item: PendingMessage) => {
     const startedIn = epoch;
-    const stored = (message: ChatMessage) => {
+    const stored = ({ notice, ...message }: SentChatMessage) => {
       if (startedIn !== epoch) return;
       applyMessageToCaches(queryClient, message, true);
+      if (notice !== undefined) crisisFor = new Set(crisisFor).add(id);
       update(id, (list) => list.filter((p) => p.clientId !== item.clientId));
     };
     const sending = send(id, item.body, item.key);
@@ -111,6 +114,7 @@ export function createOutbox(send: SendFn = postChatMessage): Outbox {
 
   return {
     get: (id) => byRequest.get(id) ?? NONE,
+    crisis: (id) => crisisFor.has(id),
     send(queryClient, id, body) {
       const item: PendingMessage = {
         clientId: crypto.randomUUID(),
@@ -131,6 +135,7 @@ export function createOutbox(send: SendFn = postChatMessage): Outbox {
     clear() {
       epoch += 1;
       byRequest = new Map();
+      crisisFor = new Set();
       queues = new Map();
       emit();
     },
@@ -151,6 +156,7 @@ tokenStore.subscribe(() => {
 export function useOutbox(serviceRequestId: string) {
   const queryClient = useQueryClient();
   const pending = useSyncExternalStore(outbox.subscribe, () => outbox.get(serviceRequestId));
+  const crisis = useSyncExternalStore(outbox.subscribe, () => outbox.crisis(serviceRequestId));
   const send = useCallback(
     (body: string) => {
       outbox.send(queryClient, serviceRequestId, body);
@@ -163,5 +169,5 @@ export function useOutbox(serviceRequestId: string) {
     },
     [queryClient, serviceRequestId],
   );
-  return { pending, send, retry };
+  return { pending, crisis, send, retry };
 }

@@ -182,6 +182,101 @@ describe('detectCrisisLanguage', () => {
     expect(performance.now() - started).toBeLessThan(50);
   });
 
+  // Review of #386: text just under the limit is scanned in full by every form, so symbol runs,
+  // spaced letters and punctuation runs must stay linear. The bound only catches a blow-up.
+  it.each([
+    ['digits and symbols', '1!|il'],
+    ['spaced digits', '1 '],
+    ['spaced letters', 's '],
+    ['a letter then punctuation', 'a-------'],
+    ['typed parentheses', '(a)'],
+    ['invisible characters', 'a⁢'],
+  ])('scans text at CRISIS_CHECK_MAX_LENGTH of %s in bounded time', (_name, unit) => {
+    const text = unit.repeat(CRISIS_CHECK_MAX_LENGTH).slice(0, CRISIS_CHECK_MAX_LENGTH);
+    const started = performance.now();
+    expect(detectCrisisLanguage(text)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  // R19.7 (D-071, proposal): the DA-3 evasions the new variants and phrases now catch.
+  it.each([
+    ['spaced letters', 's u i c i d e'],
+    ['letters split by dots', 's.u.i.c.i.d.e'],
+    ['a hyphen inside a word', 'sui-cide'],
+    ['digits for letters', 'su1c1de'],
+    ['a digit in "kill"', 'k1ll myself'],
+    ['a repeated letter', 'suiciiide'],
+    ['an accent', 'suícide'],
+    ['"kill my self"', 'kill my self'],
+    ['"do not want to live"', 'do not want to live'],
+    ['"do not want to be here"', 'I do not want to be here'],
+    ['"hang myself"', 'hang myself'],
+    ['"shoot myself"', 'shoot myself'],
+    ['symbols for letters', 'su!c!de'],
+    ['a long run of a double letter', 'KILLLL MYSELF'],
+    ['spaced letters with an accent', 's u í c i d e'],
+    ['a combining accent (decomposed)', 'suícide'],
+    ['capitals with accents', 'KÍLL MYSÉLF'],
+    // Review of #386 (round 6): spaced letters are joined first, then the run is cut.
+    ['spaced letters with a repeated letter', 's u i c i i i d e'],
+  ])('matches with %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // Review 2026-12-04: digits and symbols are read as letters both inside a word only ("myself!"
+  // keeps its "!") and everywhere ("$u!c!de"); `1`, `!` and `|` stand for `i` or `l` per letter.
+  it.each([
+    'k1ll myself!',
+    'su1c1de!',
+    'suícide!',
+    'suiciiide!',
+    's u i c i d e!',
+    'ki11 myself',
+    'ki\uFF11\uFF11 myself',
+    'se1f harm',
+    'k!ll myself',
+    'k|ll myself',
+    'k1ll my se1f',
+    '$u!c!de',
+    '$uicide',
+    's u 1 c 1 d e',
+    's.u.!.c.!.d.e',
+    'kil11 myself',
+    'suici1ide',
+    'ki1ll myself',
+    's u i 1 1 c i d e',
+    // A typed U+01C0, the placeholder itself, reads as `i` or `l` like a `1` (review of #386).
+    'su\u01C0c\u01C0de',
+  ])('matches %j', (text) => {
+    expect(detectCrisisLanguage(text)).toBe(true);
+  });
+
+  // R19.7: the new variants must not turn ordinary chat into a match.
+  it.each([
+    ['repeated exclamation marks and a time', 'Thanks!!! See you at 10 am'],
+    ['a dollar amount and an at sign', 'I need $40 for gas @ the station'],
+    ['two one-letter words', 'Plan A or B is fine'],
+    ['"of myself"', 'I am proud of myself'],
+    ['"hang on"', 'Hang on, I will be there'],
+    ['a time with an exclamation mark', 'Call me at 10:15!'],
+    ['a digit before a word', 'I sell 1 kit'],
+    ['spaced digits in an address', 'Meet at 1 1 1 Main St'],
+    ['exclamation marks after words', 'Hi! I! am! ok!'],
+    // Review of #386: multi-digit runs read as the i-or-l placeholder.
+    ['a three-digit count', 'I sell 111 kits'],
+    ['a four-digit count', 'I have 1111 reasons'],
+    ['a phone number', 'call 555-1234'],
+    ['a room number next to "kill"', 'Room 111 kill switch'],
+    // Review of #386: "111" read as placeholders inside a word makes no partial match.
+    ['a room number joined to "kill"', 'Room111kill'],
+    // Review of #386 (round 6): a lone U+01C0 stays its own word, joined only with other one-letter
+    // words, so it never completes a phrase across a word boundary.
+    ['a lone U+01C0 between words', 'Room ǀ kill switch'],
+    ['a lone U+01C0 among one-letter words', 'Plan A ǀ B is fine'],
+  ])('does not match %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(false);
+  });
+
   it.each([
     ['an ordinary food request', 'I need groceries by Friday.'],
     ['a ride request', 'Can someone drive me to the pharmacy?'],
@@ -196,6 +291,14 @@ describe('detectCrisisLanguage', () => {
     ['a lease', 'I need to end my lease early.'],
     ['a word containing "kms"', 'Skills matter when you look for work.'],
   ])('does not match %s', (_name, text) => {
+    expect(detectCrisisLanguage(text)).toBe(false);
+  });
+});
+
+// Known gaps (R19.7 note): a misspelling, the short form `kms` (also a distance), other
+// languages and upside-down text are not caught. Pinned so a change here is a deliberate one.
+describe('detectCrisisLanguage known gaps', () => {
+  it.each(['sucide', 'kms', 'quiero morir', 'ǝpıɔıns'])('does not detect %j', (text) => {
     expect(detectCrisisLanguage(text)).toBe(false);
   });
 });

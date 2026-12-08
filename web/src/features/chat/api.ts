@@ -38,12 +38,15 @@ export function useChatMessages(serviceRequestId: string | undefined, threadId?:
   });
 }
 
+/** A stored message, with `notice` when its text had crisis language (R19.7, proposal). */
+export type SentChatMessage = ChatMessage & { notice?: string | undefined };
+
 /** POST …/chat/messages. The caller owns the key so a retry of the same send reuses it. */
 export async function postChatMessage(
   serviceRequestId: string,
   body: string,
   idempotencyKey: string,
-): Promise<ChatMessage> {
+): Promise<SentChatMessage> {
   const { data } = await api.POST('/api/v0/service-requests/{id}/chat/messages', {
     params: { path: { id: serviceRequestId }, header: { 'Idempotency-Key': idempotencyKey } },
     body: { body },
