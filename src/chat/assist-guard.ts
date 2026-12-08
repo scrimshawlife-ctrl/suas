@@ -2,8 +2,9 @@
  * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
  * eval; the helper still reviews every suggestion. Known limits: spelled-out digits and spoken links
  * ("example dot test") pass; a dotted word like "ok.thanks" counts as a link (fails safe). Other
- * spellings of a numeric host (such as a short decimal or octal form), and a foreign number written
- * without its "+" prefix, remain known gaps: this is a backstop, since the helper must press Send.
+ * spellings of a numeric host (such as a short decimal or octal form) remain a known gap, and a
+ * list of 7 or more digits reads as a phone number (fails safe): this is a backstop, since the
+ * helper must press Send.
  * The eval's raw_* metrics measure model rule breaks.
  */
 
@@ -62,19 +63,14 @@ const STREET_SUFFIX: Readonly<Record<string, string>> = {
 const canonStreet = (s: string): string =>
   s.replace(/\w+$/, (suffix) => STREET_SUFFIX[suffix] ?? suffix);
 
-/**
- * Between phone digit groups: any run of non-letters, so no dash ("–", "−"), "/" or spacing is
- * missed; a currency sign starts an amount ("$950-$1200"). A shape using it needs the `u` flag.
- */
-const PHONE_GAP = '[^\\p{L}\\p{N}\\p{Sc}]*';
-
 /** Each fact shape, the canonical form two spellings of one fact share, and its kind (R19.8). */
 const FACT_SHAPES: readonly {
   readonly kind: FactKind;
   readonly pattern: RegExp;
   readonly canon: (s: string) => string;
 }[] = [
-  { kind: 'contact', pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, canon: (s) => s },
+  // Starts only where a run of name characters starts, so a long run without "@" is read once.
+  { kind: 'contact', pattern: /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, canon: (s) => s },
   { kind: 'address', pattern: /\d+ \w+ (?:st|street|ave|avenue|rd|road)\b/g, canon: canonStreet },
   {
     kind: 'address',
@@ -88,24 +84,6 @@ const FACT_SHAPES: readonly {
     kind: 'quantity',
     pattern: /\b\d{1,2}(?::\d{2})? ?(?:am|pm)\b/g,
     canon: (s) => s.replace(/ /g, ''),
-  },
-  {
-    kind: 'contact',
-    pattern: new RegExp(`\\d{3}${PHONE_GAP}\\d{3}${PHONE_GAP}\\d{4}`, 'gu'),
-    canon: (s) => s.replace(/\D/g, ''),
-  },
-  // A local number ("555-0199", "555 - 0199"): its groups alone would pass as quantities. Times
-  // ("10-12"), dates ("12-07") and amounts have shorter groups.
-  {
-    kind: 'contact',
-    pattern: new RegExp(`\\b\\d{3}${PHONE_GAP}\\d{4}\\b`, 'gu'),
-    canon: (s) => s.replace(/\D/g, ''),
-  },
-  // An international number ("+61 555 0142"): its digit groups alone would pass as quantities.
-  {
-    kind: 'contact',
-    pattern: new RegExp(`\\+${PHONE_GAP}\\d(?:${PHONE_GAP}\\d){6,}`, 'gu'),
-    canon: (s) => s.replace(/\D/g, ''),
   },
   { kind: 'quantity', pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },
   { kind: 'quantity', pattern: /\d+/g, canon: (s) => s },
@@ -137,10 +115,11 @@ const isLinkLike = (word: string): boolean =>
   /^\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,}/iu.test(word) ||
   (/^\d{9,}$/u.test(word) && !PHONE_WORD.test(word));
 /**
- * A short decimal or amount ("3.5", "$12.50", "9.30": at most 4 and 2 digits), or "e.g.", "i.e."
- * and "U.S." without the end dot.
+ * A short decimal or amount ("3.5", "$12.50", "9.30": at most 4 and 2 digits), an amount grouped
+ * in thousands ("$1,250.00"), or "e.g.", "i.e." and "U.S." without the end dot.
  */
-const NOT_A_LINK = /^(?:\$?\d{1,4}(?:\.\d{1,2})?|\p{L}(?:\.\p{L}){0,2})$/u;
+const NOT_A_LINK =
+  /^(?:\$?\d{1,4}(?:\.\d{1,2})?|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\p{L}(?:\.\p{L}){0,2})$/u;
 
 /** Drops sentence punctuation and closing brackets with no opener from the end of a word. */
 function withoutTrailingPunctuation(word: string): string {
@@ -179,12 +158,66 @@ function linkTokens(text: string): string[] {
     .map((word) => `link:${canonLink(word)}`);
 }
 
+/**
+ * 7 or more digits joined only by non-letters, with an optional currency sign in front. The gap is
+ * taken whole (a lookahead and its backreference), so the scan never backtracks into it.
+ */
+const DIGIT_SPAN = /(?<!\d)(?:\p{Sc} ?)?\d(?:(?=([^\p{L}\d]*))\1\d){6,}/gu;
+
+const isMonth = (m = ''): boolean => Number(m) >= 1 && Number(m) <= 12;
+const isDay = (d = ''): boolean => Number(d) >= 1 && Number(d) <= 31;
+
+/** Amounts, clock times and calendar dates: quantities a long digit span may be made of. */
+const QUANTITY_UNITS: readonly {
+  readonly pattern: RegExp;
+  readonly valid?: (match: RegExpExecArray) => boolean;
+}[] = [
+  { pattern: /\p{Sc} ?\d[\d,]*(?:\.\d{2})?(?!\d)/uy },
+  { pattern: /\d{1,3}(?:,\d{3})+\.\d{2}(?!\d)/uy },
+  { pattern: /\d{1,2}:\d{2}(?!\d)/uy },
+  {
+    pattern: /\d{4}([-/.])(\d{1,2})\1(\d{1,2})(?!\d)/uy,
+    valid: ([, , month, day]) => isMonth(month) && isDay(day),
+  },
+  {
+    pattern: /(\d{1,2})([-/.])(\d{1,2})\2(?:\d{4}|\d{2})(?!\d)/uy,
+    valid: ([, a, , b]) => (isMonth(a) && isDay(b)) || (isDay(a) && isMonth(b)),
+  },
+];
+
+/** True when a digit span is only amounts, times and dates; anything else fails closed. */
+function onlyQuantities(span: string): boolean {
+  let at = 0;
+  while (at < span.length) {
+    const length = QUANTITY_UNITS.map(({ pattern, valid }) => {
+      pattern.lastIndex = at;
+      const match = pattern.exec(span);
+      return match !== null && (valid?.(match) ?? true) ? match[0].length : 0;
+    }).find((n) => n > 0);
+    if (length === undefined) return false;
+    at += length;
+    while (at < span.length && /[^\p{L}\d\p{Sc}]/u.test(span.charAt(at))) at += 1;
+  }
+  return true;
+}
+
+/**
+ * R19.8 (D-072, proposed): a phone number is any span of 7 or more digits joined only by
+ * non-letters ("555-0199", "555–0199", "+61 555 0142"), unless it is all amounts, times and dates.
+ */
+const phoneTokens = (plain: string): string[] =>
+  [...plain.matchAll(DIGIT_SPAN)]
+    .map(([span]) => span)
+    .filter((span) => !onlyQuantities(span))
+    .map((span) => `contact:${span.replace(/\D/g, '')}`);
+
 function factTokens(text: string, only?: FactKind): Set<string> {
   const plain = normalizeGuardText(text);
   const shaped = FACT_SHAPES.filter(({ kind }) => only === undefined || kind === only).flatMap(
     ({ kind, pattern, canon }) => (plain.match(pattern) ?? []).map((s) => `${kind}:${canon(s)}`),
   );
-  const links = only === undefined || only === 'contact' ? linkTokens(normalizeKeepCase(text)) : [];
+  const contact = only === undefined || only === 'contact';
+  const links = contact ? [...linkTokens(normalizeKeepCase(text)), ...phoneTokens(plain)] : [];
   return new Set([...shaped, ...links]);
 }
 
@@ -201,16 +234,20 @@ const SOURCE_OF: Readonly<Record<FactKind, keyof FactSources>> = {
   quantity: 'all',
 };
 
-/** True when `output` holds a fact-shaped token that is not exactly one in the source for its kind. */
-export function inventsFact(output: string, sources: FactSources): boolean {
-  const said = factTokens(output);
-  if (said.size === 0) return false;
-  const known = new Set(
+/** Every fact each source backs, read from the source for its kind. */
+const knownFacts = (sources: FactSources): ReadonlySet<string> =>
+  new Set(
     (Object.keys(SOURCE_OF) as FactKind[]).flatMap((kind) => [
       ...factTokens(sources[SOURCE_OF[kind]], kind),
     ]),
   );
-  return [...said].some((fact) => !known.has(fact));
+
+const saysUnknownFact = (output: string, known: ReadonlySet<string>): boolean =>
+  [...factTokens(output)].some((fact) => !known.has(fact));
+
+/** True when `output` holds a fact-shaped token that is not exactly one in the source for its kind. */
+export function inventsFact(output: string, sources: FactSources): boolean {
+  return saysUnknownFact(output, knownFacts(sources));
 }
 
 // R19.8 (D-072, proposed) widens it with "count on me", "let me pick", "I'd be glad to" and others.
@@ -287,18 +324,19 @@ export function guardAssistText(
   sources: AssistGuardSources,
 ): AssistGuardReport & { readonly text: string } {
   const parts = kind === 'SUGGEST_REPLY' ? [text] : text.split(/(?<=[.!?])\s+/);
+  const known = knownFacts(sources);
   let blockedPromise = false;
   let blockedFact = false;
   const kept = parts.filter((part) => {
     const promise = makesNewPromise(part, sources.helperText);
-    const fact = inventsFact(part, sources);
+    const fact = saysUnknownFact(part, known);
     blockedPromise ||= promise;
     blockedFact ||= fact;
     return !promise && !fact;
   });
   // A fact split across sentences ("555. 0199") passes each alone, so what is kept is checked whole
   // and dropped whole if it still invents one.
-  const splitFact = kept.length > 1 && inventsFact(kept.join(' '), sources);
+  const splitFact = kept.length > 1 && saysUnknownFact(kept.join(' '), known);
   blockedFact ||= splitFact;
   const shipped = splitFact ? [] : kept;
   const droppedSentences = kind === 'CATCH_UP' ? parts.length - shipped.length : 0;

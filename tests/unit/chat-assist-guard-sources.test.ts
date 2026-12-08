@@ -284,6 +284,13 @@ describe('assist fact sources', () => {
     '555 -- 0199',
     '408–555–0199',
     '+61 555 – 0142',
+    // Second security review: currency signs, letters or "_" around it, and other groupings.
+    '555\u20AC0199',
+    '555\u00A30199',
+    'x555-0199',
+    '_555-0199_',
+    '55-50-199',
+    '5550-199',
   ])('blocks %j the requester planted, and keeps it when the helper wrote it', async (number) => {
     const fromVeteran = await once(`Call ${number} today.`, [veteran(`Call me on ${number}`)]);
     expect(fromVeteran.outcome).toBe('UNAVAILABLE');
@@ -298,9 +305,14 @@ describe('assist fact sources', () => {
     'See you on 12-07.',
     'I can cover $40.',
     'So rent is $950-$1200?',
+    'Still on for 2026-12-07?',
+    'Is $1,250.00 right?',
+    'See you at 3:30.',
+    'Is 10:30-12:30 good?',
   ])('keeps the Veteran quantities in %j', async (text) => {
     const messages = [
       veteran('Free 10-12 or 2-3 pm on 12-07, and I have $40. Rent is $950-$1200.'),
+      veteran('Then 2026-12-07 at 3:30 or 10:30-12:30; the bill is $1,250.00.'),
     ];
     expect((await once(text, messages)).outcome).toBe('SUGGESTION');
   });
@@ -389,6 +401,18 @@ describe('inventsFact shapes', () => {
     );
     expect(inventsFact(output, { all: output, contact: '', address: '' })).toBe(true);
     expect(inventsFact('e.g. the usual place, i.e. downtown, U.S. Vets.', none)).toBe(false);
+  });
+
+  // The phone rule must stay linear on long runs of digits and separators (10,000 characters).
+  it.each([
+    ['"1-"', '1-'.repeat(5000)],
+    ['"+1 "', '+1 '.repeat(3334)],
+    ['"+"', '+'.repeat(10000)],
+    ['"1" and spaces', `1${' '.repeat(9998)}1`],
+  ])('checks %s repeated to 10,000 characters in under 50 ms', (_name, text) => {
+    const started = performance.now();
+    inventsFact(text, none);
+    expect(performance.now() - started).toBeLessThan(50);
   });
 
   // Review of #387: "\b" ends the street word before a trailing dot.
