@@ -4,7 +4,7 @@ import { expect, test } from '../fixtures';
 import { API_URL } from '../config';
 import { bearer, newPerson, signUp, uniqueEmail } from '../helpers';
 import { newVeteran } from '../people';
-import { finishStep } from '../serve/serve';
+import { approveHelper, finishStep } from '../serve/serve';
 
 // G8: lists longer than one page load the rest by `next_cursor` through "Show more". The rows
 // are seeded through the API (the same calls the screens make), then read from the pages.
@@ -59,6 +59,7 @@ test('Show more loads the next page of Serve "You\'re helping", case requests an
   // A helper may hold only 3 requests they can still move (R19.2), so each is marked done.
   for (const { service_request_id } of created) {
     await post(request, `/api/v0/service-requests/${service_request_id}/accept`, helperAuth);
+    await approveHelper(request, requesterAuth, service_request_id);
     await finishStep(request, helperAuth, service_request_id, 'start');
     await finishStep(request, helperAuth, service_request_id, 'fulfill');
   }

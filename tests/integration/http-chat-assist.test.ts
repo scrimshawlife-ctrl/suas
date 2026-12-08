@@ -57,8 +57,9 @@ async function scenario(on: StartedApp = app) {
      VALUES ($1, $2, $3, $4, $5)`,
     [threadId, tenantId, id, requester.userId, helper.userId],
   );
+  // Approved too: chat stays shut until the requester approves the helper (R19.3).
   await appPool(on).query(
-    `UPDATE service_requests SET accepted_by_user_id = $2
+    `UPDATE service_requests SET accepted_by_user_id = $2, helper_approved_at = now()
       WHERE tenant_id = $1 AND service_request_id = $3`,
     [tenantId, helper.userId, id],
   );
@@ -131,7 +132,7 @@ describe('POST /service-requests/{id}/chat/assist', () => {
       [threadId],
     );
     await appPool(app).query(
-      `UPDATE service_requests SET accepted_by_user_id = NULL
+      `UPDATE service_requests SET accepted_by_user_id = NULL, helper_approved_at = NULL
         WHERE tenant_id = $1 AND service_request_id = $2`,
       [tenantId, id],
     );

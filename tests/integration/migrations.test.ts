@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { AMBIENT_SESSION_ENV_KEYS } from '../../src/config/ambient-connection.js';
+import { releaseUnapprovedHelpers } from '../../src/coordination/helper-approval-timeout.js';
 import {
   checksumOf,
   databaseNameFromUrl,
@@ -975,7 +976,7 @@ describe('0017 request holder backfill', () => {
       const closedNoChat = await insertRequest(tenantId, caseB, veteranB, 'CLOSED');
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
+      expect(result.appliedNow).toEqual([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const holders = await pool.query<{ id: string; holder: string | null }>(
@@ -1107,7 +1108,7 @@ describe('0020 request expiry and release', () => {
       );
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27]);
+      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const setting = await pool.query<{ value: unknown }>(
@@ -1193,7 +1194,7 @@ describe('0021 resource contacts and area', () => {
       const draftNoContact = await draft(null, null);
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27]);
+      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const read = async (table: string, key: string, id: string) => {
@@ -1385,6 +1386,116 @@ describe('0022 and 0023 VA veteran confirmation', () => {
       { status: 'NOT_CONFIRMED', hashed: false, released: true },
     ]);
     await insert(await person(), 'VERIFIED', { identity: ['h1', 'k1'] });
+  });
+});
+
+describe('0028 helper approval, no backfill (option C)', () => {
+  /** A migrations directory holding only versions 1 to 27, to build the old shape first. */
+  async function migrationsUpTo27(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'suas-migrations-'));
+    const source = resolveMigrationsDir();
+    for (const name of await readdir(source)) {
+      if (/^\d{4}_/.test(name) && Number.parseInt(name.slice(0, 4), 10) <= 27) {
+        await cp(join(source, name), join(dir, name));
+      }
+    }
+    return dir;
+  }
+
+  const LEGACY_STATUSES = [
+    'ACCEPTED',
+    'IN_PROGRESS',
+    'FULFILLED',
+    'CONFIRMED',
+    'CLOSED',
+    'ESCALATED',
+    'CANCELLED',
+  ] as const;
+
+  /**
+   * One request held in each status at schema 27, accepted `acceptedAt`, then 0028 applied.
+   * Returns the request ids by status.
+   */
+  async function legacyHoldsThroughMigration(
+    acceptedAt: string,
+  ): Promise<Record<(typeof LEGACY_STATUSES)[number], string>> {
+    const dir = await migrationsUpTo27();
+    try {
+      await runMigrations(pool, {
+        mode: 'apply',
+        provenance,
+        migrationsDir: dir,
+        expectedSchemaVersion: 27,
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+
+    const tenantId = randomUUID();
+    const person = async () => {
+      const id = randomUUID();
+      await pool.query(`INSERT INTO users (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`, [
+        id,
+        tenantId,
+      ]);
+      return id;
+    };
+    const [requester, helper] = [await person(), await person()];
+    const caseId = randomUUID();
+    await pool.query(
+      `INSERT INTO support_cases (case_id, tenant_id, veteran_user_id, status)
+       VALUES ($1, $2, $3, 'ASSIGNED')`,
+      [caseId, tenantId, requester],
+    );
+    const ids = {} as Record<(typeof LEGACY_STATUSES)[number], string>;
+    for (const status of LEGACY_STATUSES) {
+      ids[status] = randomUUID();
+      await pool.query(
+        `INSERT INTO service_requests
+           (service_request_id, tenant_id, case_id, category, status, created_by,
+            accepted_by_user_id, accepted_at)
+         VALUES ($1, $2, $3, 'FOOD', $4::suas_service_request_status, $5, $6, $7)`,
+        [ids[status], tenantId, caseId, status, requester, helper, acceptedAt],
+      );
+    }
+
+    const result = await runMigrations(pool, { mode: 'apply', provenance });
+    expect(result.appliedNow).toEqual([28]);
+    return ids;
+  }
+
+  // The owner's review on #391 chose option C: no hold that predates 0028 counts as approved.
+  it('leaves every hold that predates it unapproved, in every status', async () => {
+    const ids = await legacyHoldsThroughMigration('2026-01-02T03:04:05.000Z');
+
+    const rows = await pool.query<{ id: string; approved: Date | null }>(
+      `SELECT service_request_id AS id, helper_approved_at AS approved
+         FROM service_requests WHERE service_request_id = ANY($1)`,
+      [Object.values(ids)],
+    );
+    expect(rows.rows).toHaveLength(LEGACY_STATUSES.length);
+    for (const row of rows.rows) expect(row.approved).toBeNull();
+  });
+
+  // A hold accepted long before the deploy is released by the first sweep, not left waiting.
+  it('lets the first timeout sweep release a legacy ACCEPTED hold accepted over 24 hours ago', async () => {
+    const ids = await legacyHoldsThroughMigration('2026-01-02T03:04:05.000Z');
+
+    const swept = await releaseUnapprovedHelpers(pool);
+    expect(swept.released.map((item) => item.serviceRequestId)).toEqual([ids.ACCEPTED]);
+
+    const rows = await pool.query<{ id: string; status: string; holder: string | null }>(
+      `SELECT service_request_id AS id, status, accepted_by_user_id AS holder
+         FROM service_requests WHERE service_request_id = ANY($1)`,
+      [Object.values(ids)],
+    );
+    const byId = new Map(rows.rows.map((row) => [row.id, row]));
+    expect(byId.get(ids.ACCEPTED)).toMatchObject({ status: 'SUBMITTED', holder: null });
+    // Only ACCEPTED times out; every later hold keeps its status and holder.
+    for (const status of LEGACY_STATUSES.filter((each) => each !== 'ACCEPTED')) {
+      expect(byId.get(ids[status])).toMatchObject({ status });
+      expect(byId.get(ids[status])?.holder).not.toBeNull();
+    }
   });
 });
 

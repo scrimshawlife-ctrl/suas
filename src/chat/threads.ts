@@ -82,7 +82,8 @@ export async function listChatThreads(
   const result = await db.query<ThreadRow>(
     `SELECT t.chat_thread_id, t.service_request_id, r.category, r.status, CASE WHEN jsonb_typeof(r.details->'summary') = 'string'
                  THEN left(r.details->>'summary', 280) END AS summary,
-            cp.display_name AS counterpart_display_name,
+            CASE WHEN t.requester_user_id = $2::uuid OR r.helper_approved_at IS NOT NULL
+                 THEN cp.display_name END AS counterpart_display_name,
             m.preview AS last_message_body, m.created_at AS last_message_at, t.created_at AS accepted_at, t.released_at,
             CASE WHEN t.requester_user_id = $2::uuid THEN 'REQUESTER' ELSE 'ACCEPTER' END AS role,
             m.sender_user_id = $2::uuid AS last_message_from_me,

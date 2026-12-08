@@ -325,6 +325,14 @@ describe('CASES.md §3 / SAFETY.md §3.3 — the priority level is not shown to 
     });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.body).not.toMatch(/priority/);
+    // Chat waits for the requester's approval of the helper (R19.3).
+    const approved = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${requestId}/helper-approval`,
+      headers: { ...veteranHeaders, 'idempotency-key': randomUUID() },
+      payload: { decision: 'APPROVE' },
+    });
+    expect(approved.statusCode).toBe(200);
 
     for (const url of [
       `/api/v0/service-requests/${requestId}`,

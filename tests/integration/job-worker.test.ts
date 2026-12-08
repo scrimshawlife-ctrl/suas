@@ -26,9 +26,18 @@ import {
   publishConsentTemplateVersion,
   type DisclosureRequest,
 } from '../../src/consent/index.js';
-import { openCase } from '../../src/coordination/index.js';
+import {
+  acceptServiceRequest,
+  createServiceRequest,
+  decideHelperInTx,
+  executeServiceRequestCommand,
+  openCase,
+  ServiceRequestNotFoundError,
+  StaleRequestStateError,
+} from '../../src/coordination/index.js';
+import { releaseUnapprovedHelpers } from '../../src/coordination/helper-approval-timeout.js';
 import { withTransaction } from '../../src/db/index.js';
-import { createUser } from '../../src/identity/index.js';
+import { createUser, setUserCounty } from '../../src/identity/index.js';
 import { PostgresOutboxJobQueue } from '../../src/jobs/index.js';
 import { createFollowUp } from '../../src/settlement/index.js';
 import { ensurePublishedQv001, startCheckIn } from '../../src/signals/index.js';
@@ -331,6 +340,212 @@ describe('job-worker --once time-driven sweeps', () => {
       [subject],
     );
     expect(left.rows).toEqual([{ count: 1 }]);
+  });
+});
+
+describe('job-worker --once and the helper approval timeout (R19.3, answer 3d)', () => {
+  /** A Veteran's submitted request accepted by `helperId` `hoursAgo` hours ago. */
+  async function acceptedHoursAgo(
+    tenantId: string,
+    caseId: string,
+    veteranId: string,
+    helperId: string,
+    hoursAgo: number,
+  ): Promise<string> {
+    const created = await withTransaction(pool, (tx) =>
+      createServiceRequest(tx, {
+        tenantId,
+        caseId,
+        category: 'FOOD',
+        createdBy: veteranId,
+        actorType: 'VETERAN',
+        details: { meeting_place: 'Synthetic library steps' },
+      }),
+    );
+    const id = created.serviceRequestId;
+    await executeServiceRequestCommand(pool, {
+      tenantId,
+      serviceRequestId: id,
+      command: 'SUBMIT',
+      actorId: veteranId,
+      actorType: 'VETERAN',
+    });
+    await acceptServiceRequest(pool, {
+      tenantId,
+      serviceRequestId: id,
+      acceptedByUserId: helperId,
+    });
+    await pool.query(
+      `UPDATE service_requests SET accepted_at = now() - make_interval(hours => $2)
+        WHERE service_request_id = $1`,
+      [id, hoursAgo],
+    );
+    return id;
+  }
+
+  it('releases an accept unapproved for 24 hours in one pass, not a 23-hour or approved one', async () => {
+    const tenantId = syntheticTenantId();
+    const veteran = await newUser(tenantId, 'veteran');
+    const helper = await newUser(tenantId, 'helper');
+    for (const user of [veteran, helper]) {
+      await setUserCounty(pool, tenantId, user.userId, 'SANTA_CLARA');
+    }
+    const opened = await withTransaction(pool, (tx) =>
+      openCase(tx, {
+        tenantId,
+        veteranUserId: veteran.userId,
+        actorType: 'VETERAN',
+        actorId: veteran.userId,
+      }),
+    );
+    const caseId = opened.supportCase.caseId;
+    const accept = (hoursAgo: number) =>
+      acceptedHoursAgo(tenantId, caseId, veteran.userId, helper.userId, hoursAgo);
+    const lapsed = await accept(25);
+    const fresh = await accept(23);
+    const approved = await accept(25);
+    await withTransaction(pool, (tx) =>
+      decideHelperInTx(tx, {
+        tenantId,
+        serviceRequestId: approved,
+        veteranUserId: veteran.userId,
+        decision: 'APPROVE',
+      }),
+    );
+
+    await drainOnce();
+
+    const rows = await pool.query<{
+      service_request_id: string;
+      status: string;
+      accepted_by_user_id: string | null;
+    }>(
+      `SELECT service_request_id, status, accepted_by_user_id FROM service_requests
+        WHERE service_request_id = ANY($1)`,
+      [[lapsed, fresh, approved]],
+    );
+    const byId = new Map(rows.rows.map((row) => [row.service_request_id, row]));
+    // Back on the open list, as after a decline.
+    expect(byId.get(lapsed)).toMatchObject({ status: 'SUBMITTED', accepted_by_user_id: null });
+    expect(byId.get(fresh)).toMatchObject({
+      status: 'ACCEPTED',
+      accepted_by_user_id: helper.userId,
+    });
+    expect(byId.get(approved)).toMatchObject({
+      status: 'ACCEPTED',
+      accepted_by_user_id: helper.userId,
+    });
+
+    const thread = await pool.query(
+      `SELECT 1 FROM chat_threads WHERE service_request_id = $1 AND released_at IS NOT NULL`,
+      [lapsed],
+    );
+    expect(thread.rowCount).toBe(1);
+    // The System released it, not the Veteran; only the helper is told.
+    const audit = await pool.query<{ actor_type: string; payload: Record<string, unknown> }>(
+      `SELECT actor_type, payload FROM audit_events
+        WHERE event_type = 'SERVICE_REQUEST_RELEASED' AND target_id = $1`,
+      [lapsed],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]?.actor_type).toBe('SYSTEM');
+    expect(audit.rows[0]?.payload).not.toHaveProperty('released_by_user_id');
+    const notices = await pool.query<{ recipient_user_id: string; reason: string }>(
+      `SELECT recipient_user_id, reason FROM notifications WHERE subject_id = $1`,
+      [lapsed],
+    );
+    expect(notices.rows).toEqual([
+      { recipient_user_id: helper.userId, reason: 'service_request_helper_approval_expired' },
+    ]);
+
+    // A second pass finds nothing more to do.
+    await drainOnce();
+    expect(
+      (await pool.query(`SELECT 1 FROM notifications WHERE subject_id = $1`, [lapsed])).rowCount,
+    ).toBe(1);
+  });
+
+  /** A Veteran, a helper in their county, and the Veteran's open case. */
+  async function veteranHelperCase() {
+    const tenantId = syntheticTenantId();
+    const veteran = await newUser(tenantId, 'veteran');
+    const helper = await newUser(tenantId, 'helper');
+    for (const user of [veteran, helper]) {
+      await setUserCounty(pool, tenantId, user.userId, 'SANTA_CLARA');
+    }
+    const opened = await withTransaction(pool, (tx) =>
+      openCase(tx, {
+        tenantId,
+        veteranUserId: veteran.userId,
+        actorType: 'VETERAN',
+        actorId: veteran.userId,
+      }),
+    );
+    return { tenantId, veteran, helper, caseId: opened.supportCase.caseId };
+  }
+
+  const approvalOf = async (id: string) =>
+    (
+      await pool.query<{ status: string; accepted_by_user_id: string | null; approved: boolean }>(
+        `SELECT status, accepted_by_user_id, helper_approved_at IS NOT NULL AS approved
+           FROM service_requests WHERE service_request_id = $1`,
+        [id],
+      )
+    ).rows[0];
+
+  // Review of #391: the owner is re-checked under the row lock, not only by the route.
+  it('approves nothing when the decision names someone other than the requester', async () => {
+    const { tenantId, veteran, helper, caseId } = await veteranHelperCase();
+    const id = await acceptedHoursAgo(tenantId, caseId, veteran.userId, helper.userId, 1);
+    const decide = withTransaction(pool, (tx) =>
+      decideHelperInTx(tx, {
+        tenantId,
+        serviceRequestId: id,
+        veteranUserId: helper.userId,
+        decision: 'APPROVE',
+      }),
+    );
+    await expect(decide).rejects.toBeInstanceOf(ServiceRequestNotFoundError);
+    expect(await approvalOf(id)).toEqual({
+      status: 'ACCEPTED',
+      accepted_by_user_id: helper.userId,
+      approved: false,
+    });
+  });
+
+  // Review of #391: both take the request row lock, so one of them wins and the other changes nothing.
+  it('settles an APPROVE racing the timeout sweep one way only', async () => {
+    const { tenantId, veteran, helper, caseId } = await veteranHelperCase();
+    const id = await acceptedHoursAgo(tenantId, caseId, veteran.userId, helper.userId, 25);
+    const [decided, swept] = await Promise.allSettled([
+      withTransaction(pool, (tx) =>
+        decideHelperInTx(tx, {
+          tenantId,
+          serviceRequestId: id,
+          veteranUserId: veteran.userId,
+          decision: 'APPROVE',
+        }),
+      ),
+      releaseUnapprovedHelpers(pool),
+    ]);
+    if (swept.status === 'rejected') throw swept.reason;
+    const sweptThis = swept.value.released.some((item) => item.serviceRequestId === id);
+    if (decided.status === 'fulfilled') {
+      expect(sweptThis).toBe(false);
+      expect(await approvalOf(id)).toEqual({
+        status: 'ACCEPTED',
+        accepted_by_user_id: helper.userId,
+        approved: true,
+      });
+    } else {
+      expect(decided.reason).toBeInstanceOf(StaleRequestStateError);
+      expect(sweptThis).toBe(true);
+      expect(await approvalOf(id)).toEqual({
+        status: 'SUBMITTED',
+        accepted_by_user_id: null,
+        approved: false,
+      });
+    }
   });
 });
 

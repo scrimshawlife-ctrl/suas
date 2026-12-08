@@ -136,6 +136,13 @@ async function world() {
   const accepted = await submittedRequest(A.headers, caseA);
   const open = await submittedRequest(A.headers, caseA);
   await ok(send(P1.headers, 'POST', `/api/v0/service-requests/${accepted}/accept`), 'accept');
+  // Chat waits for the requester's approval of the helper (R19.3).
+  await ok(
+    send(A.headers, 'POST', `/api/v0/service-requests/${accepted}/helper-approval`, {
+      decision: 'APPROVE',
+    }),
+    'approve',
+  );
   const draft = await createDraft(pool(), {
     draftId: randomUUID(),
     tenantId,
