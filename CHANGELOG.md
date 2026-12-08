@@ -13,6 +13,10 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Removed
+
+- The public demo banner ("Demo site. Everything here is synthetic sample data…") on public web pages (R16.4, retired under R20.1, proposed in SUAS-specs and not released). `VITE_SUAS_PUBLIC_DEMO=enabled` still adds the sign-in acknowledgement (R16.3) and the noindex build; `isPublicDemo()` moves to `web/src/lib/public-demo.ts`.
+
 ### Added
 
 - Public demo retention and gates (R16.1, R16.5(b), released in SUAS-specs 0.11.0). On STAGING the `staging_demo_retention` worker sweep scrubs and soft-deletes every account that is not a registered fixture principal: after 7 days while the demo runs, at once when it is off. Each gets a `DELETION_REQUEST` Audit Event without the address, session revocation, and the address removed from `users`, `auth_challenges`, `notifications` and `trusted_contacts`; challenges with no account past 7 days and rate-limit windows older than 2 days are deleted. The licence review routes are fixture-only on STAGING like VA confirmation (`503 ID_VERIFICATION_UNAVAILABLE`, before an upload body is read). `/app` sign-in answers `503` during the demo. The per-address daily counter stores a keyed digest instead of the address.

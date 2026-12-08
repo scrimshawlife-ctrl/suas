@@ -6,8 +6,8 @@ interface ImportMetaEnv {
   /** API origin when the SPA and API are on different origins. Unset means same origin. */
   readonly VITE_SUAS_API_BASE_URL?: string;
   /**
-   * R16.4 (released in SUAS-specs 0.11.0): "enabled" shows the demo banner and sign-in
-   * acknowledgement.
+   * "enabled" shows the sign-in acknowledgement (R16.3, released in SUAS-specs 0.11.0) and makes
+   * the build noindex. The R16.4 banner is retired by proposed R20.1 (SUAS-specs, not released).
    */
   readonly VITE_SUAS_PUBLIC_DEMO?: string;
 }
