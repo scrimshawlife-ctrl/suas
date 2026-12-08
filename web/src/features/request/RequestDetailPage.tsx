@@ -81,7 +81,7 @@ export default function RequestDetailPage() {
           counterpartName={detail.counterpart_display_name}
           createdAt={detail.created_at}
           cancellable={canCancel(input)}
-          awaitingApproval={!detail.helper_approved}
+          helperApproved={detail.helper_approved}
         />
         <Card aria-labelledby="what-you-sent" className="flex flex-col gap-4">
           <h2 id="what-you-sent" className="flex items-center gap-3 text-20 font-bold">

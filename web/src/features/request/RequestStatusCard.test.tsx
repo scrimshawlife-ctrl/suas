@@ -32,7 +32,13 @@ function show(props: Partial<RequestStatusCardProps> & { card: RequestCard }) {
 
 describe('RequestStatusCard', () => {
   it('ACCEPTED names the person, offers Message and never Call', () => {
-    show({ card: 'ACCEPTED', status: 'ACCEPTED', counterpartName: 'Dee R.', cancellable: true });
+    show({
+      card: 'ACCEPTED',
+      status: 'ACCEPTED',
+      counterpartName: 'Dee R.',
+      cancellable: true,
+      helperApproved: true,
+    });
     expect(
       screen.getByRole('heading', { name: 'Dee R. accepted your request.' }),
     ).toBeInTheDocument();
@@ -49,7 +55,7 @@ describe('RequestStatusCard', () => {
       card: 'ACCEPTED',
       status: 'ACCEPTED',
       counterpartName: 'Dee R.',
-      awaitingApproval: true,
+      helperApproved: false,
     });
     expect(screen.getByText('Dee R. offered to help. Do you want them to?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
@@ -61,7 +67,7 @@ describe('RequestStatusCard', () => {
       card: 'ACCEPTED',
       status: 'ACCEPTED',
       counterpartName: 'Dee R.',
-      awaitingApproval: false,
+      helperApproved: true,
     });
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Message' })).toBeInTheDocument();

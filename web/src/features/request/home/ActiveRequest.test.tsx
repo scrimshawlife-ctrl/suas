@@ -46,6 +46,27 @@ describe('ActiveRequest', () => {
     expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument();
   });
 
+  it('shows no approval choice and no Message while the request read has not loaded', async () => {
+    // R19.3: an unknown approval must not read as approved, so nothing opens chat early.
+    get.mockReturnValue(new Promise(() => {}));
+    renderScreen(
+      <ActiveRequest
+        active={{
+          service_request_id: ID,
+          category: 'PEER_SUPPORT',
+          state: 'RESPONDER_ACCEPTED',
+          headline: 'Someone accepted your request.',
+          cancellable: true,
+        }}
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'Cancel request' })).toBeInTheDocument();
+    expect(get).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Decline/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Message' })).not.toBeInTheDocument();
+  });
+
   it('shows the matching track from active_qrf and a cancel while the read is still open', async () => {
     get.mockResolvedValue({ data: detail('MATCHING') });
     renderScreen(

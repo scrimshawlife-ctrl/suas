@@ -25,8 +25,11 @@ export interface RequestStatusCardProps {
   /** ISO time the request was recorded. */
   createdAt?: string | undefined;
   cancellable: boolean;
-  /** The person who accepted waits for the requester's approval (R19.3). */
-  awaitingApproval?: boolean | undefined;
+  /**
+   * The requester approved the person who accepted (R19.3). undefined while unknown (the request
+   * read has not loaded), which shows neither the approval choice nor Message.
+   */
+  helperApproved?: boolean | undefined;
 }
 
 /** The home card's title: the QRF name for peer support, the category's own label otherwise. */
@@ -99,7 +102,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
     counterpartName,
     createdAt,
     cancellable,
-    awaitingApproval,
+    helperApproved,
   } = props;
   const copy = cardCopy(card, counterpartName);
   const home = variant === 'home';
@@ -155,8 +158,12 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
         {confirmed ? <p className="font-bold">You confirmed this request is done.</p> : null}
       </div>
 
-      {accepted && status === 'ACCEPTED' && awaitingApproval === true ? (
-        <ApproveHelper requestId={requestId} helperName={counterpartName} />
+      {accepted && status === 'ACCEPTED' && helperApproved !== undefined ? (
+        <ApproveHelper
+          requestId={requestId}
+          helperName={counterpartName}
+          approved={helperApproved}
+        />
       ) : null}
 
       {showTrack ? (
@@ -187,7 +194,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
       <div className="flex flex-wrap items-center gap-3">
         {fulfilled ? <ConfirmDone requestId={requestId} /> : null}
         {/* R19.3: chat opens once the requester approves the helper. */}
-        {accepted && awaitingApproval !== true ? (
+        {accepted && helperApproved === true ? (
           <Button href={paths.chatThread(requestId)} icon={<ChatIcon />}>
             Message
           </Button>
