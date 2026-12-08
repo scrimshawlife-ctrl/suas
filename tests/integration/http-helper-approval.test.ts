@@ -448,6 +448,39 @@ describe('helper approval (R19.3)', () => {
     });
   });
 
+  it('serializes a START and a DECLINE sent together: one wins and the request matches it', async () => {
+    // Both take the request row lock; the loser sees the winner's state, whichever order runs.
+    // A START that loses is refused by the access check (404), the holder recheck in its
+    // transaction (403) or the state check under the lock (409); none of them changes anything.
+    for (let round = 0; round < 4; round += 1) {
+      const { vet, holder, id } = await acceptedRide();
+      expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+      const [started, declined] = await Promise.all([
+        command(holder, id, 'START'),
+        decide(vet, id, 'DECLINE'),
+      ]);
+      expect([started.statusCode, declined.statusCode].filter((code) => code === 200)).toHaveLength(
+        1,
+      );
+      if (started.statusCode === 200) {
+        expect(declined.statusCode).toBe(409);
+        expect(declined.json().error.code).toBe('STALE_STATE');
+        expect((await detail(holder, id)).json()).toMatchObject({
+          status: 'IN_PROGRESS',
+          helper_approved: true,
+        });
+      } else {
+        expect([403, 404, 409]).toContain(started.statusCode);
+        expect((await detail(vet, id)).json()).toMatchObject({
+          status: 'SUBMITTED',
+          helper_approved: false,
+          counterpart_display_name: null,
+        });
+        expect((await detail(holder, id)).statusCode).toBe(404);
+      }
+    }
+  });
+
   it('unapproved helper cannot free a cap slot', async () => {
     const tenantId = randomUUID();
     const vet = await veteranWithCase(tenantId);
