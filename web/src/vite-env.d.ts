@@ -7,7 +7,7 @@ interface ImportMetaEnv {
   readonly VITE_SUAS_API_BASE_URL?: string;
   /**
    * "enabled" shows the sign-in acknowledgement (R16.3, released in SUAS-specs 0.11.0) and makes
-   * the build noindex. The R16.4 banner is retired by proposed R20.1 (SUAS-specs, not released).
+   * the build noindex. The R16.4 banner is retired by proposed R20.1 (D-074, SUAS-specs, not released).
    */
   readonly VITE_SUAS_PUBLIC_DEMO?: string;
 }

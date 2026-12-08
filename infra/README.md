@@ -473,7 +473,7 @@ not set yet. **Build the SPA for staging before deploying the web stack:**
 `web npm run check` produces has no API URL and is wrong for deployment. With the backend deployed with
 `-c publicDemo=true`, also set `VITE_SUAS_PUBLIC_DEMO=enabled` so the web app asks for the acknowledgement the API
 then requires (R16.3, released in SUAS-specs 0.11.0) and the build is noindex. The flag no longer shows a demo banner:
-R16.4's banner is retired under R20.1 (proposed in SUAS-specs, not released).
+R16.4's banner is retired under R20.1 (D-074, proposed in SUAS-specs, not released).
 
 ## Deploy order (not done yet)
 
