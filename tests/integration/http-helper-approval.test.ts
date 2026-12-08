@@ -470,3 +470,70 @@ describe('helper approval (R19.3)', () => {
     expect(fourth.json().error.code).toBe('HELPER_ACCEPT_LIMIT');
   });
 });
+
+/**
+ * Option C (the owner's review on #391): 0028 approves no hold that predates it. These rows stand
+ * in for one: an accept moved past ACCEPTED without an approval, as it could before 0028. Each
+ * one must still have a way to move on.
+ */
+describe('holds from before 0028, left unapproved (option C)', () => {
+  /** An accepted ride moved straight to `status`, with no approval recorded. */
+  async function legacyHold(status: 'IN_PROGRESS' | 'FULFILLED') {
+    const ride = await acceptedRide();
+    await appPool(app).query(
+      `UPDATE service_requests SET status = $2::suas_service_request_status
+        WHERE service_request_id = $1 AND helper_approved_at IS NULL`,
+      [ride.id, status],
+    );
+    return ride;
+  }
+
+  it('IN_PROGRESS: FULFILL waits for an approval that cannot come, and the Veteran can cancel', async () => {
+    const { vet, holder, id } = await legacyHold('IN_PROGRESS');
+
+    const fulfil = await command(holder, id, 'FULFILL');
+    expect(fulfil.statusCode).toBe(409);
+    expect(fulfil.json().error.code).toBe('HELPER_NOT_APPROVED');
+    // R8.5: a helper releases only an ACCEPTED request, approved or not.
+    const release = await command(holder, id, 'RELEASE', { reason: 'busy' });
+    expect(release.statusCode).toBe(409);
+    expect(release.json().error.code).toBe('ILLEGAL_TRANSITION');
+    // R19.3: the Veteran approves only while ACCEPTED.
+    const approve = await decide(vet, id, 'APPROVE');
+    expect(approve.statusCode).toBe(409);
+    expect(approve.json().error.code).toBe('STALE_STATE');
+    // Unapproved, so the helper still sees no meeting place or name, and nobody can chat.
+    expect((await detail(holder, id)).json()).toMatchObject({
+      status: 'IN_PROGRESS',
+      helper_approved: false,
+      meeting_place: null,
+      destination: null,
+      counterpart_display_name: null,
+    });
+    for (const who of [holder, vet]) {
+      const chat = await app.server.inject({
+        method: 'GET',
+        url: `/api/v0/service-requests/${id}/chat/messages`,
+        headers: who.headers,
+      });
+      expect(chat.statusCode).toBe(409);
+      expect(chat.json().error.code).toBe('HELPER_NOT_APPROVED');
+    }
+
+    // The way out: IN_PROGRESS -> CANCELLED is the Veteran's.
+    const cancel = await command(vet, id, 'CANCEL', { reason: 'Plans changed' });
+    expect(cancel.statusCode).toBe(200);
+    expect(cancel.json().status).toBe('CANCELLED');
+  });
+
+  it('FULFILLED: the Veteran confirms and the holder closes without an approval', async () => {
+    const { vet, holder, id } = await legacyHold('FULFILLED');
+
+    const confirm = await command(vet, id, 'CONFIRM');
+    expect(confirm.statusCode).toBe(200);
+    expect(confirm.json().status).toBe('CONFIRMED');
+    const close = await command(holder, id, 'CLOSE');
+    expect(close.statusCode).toBe(200);
+    expect(close.json().status).toBe('CLOSED');
+  });
+});
