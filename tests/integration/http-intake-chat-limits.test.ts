@@ -240,6 +240,31 @@ describe('chat send limit (R19.9)', () => {
     expect(await stored(id)).toBe(SENDS);
   });
 
+  // Review of #388: fixed windows allow up to 2x the limit across a boundary (CHANGELOG residual).
+  // Pins that a spent previous window does not carry over, so a sliding window is a deliberate change.
+  it(`allows a fresh ${SENDS} after a window boundary, whatever the previous window spent`, async () => {
+    await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
+    const { requester, id } = await chatScenario();
+    const subject = rateLimitSubject(
+      TEST_SESSION_SECRET,
+      CHAT_SEND_RATE_LIMIT.bucket,
+      `${requester.tenantId}:${requester.userId}`,
+    );
+    await pool().query(
+      `INSERT INTO auth_rate_limits (bucket, subject, window_start, count)
+       VALUES ($1, $2, to_timestamp((floor(extract(epoch FROM now()) / $3) - 1) * $3), $4)`,
+      [CHAT_SEND_RATE_LIMIT.bucket, subject.key, CHAT_SEND_RATE_LIMIT.windowSeconds, SENDS],
+    );
+    for (let i = 0; i < SENDS; i += 1) {
+      expect((await say(requester, id, `next window ${i}`)).statusCode).toBe(201);
+    }
+    const limited = await say(requester, id, 'one too many');
+    expect(limited.statusCode).toBe(429);
+    expectRetryAfter(limited.headers['retry-after'], CHAT_SEND_RATE_LIMIT.windowSeconds);
+    expect(await counted(CHAT_SEND_RATE_LIMIT.bucket, requester)).toBe(2 * SENDS);
+    expect(await stored(id)).toBe(SENDS);
+  });
+
   it('replay does not consume: a repeated Idempotency-Key replays even past the limit', async () => {
     await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
     const { requester, helper, id } = await chatScenario();
