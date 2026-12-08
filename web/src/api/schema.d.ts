@@ -896,7 +896,7 @@ export interface paths {
         put?: never;
         /**
          * Accept an open service request (first accept wins)
-         * @description Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. The accepter then runs START, FULFILL; the requester runs CONFIRM.
+         * @description Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. A helper who already holds 3 requests they can still move (ACCEPTED or IN_PROGRESS) gets 409 HELPER_ACCEPT_LIMIT (proposal R19.2). The accepter then runs START, FULFILL; the requester runs CONFIRM.
          */
         post: operations["acceptServiceRequest"];
         delete?: never;
@@ -4756,7 +4756,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
-            /** @description ALREADY_CLAIMED: someone else accepted first. HELPER_ACCEPT_LIMIT: the caller already holds 3 requests in ACCEPTED or IN_PROGRESS in their cases' current cycles (FULFILLED, CONFIRMED and ESCALATED do not count); proposal R19.2 / D-068, not released. */
+            /** @description Two distinct refusals, told apart by error.code. (1) ALREADY_CLAIMED: someone else accepted this request first; nothing is written. (2) HELPER_ACCEPT_LIMIT: the caller already holds 3 requests in ACCEPTED or IN_PROGRESS in their cases' current cycles (FULFILLED, CONFIRMED and ESCALATED do not count), so they must mark one done or release it first; nothing is written. Proposal R19.2 / D-068, not released. */
             409: {
                 headers: {
                     [name: string]: unknown;
