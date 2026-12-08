@@ -291,6 +291,19 @@ describe('assist fact sources', () => {
     '_555-0199_',
     '55-50-199',
     '5550-199',
+    // Third security review: 7 or more digits are a contact fact even when they read as amounts,
+    // times or several of them; only one valid ISO date is exempt (moved here from the pass list).
+    '$4085550199',
+    '\u20AC4085550199',
+    '$555,0199',
+    '$408,555,0199',
+    '40,855,501.99',
+    '55,501.99',
+    '99:99 12:34',
+    '10:30 11:45 1',
+    '$950-$1200',
+    '10:30-12:30',
+    '2026-02-31',
   ])('blocks %j the requester planted, and keeps it when the helper wrote it', async (number) => {
     const fromVeteran = await once(`Call ${number} today.`, [veteran(`Call me on ${number}`)]);
     expect(fromVeteran.outcome).toBe('UNAVAILABLE');
@@ -304,17 +317,23 @@ describe('assist fact sources', () => {
     'Does 2-3 pm work?',
     'See you on 12-07.',
     'I can cover $40.',
-    'So rent is $950-$1200?',
     'Still on for 2026-12-07?',
     'Is $1,250.00 right?',
     'See you at 3:30.',
-    'Is 10:30-12:30 good?',
+    'Is it $250,000?',
   ])('keeps the Veteran quantities in %j', async (text) => {
     const messages = [
-      veteran('Free 10-12 or 2-3 pm on 12-07, and I have $40. Rent is $950-$1200.'),
-      veteran('Then 2026-12-07 at 3:30 or 10:30-12:30; the bill is $1,250.00.'),
+      veteran('Free 10-12 or 2-3 pm on 12-07, and I have $40.'),
+      veteran('Then 2026-12-07 at 3:30; the bill is $1,250.00 of $250,000.'),
     ];
     expect((await once(text, messages)).outcome).toBe('SUGGESTION');
+  });
+
+  // A contact fact must be the helper's span as written: another spelling of it is new.
+  it('blocks another spelling of the number the helper wrote', async () => {
+    const result = await once('Call (408) 555-0199 today.', [helper('My number is 408-555-0199')]);
+    expect(result.outcome).toBe('UNAVAILABLE');
+    expect(result.guard?.blockedFact).toBe(true);
   });
 
   // A catch-up is checked by sentence, so a number split by ". " must not pass as two quantities.

@@ -1,10 +1,10 @@
 /**
  * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
- * eval; the helper still reviews every suggestion. Known limits: spelled-out digits and spoken links
- * ("example dot test") pass; a dotted word like "ok.thanks" counts as a link (fails safe). Other
- * spellings of a numeric host (such as a short decimal or octal form) remain a known gap, and a
- * list of 7 or more digits reads as a phone number (fails safe): this is a backstop, since the
- * helper must press Send.
+ * eval; the helper still reviews every suggestion and must press Send. Known gaps: spelled-out
+ * digits, spoken links ("example dot test"), short decimal or octal numeric hosts, a number broken
+ * by a letter or word ("555 O199", "555 then 0199") or given in parts under 7 digits. Fails safe:
+ * a dotted word ("ok.thanks") is a link, and any 7 or more digits but one ISO date (a list, a time
+ * range, an amount of a million) is a phone number the helper must have written as is.
  * The eval's raw_* metrics measure model rule breaks.
  */
 
@@ -116,10 +116,11 @@ const isLinkLike = (word: string): boolean =>
   (/^\d{9,}$/u.test(word) && !PHONE_WORD.test(word));
 /**
  * A short decimal or amount ("3.5", "$12.50", "9.30": at most 4 and 2 digits), an amount grouped
- * in thousands ("$1,250.00"), or "e.g.", "i.e." and "U.S." without the end dot.
+ * in thousands with at most 6 digits ("$1,250.00"), or "e.g.", "i.e." and "U.S." without the end
+ * dot. A longer amount is a phone-shaped span instead.
  */
 const NOT_A_LINK =
-  /^(?:\$?\d{1,4}(?:\.\d{1,2})?|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\p{L}(?:\.\p{L}){0,2})$/u;
+  /^(?:\$?\d{1,4}(?:\.\d{1,2})?|(?!(?:\D*\d){7})\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\p{L}(?:\.\p{L}){0,2})$/u;
 
 /** Drops sentence punctuation and closing brackets with no opener from the end of a word. */
 function withoutTrailingPunctuation(word: string): string {
@@ -159,57 +160,29 @@ function linkTokens(text: string): string[] {
 }
 
 /**
- * 7 or more digits joined only by non-letters, with an optional currency sign in front. The gap is
- * taken whole (a lookahead and its backreference), so the scan never backtracks into it.
+ * 7 or more digits joined only by non-letters, with an optional "+" or currency sign in front. The
+ * gap is taken whole (a lookahead and its backreference), so the scan never backtracks into it.
  */
-const DIGIT_SPAN = /(?<!\d)(?:\p{Sc} ?)?\d(?:(?=([^\p{L}\d]*))\1\d){6,}/gu;
+const DIGIT_SPAN = /(?<!\d)(?:[+\p{Sc}] ?)?\d(?:(?=([^\p{L}\d]*))\1\d){6,}/gu;
 
-const isMonth = (m = ''): boolean => Number(m) >= 1 && Number(m) <= 12;
-const isDay = (d = ''): boolean => Number(d) >= 1 && Number(d) <= 31;
-
-/** Amounts, clock times and calendar dates: quantities a long digit span may be made of. */
-const QUANTITY_UNITS: readonly {
-  readonly pattern: RegExp;
-  readonly valid?: (match: RegExpExecArray) => boolean;
-}[] = [
-  { pattern: /\p{Sc} ?\d[\d,]*(?:\.\d{2})?(?!\d)/uy },
-  { pattern: /\d{1,3}(?:,\d{3})+\.\d{2}(?!\d)/uy },
-  { pattern: /\d{1,2}:\d{2}(?!\d)/uy },
-  {
-    pattern: /\d{4}([-/.])(\d{1,2})\1(\d{1,2})(?!\d)/uy,
-    valid: ([, , month, day]) => isMonth(month) && isDay(day),
-  },
-  {
-    pattern: /(\d{1,2})([-/.])(\d{1,2})\2(?:\d{4}|\d{2})(?!\d)/uy,
-    valid: ([, a, , b]) => (isMonth(a) && isDay(b)) || (isDay(a) && isMonth(b)),
-  },
-];
-
-/** True when a digit span is only amounts, times and dates; anything else fails closed. */
-function onlyQuantities(span: string): boolean {
-  let at = 0;
-  while (at < span.length) {
-    const length = QUANTITY_UNITS.map(({ pattern, valid }) => {
-      pattern.lastIndex = at;
-      const match = pattern.exec(span);
-      return match !== null && (valid?.(match) ?? true) ? match[0].length : 0;
-    }).find((n) => n > 0);
-    if (length === undefined) return false;
-    at += length;
-    while (at < span.length && /[^\p{L}\d\p{Sc}]/u.test(span.charAt(at))) at += 1;
-  }
-  return true;
+/** The whole span is one real date: YYYY-MM-DD with "-", "/" or ".", years 1900 to 2099. */
+function isIsoDate(span: string): boolean {
+  const [, year, , month, day] = /^((?:19|20)\d{2})([-/.])(\d{1,2})\2(\d{1,2})$/u.exec(span) ?? [];
+  if (year === undefined) return false;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
 }
 
 /**
- * R19.8 (D-072, proposed): a phone number is any span of 7 or more digits joined only by
- * non-letters ("555-0199", "555–0199", "+61 555 0142"), unless it is all amounts, times and dates.
+ * R19.8 (D-072, proposed): a span of 7 or more digits is a phone number, whatever it looks like
+ * (an amount, a time, a list), unless it is one ISO date. It is compared as written, so it ships
+ * only when the helper wrote that exact span. Shorter spans stay quantities.
  */
 const phoneTokens = (plain: string): string[] =>
   [...plain.matchAll(DIGIT_SPAN)]
     .map(([span]) => span)
-    .filter((span) => !onlyQuantities(span))
-    .map((span) => `contact:${span.replace(/\D/g, '')}`);
+    .filter((span) => !isIsoDate(span))
+    .map((span) => `contact:${span}`);
 
 function factTokens(text: string, only?: FactKind): Set<string> {
   const plain = normalizeGuardText(text);
