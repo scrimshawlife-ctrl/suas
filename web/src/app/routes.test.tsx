@@ -63,7 +63,10 @@ const screens: { path: string; title: string }[] = [
   { path: '/admin/mfa', title: 'Confirm it is you · SUAS' },
 ];
 
-function renderAt(path: string, { signedIn = true }: { signedIn?: boolean } = {}) {
+function renderAt(
+  path: string | { pathname: string; state: unknown },
+  { signedIn = true }: { signedIn?: boolean } = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (signedIn) {
     tokenStore.setToken('tok', { mfaElevated: true });
@@ -153,6 +156,16 @@ describe('public demo build', () => {
     renderAt('/sign-in', { signedIn: false });
     const ack = await screen.findByRole('checkbox', { name: /I understand this is a demo/ });
     expect(ack).toHaveAttribute('name', 'demo_acknowledged');
+    expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
+    expect(screen.queryByText(/Demo site\./)).toBeNull();
+  });
+
+  it('shows no demo banner on the code entry page', async () => {
+    renderAt(
+      { pathname: '/sign-in/code', state: { email: 'marcus@example.invalid' } },
+      { signedIn: false },
+    );
+    expect(await screen.findByLabelText('6-digit code')).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
     expect(screen.queryByText(/Demo site\./)).toBeNull();
   });
