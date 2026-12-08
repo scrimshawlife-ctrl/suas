@@ -122,6 +122,40 @@ describe('RequestDetailPage helper approval (R19.3)', () => {
     expect(second.headers['Idempotency-Key']).not.toBe(first.headers['Idempotency-Key']);
   });
 
+  it('renews the key after a decline, so the same decision for the next helper is a new request', async () => {
+    // Same body twice: only the renewal after a success can tell the two DECLINEs apart.
+    let declines = 0;
+    get.mockImplementation((path: string) =>
+      path === '/api/v0/veterans/me'
+        ? Promise.resolve({ data: { active_qrf: null, categories: [] } })
+        : Promise.resolve({
+            data: detail('REQUESTER', {
+              helper_approved: false,
+              counterpart_display_name: declines === 0 ? 'Marcus T.' : 'Dee R.',
+            }),
+          }),
+    );
+    post.mockImplementation(() => {
+      declines += 1;
+      return Promise.resolve({ data: { service_request_id: ID, helper_approved: false } });
+    });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await screen.findByText('Marcus T. offered to help. Do you want them to?');
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await screen.findByText('Dee R. offered to help. Do you want them to?');
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(post).toHaveBeenCalledTimes(2);
+    const [first, second] = post.mock.calls.map(
+      (call) => call[1] as { body: unknown; headers: Record<string, string> },
+    ) as [
+      { body: unknown; headers: Record<string, string> },
+      { body: unknown; headers: Record<string, string> },
+    ];
+    expect(first.body).toEqual({ decision: 'DECLINE' });
+    expect(second.body).toEqual({ decision: 'DECLINE' });
+    expect(second.headers['Idempotency-Key']).not.toBe(first.headers['Idempotency-Key']);
+  });
+
   it('offers no decline once the approved helper has started (IN_PROGRESS)', async () => {
     backend('REQUESTER', { status: 'IN_PROGRESS', helper_approved: true });
     renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
