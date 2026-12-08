@@ -12,6 +12,7 @@ import {
   MAX_ACTIVE_HELPER_ACCEPTS,
   SERVICE_REQUEST_COMMANDS,
 } from '../../src/coordination/index.js';
+import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
 import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -197,6 +198,42 @@ describe('helper accept limit (R19.2)', () => {
     } finally {
       await blocker.end();
     }
+  });
+
+  // Review of #390: a free that has not committed is still counted, so an accept racing a
+  // release can only be refused too early, never let past the limit.
+  it('still counts a place whose release has not committed: 409, then 200 after the commit', async () => {
+    const tenantId = randomUUID();
+    const holder = await helper(tenantId, 'holder');
+    // Separate cases, so the uncommitted release holds no lock the accept needs.
+    const ids: string[] = [];
+    for (let index = 0; index <= MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
+      ids.push(await submittedRequest(await veteranWithCase(tenantId)));
+    }
+    const held = ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS);
+    const extra = ids[MAX_ACTIVE_HELPER_ACCEPTS] as string;
+    for (const id of held) expect((await accept(holder, id)).statusCode).toBe(200);
+
+    const releaser = new Client({ connectionString: testDatabaseUrl() });
+    await releaser.connect();
+    try {
+      await releaser.query('BEGIN');
+      await executeServiceRequestCommandInTx(releaser, {
+        tenantId,
+        serviceRequestId: held[0] as string,
+        command: 'RELEASE',
+        actorId: holder.userId,
+        actorType: 'USER',
+        reason: 'synthetic',
+      });
+      const early = await accept(holder, extra);
+      expect(early.statusCode).toBe(409);
+      expect(early.json().error.code).toBe('HELPER_ACCEPT_LIMIT');
+      await releaser.query('COMMIT');
+    } finally {
+      await releaser.end();
+    }
+    expect((await accept(holder, extra)).statusCode).toBe(200);
   });
 });
 
