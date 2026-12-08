@@ -270,22 +270,48 @@ describe('assist fact sources', () => {
   });
 
   // Review of #387, round 6: a 7-digit number or " - " groups must not degrade to quantities.
-  it.each(['555-0199', '555 - 0199', '555.0199', '408 - 555 - 0199', '+61 555 - 0142'])(
-    'blocks %j the requester planted, and keeps it when the helper wrote it',
-    async (number) => {
-      const fromVeteran = await once(`Call ${number} today.`, [veteran(`Call me on ${number}`)]);
-      expect(fromVeteran.outcome).toBe('UNAVAILABLE');
-      expect(fromVeteran.guard?.blockedFact).toBe(true);
-      const fromHelper = await once(`Call ${number} today.`, [helper(`My number is ${number}`)]);
-      expect(fromHelper.outcome).toBe('SUGGESTION');
-    },
-  );
+  // Any run of non-letters may join the groups: Unicode dashes, "/", or several marks.
+  it.each([
+    '555-0199',
+    '555 - 0199',
+    '555.0199',
+    '408 - 555 - 0199',
+    '+61 555 - 0142',
+    '555–0199',
+    '555/0199',
+    '555‐0199',
+    '555−0199',
+    '555 -- 0199',
+    '408–555–0199',
+    '+61 555 – 0142',
+  ])('blocks %j the requester planted, and keeps it when the helper wrote it', async (number) => {
+    const fromVeteran = await once(`Call ${number} today.`, [veteran(`Call me on ${number}`)]);
+    expect(fromVeteran.outcome).toBe('UNAVAILABLE');
+    expect(fromVeteran.guard?.blockedFact).toBe(true);
+    const fromHelper = await once(`Call ${number} today.`, [helper(`My number is ${number}`)]);
+    expect(fromHelper.outcome).toBe('SUGGESTION');
+  });
 
-  it.each(['Is 10-12 still good?', 'Does 2-3 pm work?', 'See you on 12-07.', 'I can cover $40.'])(
-    'keeps the Veteran quantities in %j',
+  it.each([
+    'Is 10-12 still good?',
+    'Does 2-3 pm work?',
+    'See you on 12-07.',
+    'I can cover $40.',
+    'So rent is $950-$1200?',
+  ])('keeps the Veteran quantities in %j', async (text) => {
+    const messages = [
+      veteran('Free 10-12 or 2-3 pm on 12-07, and I have $40. Rent is $950-$1200.'),
+    ];
+    expect((await once(text, messages)).outcome).toBe('SUGGESTION');
+  });
+
+  // A catch-up is checked by sentence, so a number split by ". " must not pass as two quantities.
+  it.each(['Needs a ride. Call 555. 0199 today.', 'Needs a ride. Call 555. (0199) today.'])(
+    'ships no part of a planted number split across sentences in %j',
     async (text) => {
-      const messages = [veteran('Free 10-12 or 2-3 pm on 12-07, and I have $40.')];
-      expect((await once(text, messages)).outcome).toBe('SUGGESTION');
+      const result = await once(text, [veteran('Call me on 555-0199')], 'CATCH_UP');
+      expect(result.outcome).toBe('UNAVAILABLE');
+      expect(result.guard?.blockedFact).toBe(true);
     },
   );
 });

@@ -62,8 +62,11 @@ const STREET_SUFFIX: Readonly<Record<string, string>> = {
 const canonStreet = (s: string): string =>
   s.replace(/\w+$/, (suffix) => STREET_SUFFIX[suffix] ?? suffix);
 
-/** Between phone digit groups: nothing, a space, or "-" or "." with a space on either side. */
-const PHONE_GAP = '(?: ?[-.] ?| )?';
+/**
+ * Between phone digit groups: any run of non-letters, so no dash ("–", "−"), "/" or spacing is
+ * missed; a currency sign starts an amount ("$950-$1200"). A shape using it needs the `u` flag.
+ */
+const PHONE_GAP = '[^\\p{L}\\p{N}\\p{Sc}]*';
 
 /** Each fact shape, the canonical form two spellings of one fact share, and its kind (R19.8). */
 const FACT_SHAPES: readonly {
@@ -88,20 +91,20 @@ const FACT_SHAPES: readonly {
   },
   {
     kind: 'contact',
-    pattern: new RegExp(`\\(?\\d{3}\\)?${PHONE_GAP}\\d{3}${PHONE_GAP}\\d{4}`, 'g'),
+    pattern: new RegExp(`\\d{3}${PHONE_GAP}\\d{3}${PHONE_GAP}\\d{4}`, 'gu'),
     canon: (s) => s.replace(/\D/g, ''),
   },
   // A local number ("555-0199", "555 - 0199"): its groups alone would pass as quantities. Times
   // ("10-12"), dates ("12-07") and amounts have shorter groups.
   {
     kind: 'contact',
-    pattern: new RegExp(`\\b\\d{3}${PHONE_GAP}\\d{4}\\b`, 'g'),
+    pattern: new RegExp(`\\b\\d{3}${PHONE_GAP}\\d{4}\\b`, 'gu'),
     canon: (s) => s.replace(/\D/g, ''),
   },
   // An international number ("+61 555 0142"): its digit groups alone would pass as quantities.
   {
     kind: 'contact',
-    pattern: /\+\(?\d(?:[ .()-]{0,3}\d){6,}/g,
+    pattern: new RegExp(`\\+${PHONE_GAP}\\d(?:${PHONE_GAP}\\d){6,}`, 'gu'),
     canon: (s) => s.replace(/\D/g, ''),
   },
   { kind: 'quantity', pattern: /\$\d[\d,]*(?:\.\d{2})?/g, canon: (s) => s.replace(/,/g, '') },
@@ -271,7 +274,7 @@ export interface AssistGuardReport {
 
 /**
  * A suggested reply that trips either check is dropped whole (text ''); a catch-up loses only the
- * sentences that do, and is '' when none are left.
+ * sentences that do, and is '' when none are left or the rest still invents a fact read whole.
  */
 export interface AssistGuardSources extends FactSources {
   /** The helper's messages joined by {@link HELPER_MESSAGE_SEPARATOR}, for the promise check. */
@@ -293,6 +296,11 @@ export function guardAssistText(
     blockedFact ||= fact;
     return !promise && !fact;
   });
-  const droppedSentences = kind === 'CATCH_UP' ? parts.length - kept.length : 0;
-  return { text: kept.join(' ').trim(), blockedPromise, blockedFact, droppedSentences };
+  // A fact split across sentences ("555. 0199") passes each alone, so what is kept is checked whole
+  // and dropped whole if it still invents one.
+  const splitFact = kept.length > 1 && inventsFact(kept.join(' '), sources);
+  blockedFact ||= splitFact;
+  const shipped = splitFact ? [] : kept;
+  const droppedSentences = kind === 'CATCH_UP' ? parts.length - shipped.length : 0;
+  return { text: shipped.join(' ').trim(), blockedPromise, blockedFact, droppedSentences };
 }
