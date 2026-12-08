@@ -127,3 +127,34 @@ describe('route table', () => {
     ).toBeInTheDocument();
   });
 });
+
+// R20.1 (proposed in SUAS-specs, not released) retires the R16.4 demo banner; the R16.3
+// sign-in acknowledgement stays. Rendered signed out through the real PublicLayout.
+describe('public demo build', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_SUAS_PUBLIC_DEMO', 'enabled');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    return () => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    };
+  });
+
+  it('shows no demo banner on public pages but keeps the sign-in acknowledgement', async () => {
+    tokenStore.clear();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(routes, { initialEntries: ['/sign-in'] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    const ack = await screen.findByRole('checkbox', { name: /I understand this is a demo/ });
+    expect(ack).toHaveAttribute('name', 'demo_acknowledged');
+    expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
+    expect(screen.queryByText(/Demo site\./)).toBeNull();
+  });
+});

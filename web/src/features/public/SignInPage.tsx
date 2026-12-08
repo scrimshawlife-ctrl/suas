@@ -5,7 +5,7 @@ import { useSessionToken } from '../../api/token-store';
 import { getMode, setMode } from '../../app/mode-store';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { isPublicDemo } from '../../components/DemoBanner';
+import { isPublicDemo } from '../../lib/public-demo';
 import { AlertCircleIcon } from '../../components/icons';
 import { Page } from '../../components/Page';
 import { RadioCardGroup } from '../../components/RadioCardGroup';
