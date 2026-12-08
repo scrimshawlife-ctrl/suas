@@ -42,6 +42,7 @@ export {
   type ChatMessagePage,
 } from './messages.js';
 export {
+  CHAT_SEND_RATE_LIMIT,
   pushPayload,
   pushToCounterpart,
   sendChatMessage,
