@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { tokenStore } from '../../api/token-store';
+import { REQUEST_POLL_MS } from '../../app/poll-intervals';
+import { AWAITING_APPROVAL_MESSAGE } from './case-logic';
 import CasePage from './CasePage';
 
 const client = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
@@ -26,6 +28,7 @@ const detail = (status = 'ACCEPTED') => ({
   widened: false,
   county: 'SANTA_CLARA',
   counterpart_display_name: 'Marcus T.',
+  helper_approved: true,
 });
 
 type Reply = { data: unknown } | Error;
@@ -275,6 +278,72 @@ describe('Progress step', () => {
     await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('That did not go through. Try again.')).toBeNull();
     expect(screen.queryByText("That didn't save. Try again.")).toBeNull();
+  });
+
+  it('waits for the requester to approve: no start, and says why', async () => {
+    replies.detail = {
+      data: {
+        ...detail(),
+        helper_approved: false,
+        meeting_place: null,
+        counterpart_display_name: null,
+      },
+    };
+    renderCase();
+    expect(
+      await screen.findByText(
+        "Waiting for the Veteran to approve you. You'll see where to meet once they do.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "I've started helping" })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Release this request' })).toBeInTheDocument();
+    expect(screen.queryByText('Where to meet')).toBeNull();
+    // No chat until approval (R19.3, answer 3b).
+    expect(screen.queryByRole('link', { name: /Open chat/ })).toBeNull();
+  });
+
+  it('leaves the waiting state on the next poll once the Veteran approves', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies.detail = {
+        data: { ...detail(), helper_approved: false, meeting_place: null },
+      };
+      renderCase();
+      await screen.findByText(AWAITING_APPROVAL_MESSAGE);
+
+      // The app does not refetch on focus, so only the poll can bring the approval in.
+      replies.detail = { data: detail() };
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS));
+      expect(await screen.findByRole('button', { name: "I've started helping" })).toBeVisible();
+      expect(screen.getByRole('link', { name: /Open chat/ })).toBeInTheDocument();
+      expect(screen.queryByText(AWAITING_APPROVAL_MESSAGE)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A decline or the 24-hour release ends the helper's access; the last good answer still says
+  // "waiting", so the poll must stop on the error rather than read that 404 every 15 seconds.
+  it('stops polling once a decline turns the request into not found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies.detail = {
+        data: { ...detail(), helper_approved: false, meeting_place: null },
+      };
+      renderCase();
+      await screen.findByText(AWAITING_APPROVAL_MESSAGE);
+
+      replies.detail = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS));
+      await screen.findByRole('heading', { name: "We couldn't find that request." });
+      const detailReads = () =>
+        client.GET.mock.calls.filter(([path]) => path === '/api/v0/service-requests/{id}').length;
+      const afterDecline = detailReads();
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS * 3));
+      expect(detailReads()).toBe(afterDecline);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows no step before the request is accepted', async () => {

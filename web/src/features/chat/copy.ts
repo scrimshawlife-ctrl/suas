@@ -45,12 +45,15 @@ export const REQUESTER_ASSIST_NOTICE =
   'Your helper may use an AI assistant that reads this chat to suggest replies. Messages are always sent by your helper.';
 
 const NOT_ACCEPTED_YET = 'Chat opens once someone accepts your request.';
+/** R19.3: accepted, but the requester has not approved the helper; read by both sides. */
+const AWAITING_APPROVAL = 'Chat opens once the helper is approved.';
 const NO_SUCH_CONVERSATION = "We couldn't find that conversation.";
 
 /** Plain-words explanation for a failed conversation load. */
 export function conversationErrorText(error: unknown): string {
   if (isApiError(error)) {
     if (error.code === 'CHAT_UNAVAILABLE') return NOT_ACCEPTED_YET;
+    if (error.code === 'HELPER_NOT_APPROVED') return AWAITING_APPROVAL;
     if (error.status === 404) return NO_SUCH_CONVERSATION;
   }
   return "We couldn't load this conversation. Try again.";
@@ -70,7 +73,12 @@ export function assistErrorText(error: unknown): string {
 
 /** A 409 or 404 will not change on retry, so it gets no "Try again". */
 export function isPermanentConversationError(error: unknown): boolean {
-  return isApiError(error) && (error.status === 404 || error.code === 'CHAT_UNAVAILABLE');
+  return (
+    isApiError(error) &&
+    (error.status === 404 ||
+      error.code === 'CHAT_UNAVAILABLE' ||
+      error.code === 'HELPER_NOT_APPROVED')
+  );
 }
 
 /**
@@ -96,6 +104,7 @@ export function sendRefusedText(error: unknown): string {
   if (isApiError(error)) {
     if (error.code === 'CHAT_CLOSED') return CHAT_CLOSED_TEXT;
     if (error.code === 'CHAT_UNAVAILABLE') return NOT_ACCEPTED_YET;
+    if (error.code === 'HELPER_NOT_APPROVED') return AWAITING_APPROVAL;
     if (error.status === 413) return 'The message is too long.';
     if (error.status === 404) return NO_SUCH_CONVERSATION;
     if (error.status === 403) return 'You can no longer send messages here.';

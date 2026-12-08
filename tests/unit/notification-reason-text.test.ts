@@ -5,6 +5,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  HELPER_APPROVAL_EXPIRED_REASON,
+  HELPER_DECLINED_REASON,
+  HELPER_OFFERED_REASON,
   REQUEST_EXPIRED_REASON,
   REQUEST_RELEASED_REASON,
 } from '../../src/coordination/request-notices.js';
@@ -15,6 +18,9 @@ const SERVER_REASONS = [
     ...EMAIL_TEMPLATE_KEYS.map((key) => key.reason),
     REQUEST_EXPIRED_REASON,
     REQUEST_RELEASED_REASON,
+    HELPER_OFFERED_REASON,
+    HELPER_DECLINED_REASON,
+    HELPER_APPROVAL_EXPIRED_REASON,
   ]),
 ].filter((reason) => !reason.startsWith('auth.'));
 

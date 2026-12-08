@@ -13,6 +13,12 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     'A Veteran named you as a trusted contact. Open Invitations to see who and to accept.',
   service_request_expired: 'Your request expired 72 hours after you sent it.',
   service_request_released: 'The helper released your request. It is back on the open list.',
+  service_request_helper_offered:
+    'Someone offered to help with your request. Open it to approve or decline them.',
+  service_request_helper_declined:
+    'The Veteran chose not to go ahead with your offer. That request is no longer yours.',
+  service_request_helper_approval_expired:
+    "The Veteran didn't approve your offer within 24 hours. That request is no longer yours.",
 };
 
 export const FALLBACK_TEXT = 'You have a new update.';

@@ -17,15 +17,18 @@ import { useSingleFlight } from '../../lib/single-flight';
 import { useCaseServiceRequests, useContactAttempts, useRunStep } from './api';
 import { summaryOrCategory } from './board';
 import {
+  AWAITING_APPROVAL_MESSAGE,
   NOT_FOUND_MESSAGE,
   attemptLabel,
   attemptsOldestFirst,
+  awaitingApproval,
   type ContactAttempt,
   canRelease,
   commandErrorMessage,
   formatWhen,
   isNotHelperError,
   nextStep,
+  pollWhileAwaitingApproval,
   statusKind,
   statusLabel,
 } from './case-logic';
@@ -36,7 +39,7 @@ import { uniqueBy } from '../../lib/unique-by';
 
 export default function CasePage() {
   const { id } = useParams();
-  const request = useServiceRequest(id);
+  const request = useServiceRequest(id, { refetchInterval: pollWhileAwaitingApproval });
   const caseId = request.data?.case_id;
   const attempts = useContactAttempts(caseId);
 
@@ -135,9 +138,12 @@ function CaseView({
           </div>
           <h1 className="heading text-48 [overflow-wrap:anywhere] max-sm:text-32">{title}</h1>
         </div>
-        <Button href={paths.chatThread(request.service_request_id)} icon={<ChatIcon />}>
-          {requester ? `Open chat with ${requester}` : 'Open chat'}
-        </Button>
+        {/* R19.3: chat opens once the requester approves this helper. */}
+        {request.helper_approved ? (
+          <Button href={paths.chatThread(request.service_request_id)} icon={<ChatIcon />}>
+            {requester ? `Open chat with ${requester}` : 'Open chat'}
+          </Button>
+        ) : null}
       </div>
 
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -194,7 +200,7 @@ function WhatsNeeded({ request }: { request: ServiceRequestDetail }) {
 }
 
 function Progress({ request }: { request: ServiceRequestDetail }) {
-  const step = nextStep(request.status);
+  const step = nextStep(request.status, request.helper_approved);
   const run = useRunStep(request.service_request_id);
   const flight = useSingleFlight();
   const navigate = useNavigate();
@@ -238,6 +244,7 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
           onReleased={() => void navigate(paths.serve, { flushSync: true })}
         />
       ) : null}
+      {awaitingApproval(request) ? <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p> : null}
       {request.status === 'FULFILLED' ? (
         <p className="text-slate">
           Waiting for {request.counterpart_display_name ?? 'the person you helped'} to confirm it's

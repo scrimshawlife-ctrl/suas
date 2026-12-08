@@ -21,7 +21,17 @@ export function latestAlerts(notifications: readonly Notification[], count = 4):
 }
 
 /** Notices sent only to the person who made the request (the server's request-notices). */
-const REQUESTER_REASONS = new Set(['service_request_expired', 'service_request_released']);
+const REQUESTER_REASONS = new Set([
+  'service_request_expired',
+  'service_request_released',
+  'service_request_helper_offered',
+]);
+
+/** The released helper no longer holds the request, so its case page would only say not found. */
+const UNLINKED_REASONS = new Set([
+  'service_request_helper_declined',
+  'service_request_helper_approval_expired',
+]);
 
 /**
  * Where an alert leads. Only a Service Request subject maps to a route: the requester's own
@@ -29,6 +39,6 @@ const REQUESTER_REASONS = new Set(['service_request_expired', 'service_request_r
  */
 export function alertSubjectPath(notification: Notification): string | null {
   const { reason, subject_type, subject_id } = notification;
-  if (subject_type !== 'ServiceRequest' || !subject_id) return null;
+  if (subject_type !== 'ServiceRequest' || !subject_id || UNLINKED_REASONS.has(reason)) return null;
   return REQUESTER_REASONS.has(reason) ? paths.requestDetail(subject_id) : paths.case(subject_id);
 }
