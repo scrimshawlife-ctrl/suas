@@ -1,12 +1,12 @@
-# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14 and to 0.11.0 on 2026-12-01)
+# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 and to 0.12.0 on 2026-12-14)
 
 Live runtime pin from `src/release/pins.ts`:
 
 | Identity               | Value                                      |
 | ---------------------- | ------------------------------------------ |
-| `SPEC_VERSION`         | `0.11.0`                                   |
-| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.11.0.md`               |
-| `SPECS_COMMIT`         | `2a3452b8e2cd41669536de5b7e6091f6b3d81e70` |
+| `SPEC_VERSION`         | `0.12.0`                                   |
+| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.12.0.md`               |
+| `SPECS_COMMIT`         | `86bf25f1c7d6fa5150f98498fef631ffca86c712` |
 | `API_VERSION`          | `v0`                                       |
 | `EVENT_SCHEMA_VERSION` | `0.1.0`                                    |
 
@@ -19,6 +19,10 @@ These no longer advertise `0.2.0` as the current pin:
 `AGENTS.md`, `README.md` start-here, `FABLE_HANDOFF.md`, `CONTEXT.md`, `IMPLEMENTATION_BOOTSTRAP.md`, `SPEC017_PLAN.md`, `SPEC017_NEXT.md`, `docs/readiness/env-config-matrix.md`, `docs/runbooks/deployment-rollback.md`, `docs/readiness/spec-runtime-consistency-audit.md`, `src/release/pins.ts` comments.
 
 `suas-specs` STATUS “Next stage” no longer says pin `0.4.0`.
+
+## Living docs re-pinned to 0.12.0 on 2026-12-14
+
+The same pin lines as the 0.11.0 re-pin below. `SPECS_COMMIT` is the suas-specs #132 merge commit that carries tag `v0.12.0`. Citations that name the release a feature came from ("released in 0.11.0") are history and stay as written. Round 19 source comments and CHANGELOG entries that still call R19.x a proposal are not changed by this re-pin.
 
 ## Living docs re-pinned to 0.11.0 on 2026-12-01
 
