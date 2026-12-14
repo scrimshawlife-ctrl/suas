@@ -62,7 +62,8 @@ describe('OpenAPI settlement oneOf', () => {
         ?.content?.['application/json']?.schema;
     expect(responseSchema).toBeDefined();
     const full = publicSettlement(settlement, settlement.authoredBy);
-    // R19.4 (proposed): another helper's read nulls the ids that are not theirs.
+    // R19.4 (released in SUAS-specs 0.12.0): another helper's read nulls the ids that
+    // are not theirs.
     const redacted = publicSettlement(settlement, '66666666-6666-4666-8666-666666666666');
     const veteran = veteranVisibleSettlement(settlement);
     const veteranSchema = document.components.schemas.VeteranSettlement;
