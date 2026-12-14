@@ -18,7 +18,8 @@ const SLOT_CLEARING_COMMANDS: readonly ServiceRequestCommand[] = ['START', 'FULF
 
 /**
  * The statuses that use a place: the helper can still clear them by START, FULFILL or RELEASE.
- * Derived from the transition table (today ACCEPTED and IN_PROGRESS), so a new edge cannot drift.
+ * Derived from the transition table (today ACCEPTED and IN_PROGRESS), so a new edge cannot drift;
+ * tests/unit/coordination-transitions.test.ts pins the derived list.
  * FULFILLED, CONFIRMED and ESCALATED wait on someone else, so they never lock a helper out.
  * The cap relies on R19.3 approval gating START and FULFILL; without it a helper frees places alone.
  */
@@ -36,8 +37,9 @@ export class HelperAcceptLimitError extends Error {
   readonly httpStatus = 409;
 
   constructor() {
+    // No number in the text: the limit is a server rule the client need not learn (review of #390).
     super(
-      `You already hold ${String(MAX_ACTIVE_HELPER_ACCEPTS)} requests you have not finished. Mark one done or release it before accepting another.`,
+      'You are already helping with as many requests as you can at once. Finish or release one first.',
     );
     this.name = 'HelperAcceptLimitError';
   }
