@@ -135,7 +135,9 @@ export async function acceptServiceRequest(
     // The helper's row lock serializes their accepts on different cases, so two at the cap
     // minus one cannot both count the same total and both pass. It is taken as late as it can
     // be, right before the count it guards; Postgres keeps row locks until the commit anyway.
-    await tx.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`, [
+    // NO KEY UPDATE lets the chat thread's key checks through, so two people accepting each
+    // other's requests at once cannot deadlock.
+    await tx.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND user_id = $2 FOR NO KEY UPDATE`, [
       input.tenantId,
       input.acceptedByUserId,
     ]);
