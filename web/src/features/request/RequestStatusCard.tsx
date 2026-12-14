@@ -9,6 +9,7 @@ import { NEEDS } from '../../components/needs';
 import { ProgressTrack } from '../../components/ProgressTrack';
 import { StatusChip, type ChipMarker } from '../../components/StatusChip';
 import { cardCopy, hasProgressTrack, progressSteps } from './card-copy';
+import type { ViewerRole } from './api';
 import type { RequestCard } from './request-card';
 import { ApproveHelper, CancelRequest, ConfirmDone } from './RequestActions';
 
@@ -30,6 +31,8 @@ export interface RequestStatusCardProps {
    * read has not loaded), which shows neither the approval choice nor Message.
    */
   helperApproved?: boolean | undefined;
+  /** Who is looking, from the request read; only the requester is offered the approval choice. */
+  viewerRole?: ViewerRole | undefined;
 }
 
 /** The home card's title: the QRF name for peer support, the category's own label otherwise. */
@@ -103,6 +106,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
     createdAt,
     cancellable,
     helperApproved,
+    viewerRole,
   } = props;
   const copy = cardCopy(card, counterpartName);
   const home = variant === 'home';
@@ -163,6 +167,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
           requestId={requestId}
           helperName={counterpartName}
           approved={helperApproved}
+          viewerRole={viewerRole}
         />
       ) : null}
 

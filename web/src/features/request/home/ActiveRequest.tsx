@@ -33,6 +33,7 @@ export function ActiveRequest({ active }: { active: ActiveQrf }) {
       createdAt={detail?.created_at}
       cancellable={cancellable}
       helperApproved={detail?.helper_approved}
+      viewerRole={detail?.viewer_role}
     />
   );
 }

@@ -1,7 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CancelRequest, ConfirmDone } from './RequestActions';
+import { useHelperApproval } from './api';
+import { requestErrorMessage } from './errors';
+import { ApproveHelper, CancelRequest, ConfirmDone } from './RequestActions';
 import { renderScreen } from './test-utils';
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
@@ -89,4 +93,38 @@ describe('ConfirmDone', () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
   });
+});
+
+describe('helper approval ownership guard (R19.3)', () => {
+  function wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
+  }
+
+  it.each(['ACCEPTER', undefined] as const)(
+    'refuses a decision for viewer role %s without calling the API',
+    async (role) => {
+      const { result } = renderHook(() => useHelperApproval(ID, role), { wrapper });
+      const refused: unknown = await result.current.mutateAsync('APPROVE').catch((e: unknown) => e);
+      expect(requestErrorMessage(refused)).toBe(
+        'Only the person who asked for help can approve or decline.',
+      );
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    'shows no approve or decline to a non-requester (approved %s)',
+    (approved) => {
+      renderScreen(
+        <ApproveHelper
+          requestId={ID}
+          helperName="Dee R."
+          approved={approved}
+          viewerRole="ACCEPTER"
+        />,
+      );
+      expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Decline/ })).not.toBeInTheDocument();
+    },
+  );
 });

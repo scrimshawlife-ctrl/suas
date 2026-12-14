@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { useSingleFlight } from '../../lib/single-flight';
-import { useHelperApproval, useRequestCommand } from './api';
+import { useHelperApproval, useRequestCommand, type ViewerRole } from './api';
 import { requestErrorMessage } from './errors';
 
 /**
@@ -74,19 +74,23 @@ export function ConfirmDone({ requestId }: { requestId: string }) {
 /**
  * R19.3: the requester approves or declines the person who accepted. Until they approve, that
  * helper sees no meeting place, destination or name and cannot start. Decline reopens the request.
+ * Shown to the requester only; anyone else (or an unknown role) sees nothing.
  */
 export function ApproveHelper({
   requestId,
   helperName,
   approved,
+  viewerRole,
 }: {
   requestId: string;
   helperName: string | null | undefined;
   approved: boolean;
+  viewerRole: ViewerRole | undefined;
 }) {
-  const decide = useHelperApproval(requestId);
+  const decide = useHelperApproval(requestId, viewerRole);
   const flight = useSingleFlight();
   const who = helperName ?? 'This helper';
+  if (viewerRole !== 'REQUESTER') return null;
   if (approved) {
     // R19.3 (proposed, D-069): an approved helper can still be declined until they start.
     return (

@@ -56,6 +56,7 @@ describe('RequestStatusCard', () => {
       status: 'ACCEPTED',
       counterpartName: 'Dee R.',
       helperApproved: false,
+      viewerRole: 'REQUESTER',
     });
     expect(screen.getByText('Dee R. offered to help. Do you want them to?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
@@ -68,6 +69,7 @@ describe('RequestStatusCard', () => {
       status: 'ACCEPTED',
       counterpartName: 'Dee R.',
       helperApproved: true,
+      viewerRole: 'REQUESTER',
     });
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Message' })).toBeInTheDocument();
