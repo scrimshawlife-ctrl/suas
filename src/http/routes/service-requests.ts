@@ -22,6 +22,7 @@ import { resolveCaseAccess, resolveRequestAccess, type RequestAccess } from '../
 import { requireDisclosure } from '../../consent/index.js';
 import {
   acceptServiceRequest,
+  COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
   DEFAULT_PAGE_SIZE,
   DESTINATION_MAX,
@@ -30,6 +31,7 @@ import {
   findCase,
   findDisplayName,
   findServiceRequest,
+  HOLDER_COMMANDS,
   listCaseServiceRequestPage,
   MAX_PAGE_SIZE,
   MEETING_PLACE_MAX,
@@ -110,9 +112,8 @@ const editBody = z
   });
 
 /**
- * Commands only the requester may issue on their own request. The accepter runs every
- * other command and never these three: submitting is asking for help, cancelling
- * withdraws the ask, and confirming is the requester saying the need was met.
+ * Commands only the requester may issue on their own request: submitting is asking for
+ * help, cancelling withdraws the ask, and confirming is the requester saying the need was met.
  */
 const VETERAN_COMMANDS: readonly ServiceRequestCommand[] = ['SUBMIT', 'CANCEL', 'CONFIRM'];
 
@@ -491,15 +492,10 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
       if (replay !== undefined) return { ...replay, replayed: true };
     }
     const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
-    // CONFIRM, CANCEL and SUBMIT belong to the requester alone; every other command
-    // belongs to this request's accepter alone (resolveRequestAccess never makes one
-    // person both).
-    if (access.owner !== VETERAN_COMMANDS.includes(command)) {
-      throw new ForbiddenError(
-        access.owner
-          ? 'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).'
-          : 'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).',
-      );
+    // The requester runs VETERAN_COMMANDS and the accepter HOLDER_COMMANDS; nobody runs the
+    // rest over HTTP (resolveRequestAccess never makes one person both).
+    if (!(access.owner ? VETERAN_COMMANDS : HOLDER_COMMANDS).includes(command)) {
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
     }
     // Submitting is the act of requesting help; cancelling or confirming is not.
     if (access.owner && command === 'SUBMIT') await requireVerifiedVeteran(deps.pool, context);

@@ -3,6 +3,7 @@ import { ApiError } from '../../api/errors';
 import type { ServiceRequestListItem } from '../../api/types';
 import {
   GONE_MESSAGE,
+  LIMIT_MESSAGE,
   TAKEN_MESSAGE,
   activeHelping,
   boardSubtitle,
@@ -123,6 +124,13 @@ describe('accept failures', () => {
     });
     expect(classifyAcceptError(new ApiError(422, 'COUNTY_REQUIRED', 'x'))).toEqual({
       kind: 'county',
+    });
+  });
+
+  it('keeps the card at the accept limit and says why', () => {
+    expect(classifyAcceptError(new ApiError(409, 'HELPER_ACCEPT_LIMIT', 'x'))).toEqual({
+      kind: 'other',
+      message: LIMIT_MESSAGE,
     });
   });
 
