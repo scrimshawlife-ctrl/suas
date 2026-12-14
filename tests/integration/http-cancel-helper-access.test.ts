@@ -9,14 +9,15 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { ChatClosedError, resolveChatAccess } from '../../src/chat/access.js';
-import { pushToCounterpart, sendChatMessage } from '../../src/chat/send.js';
+import { rateLimitSubject } from '../../src/auth/rate-limit.js';
+import { CHAT_SEND_RATE_LIMIT, pushToCounterpart, sendChatMessage } from '../../src/chat/send.js';
 import { SERVICE_REQUEST_COMMANDS } from '../../src/coordination/index.js';
 import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
 import type { ConnectionPushPort } from '../../src/realtime/index.js';
 import { cancelQrf } from '../../src/ui/commands.js';
 import { registerConnection } from '../../src/chat/index.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
-import { testDatabaseUrl, validEnv } from '../helpers/env.js';
+import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
 
@@ -132,6 +133,10 @@ async function waitUntilBlockedBy(pid: number) {
   }
   throw new Error(`No session queued behind ${pid}.`);
 }
+
+/** The sender's chat-send bucket, keyed as the route keys it (R19.9). */
+const sendSubject = (tenantId: string, userId: string) =>
+  rateLimitSubject(TEST_SESSION_SECRET, CHAT_SEND_RATE_LIMIT.bucket, `${tenantId}:${userId}`);
 
 async function helperThreadIds(helper: Actor): Promise<string[]> {
   const listed = await step(call('GET', '/chat/threads', helper.headers), 200, 'threads');
@@ -475,6 +480,7 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
       sendChatMessage(pool, {
         tenantId,
         senderUserId: helper.userId,
+        rateLimitSubject: sendSubject(tenantId, helper.userId),
         access,
         body: 'Synthetic late message',
         idempotencyKey: randomUUID(),
@@ -523,6 +529,7 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
       const send = sendChatMessage(pool, {
         tenantId,
         senderUserId: helper.userId,
+        rateLimitSubject: sendSubject(tenantId, helper.userId),
         access,
         body: 'Synthetic overlapping message',
         idempotencyKey: randomUUID(),
