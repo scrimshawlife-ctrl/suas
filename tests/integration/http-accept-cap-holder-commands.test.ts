@@ -281,6 +281,32 @@ describe('helper accept limit (R19.2)', () => {
     }
     expect((await accept(holder, extra)).statusCode).toBe(200);
   });
+
+  // Each accept's chat thread key-checks the requester's users row, which the other accept holds
+  // as its limit lock; a FOR UPDATE limit lock blocked that check and deadlocked the pair.
+  it('lets two people accept each other’s requests at the same moment', async () => {
+    const tenantId = randomUUID();
+    const first = await veteranWithCase(tenantId);
+    const second = await veteranWithCase(tenantId);
+    const firstRequest = await submittedRequest(first);
+    const secondRequest = await submittedRequest(second);
+    // Parks both accepts at their limit lock, so they leave it together.
+    const blocker = new Client({ connectionString: testDatabaseUrl() });
+    await blocker.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM users WHERE user_id = ANY($1::uuid[]) FOR NO KEY UPDATE', [
+        [first.userId, second.userId],
+      ]);
+      const crossing = Promise.all([accept(first, secondRequest), accept(second, firstRequest)]);
+      await waitForLockWaiters(blocker, 2);
+      await blocker.query('COMMIT');
+      const replies = await crossing;
+      expect(replies.map((reply) => reply.statusCode)).toEqual([200, 200]);
+    } finally {
+      await blocker.end();
+    }
+  });
 });
 
 function post(who: Actor, url: string, payload: Record<string, unknown> = {}) {
