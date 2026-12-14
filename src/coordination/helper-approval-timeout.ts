@@ -1,6 +1,6 @@
 /**
  * Approval timeout: an accept the requester leaves unapproved for 24 hours is released, as if
- * they declined (R19.3 / D-069, owner's answer 3d; suas-specs Round 19, not released).
+ * they declined (R19.3 / D-069, owner's answer 3d; released in SUAS-specs 0.12.0).
  *
  * The release runs through the state machine as a System RELEASE: the holder, approval and
  * widening go, the chat thread closes and the request returns to the open list. The audit names

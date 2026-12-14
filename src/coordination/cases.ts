@@ -168,9 +168,9 @@ export async function holdsRequestInCase(
 }
 
 /**
- * R19.1 (proposal): the holder may read a request's own content only while the Veteran has
- * not cancelled it. One predicate for every holder read path; alias `r` = service_requests.
- * A fixed SQL fragment: never build it from a value; values stay `$n` parameters.
+ * R19.1 (released in SUAS-specs 0.12.0): the holder may read a request's own content only while the
+ * Veteran has not cancelled it. One predicate for every holder read path; alias `r` =
+ * service_requests. A fixed SQL fragment: never build it from a value; values stay `$n` parameters.
  */
 export const HOLDER_MAY_READ_REQUEST = `r.status <> 'CANCELLED'`;
 
@@ -178,7 +178,8 @@ export const HOLDER_MAY_READ_REQUEST = `r.status <> 'CANCELLED'`;
  * Whether this person accepted this Service Request and that request is still in the
  * case's current cycle. Closing the case, or reopening it, ends that standing: a
  * previous-cycle accept does not keep the request, its commands, or its chat.
- * `excludeCancelled` (R19.1, proposal): the Veteran's cancel also ends request-level reads.
+ * `excludeCancelled` (R19.1, released in 0.12.0): the Veteran's cancel also ends request-level
+ * reads.
  */
 export async function requestHeldInCurrentCycle(
   db: Queryable,
