@@ -614,7 +614,8 @@ describe('GET /api/v0/chat/threads', () => {
       payload: { reason: 'no longer needed' },
     });
     expect(cancelled.statusCode).toBe(200);
-    // R19.1 (proposal): the cancel also ends the helper's thread; the requester keeps it.
+    // R19.1 (released in SUAS-specs 0.12.0): the cancel also ends the helper's thread; the
+    // requester keeps it.
     const closed = await getJson('/api/v0/chat/threads', requester);
     expect(closed.json().threads[0].closed).toBe(true);
     expect((await getJson('/api/v0/chat/threads', helper)).json().threads).toEqual([]);
@@ -677,7 +678,7 @@ describe('sign-in answers do not depend on who is enrolled', () => {
       `SELECT status FROM auth_challenges WHERE user_id = $1`,
       [suspended.userId],
     );
-    // A live placeholder whose secret is never sent (R19.6 parity, proposed).
+    // A live placeholder whose secret is never sent (R19.6 parity, released in SUAS-specs 0.12.0).
     expect(rows.rows).toEqual([{ status: 'ISSUED' }]);
     const audit = await appPool(app).query(
       `SELECT 1 FROM audit_events WHERE aggregate_id = $1 AND event_type = 'AUTH_CHALLENGE_ISSUE_SKIPPED'`,
