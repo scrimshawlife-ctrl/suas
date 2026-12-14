@@ -233,3 +233,58 @@ describe('Serve board', () => {
     );
   });
 });
+
+describe('Helping row chat (R19.3)', () => {
+  const DETAIL = '/api/v0/service-requests/{id}';
+
+  /** One held request whose detail read is answered by `detail`. */
+  function heldWithDetail(detail: () => Promise<unknown>) {
+    mine = {
+      service_requests: [{ ...open('m1', 'Ride to the clinic'), status: 'ACCEPTED' }],
+      next_cursor: null,
+    };
+    const lists = client.GET.getMockImplementation()!;
+    client.GET.mockImplementation((path: string, options?: unknown): Promise<unknown> =>
+      path === DETAIL ? detail() : (lists(path, options) as Promise<unknown>),
+    );
+  }
+
+  const detailWith = (helper_approved: boolean) =>
+    Promise.resolve({
+      data: {
+        ...open('m1', 'Ride to the clinic'),
+        status: 'ACCEPTED',
+        timing: 'Thursday, pick up at 9:30 AM',
+        helper_approved,
+      },
+    });
+
+  it('shows Open case but no Chat while the detail is still loading', async () => {
+    heldWithDetail(() => new Promise(() => undefined));
+    renderServe();
+    expect(await screen.findByRole('link', { name: 'Open case' })).toBeInTheDocument();
+    await waitFor(() => expect(client.GET).toHaveBeenCalledWith(DETAIL, expect.anything()));
+    expect(screen.queryByRole('link', { name: 'Chat' })).not.toBeInTheDocument();
+  });
+
+  it('hides Chat until the helper is approved, then links to the thread', async () => {
+    heldWithDetail(() => detailWith(false));
+    const pending = renderServe();
+    expect(await screen.findByText(/Thursday, pick up at 9:30 AM/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Chat' })).not.toBeInTheDocument();
+    pending.unmount();
+
+    heldWithDetail(() => detailWith(true));
+    renderServe();
+    expect(await screen.findByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/chat/m1');
+  });
+
+  it('shows no Chat when the detail read fails', async () => {
+    heldWithDetail(() => Promise.reject(new ApiError(404, 'NOT_FOUND', 'gone')));
+    renderServe();
+    expect(await screen.findByRole('link', { name: 'Open case' })).toBeInTheDocument();
+    await waitFor(() => expect(client.GET).toHaveBeenCalledWith(DETAIL, expect.anything()));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole('link', { name: 'Chat' })).not.toBeInTheDocument();
+  });
+});
