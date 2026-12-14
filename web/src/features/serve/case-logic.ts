@@ -1,6 +1,10 @@
 import { hasApiCode, isApiError, isMissingRecord } from '../../api/errors';
 import type { Schemas, ServiceRequestDetail, ServiceRequestStatus } from '../../api/types';
-import { REQUEST_POLL_MS } from '../../app/poll-intervals';
+import {
+  APPROVAL_POLL_MAX_MS,
+  APPROVAL_POLL_STOP_MS,
+  REQUEST_POLL_MS,
+} from '../../app/poll-intervals';
 import type { StatusKind } from '../../components/StatusChip';
 
 export type ContactChannel = Schemas['LogContactAttemptRequest']['channel'];
@@ -192,11 +196,21 @@ export function awaitingApproval(
   return request.status === 'ACCEPTED' && !request.helper_approved;
 }
 
-/** Polls a waiting accepter's request, so the approval or the 24-hour release shows unprompted. */
+/**
+ * Polls a waiting accepter's request, so the approval shows unprompted. Each wait is as long as
+ * the time since the accept (15 s, 15 s, 30 s, 60 s, then every 2 min), so it doubles and survives
+ * remounts; it stops an hour after the accept, or at once with no accept time to measure from.
+ */
 export function pollWhileAwaitingApproval(
   request: ServiceRequestDetail | undefined,
+  now: number = Date.now(),
 ): number | false {
-  return request !== undefined && awaitingApproval(request) ? REQUEST_POLL_MS : false;
+  if (request === undefined || !awaitingApproval(request) || request.accepted_at === null) {
+    return false;
+  }
+  const waited = now - Date.parse(request.accepted_at);
+  if (waited >= APPROVAL_POLL_STOP_MS) return false;
+  return Math.min(APPROVAL_POLL_MAX_MS, Math.max(REQUEST_POLL_MS, waited));
 }
 
 /** Plain words for a failed progress command. */

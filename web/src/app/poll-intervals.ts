@@ -9,6 +9,12 @@ export const UNREAD_REFETCH_MS = 60_000;
 /** Detail polling while a request is open: "every ~15 s" (sprint 2 brief). */
 export const REQUEST_POLL_MS = 15_000;
 
+/** A helper awaiting approval polls from REQUEST_POLL_MS, doubling, but never slower than this. */
+export const APPROVAL_POLL_MAX_MS = 120_000;
+
+/** A helper stops polling for approval this long after the accept; a reload checks again. */
+export const APPROVAL_POLL_STOP_MS = 60 * 60_000;
+
 /** The open board refreshes about every 30 seconds so taken requests drop off. */
 export const BOARD_REFRESH_MS = 30_000;
 

@@ -306,7 +306,12 @@ describe('Progress step', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       replies.detail = {
-        data: { ...detail(), helper_approved: false, meeting_place: null },
+        data: {
+          ...detail(),
+          helper_approved: false,
+          meeting_place: null,
+          accepted_at: new Date().toISOString(),
+        },
       };
       renderCase();
       await screen.findByText(AWAITING_APPROVAL_MESSAGE);
@@ -328,7 +333,12 @@ describe('Progress step', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       replies.detail = {
-        data: { ...detail(), helper_approved: false, meeting_place: null },
+        data: {
+          ...detail(),
+          helper_approved: false,
+          meeting_place: null,
+          accepted_at: new Date().toISOString(),
+        },
       };
       renderCase();
       await screen.findByText(AWAITING_APPROVAL_MESSAGE);
