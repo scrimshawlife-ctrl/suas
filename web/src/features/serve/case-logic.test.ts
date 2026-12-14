@@ -139,14 +139,14 @@ describe('pollWhileAwaitingApproval', () => {
     expect(pollAfter(-60_000)).toBe(REQUEST_POLL_MS);
   });
 
-  it('stops an hour after the accept, about 33 polls in all', () => {
+  it('stops 24 h after the accept, at the release, 723 polls in all (not 5,760)', () => {
     expect(pollAfter(APPROVAL_POLL_STOP_MS)).toBe(false);
     let polls = 0;
     for (let at = 0, next = pollAfter(0); next !== false; next = pollAfter(at)) {
       at += next;
       polls += 1;
     }
-    expect(polls).toBe(33);
+    expect(polls).toBe(723);
   });
 
   it('stops once approved, past ACCEPTED, with no data, or with no accept time', () => {

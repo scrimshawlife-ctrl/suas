@@ -199,7 +199,7 @@ export function awaitingApproval(
 /**
  * Polls a waiting accepter's request, so the approval shows unprompted. Each wait is as long as
  * the time since the accept (15 s, 15 s, 30 s, 60 s, then every 2 min), so it doubles and survives
- * remounts; it stops an hour after the accept, or at once with no accept time to measure from.
+ * remounts; it stops 24 h after the accept (the server's release), or at once with no accept time.
  */
 export function pollWhileAwaitingApproval(
   request: ServiceRequestDetail | undefined,
