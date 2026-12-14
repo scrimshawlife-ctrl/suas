@@ -45,7 +45,10 @@ const completeBody = z.object({
   attempted_at: z.string().datetime().optional(),
 });
 
-/** R19.4 (proposed): the logger's id is shown only to that logger, never to another helper. */
+/**
+ * R19.4 (released in 0.12.0): the logger's id is shown only to that logger, never to another
+ * helper.
+ */
 function publicContactAttempt(attempt: ContactAttempt, viewerId: string) {
   return {
     contact_attempt_id: attempt.contactAttemptId,
