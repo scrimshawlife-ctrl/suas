@@ -112,6 +112,28 @@ describe('helper approval ownership guard (R19.3)', () => {
     },
   );
 
+  it('sends approve and decline with different Idempotency-Keys, and the same key on a retry', async () => {
+    const keyOf = (call: number) =>
+      (post.mock.calls[call]![1] as { headers: Record<string, string> }).headers['Idempotency-Key'];
+    const { result } = renderHook(() => useHelperApproval(ID, 'REQUESTER'), { wrapper });
+
+    // Rapid approve then decline: distinct bodies must not share a key.
+    post.mockReturnValue(new Promise(() => undefined));
+    void result.current.mutateAsync('APPROVE');
+    void result.current.mutateAsync('DECLINE');
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(keyOf(0)).not.toBe(keyOf(1));
+
+    // A failed approve retried: the server must see the same key, so it can replay.
+    post.mockReset();
+    post.mockRejectedValueOnce(new Error('network'));
+    await result.current.mutateAsync('APPROVE').catch(() => undefined);
+    post.mockReturnValue(new Promise(() => undefined));
+    void result.current.mutateAsync('APPROVE');
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(keyOf(0)).toBe(keyOf(1));
+  });
+
   it.each([false, true])(
     'shows no approve or decline to a non-requester (approved %s)',
     (approved) => {

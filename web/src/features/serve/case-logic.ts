@@ -208,7 +208,10 @@ export function pollWhileAwaitingApproval(
   if (request === undefined || !awaitingApproval(request) || request.accepted_at === null) {
     return false;
   }
-  const waited = now - Date.parse(request.accepted_at);
+  const acceptedMs = Date.parse(request.accepted_at);
+  // An unparseable accept time would make every wait NaN; treat it like no accept time.
+  if (!Number.isFinite(acceptedMs)) return false;
+  const waited = now - acceptedMs;
   if (waited >= APPROVAL_POLL_STOP_MS) return false;
   return Math.min(APPROVAL_POLL_MAX_MS, Math.max(REQUEST_POLL_MS, waited));
 }

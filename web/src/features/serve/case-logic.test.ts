@@ -156,6 +156,16 @@ describe('pollWhileAwaitingApproval', () => {
     expect(pollWhileAwaitingApproval(undefined, now)).toBe(false);
     expect(pollWhileAwaitingApproval({ ...waiting, accepted_at: null }, now)).toBe(false);
   });
+
+  it('does not poll when accepted_at is not a date', () => {
+    const now = acceptedAt + 15_000;
+    expect(pollWhileAwaitingApproval({ ...waiting, accepted_at: 'not-a-date' }, now)).toBe(false);
+    expect(pollWhileAwaitingApproval({ ...waiting, accepted_at: '' }, now)).toBe(false);
+  });
+
+  it('treats a future accepted_at as just accepted', () => {
+    expect(pollAfter(-10 * 60_000)).toBe(REQUEST_POLL_MS);
+  });
 });
 
 describe('isNotHelperError', () => {
