@@ -8,6 +8,7 @@
  */
 
 import type { Pool } from 'pg';
+import { enforceRateLimit, type RateLimitSubject } from '../auth/rate-limit.js';
 import { requestHeldInCurrentCycle } from '../coordination/cases.js';
 import { commandScope, fingerprintRequest, runIdempotentCommand } from '../idempotency/index.js';
 import type { ConnectionPushPort } from '../realtime/connection-push.js';
@@ -20,12 +21,24 @@ export interface ChatLogger {
   warn(fields: Record<string, unknown>, message: string): void;
 }
 
+/**
+ * Per sender per minute (R19.9, proposed D-073); shared with the worker so it prunes the same
+ * window. Spent inside the send's transaction, so a replayed Idempotency-Key never spends it.
+ */
+export const CHAT_SEND_RATE_LIMIT = {
+  bucket: 'chat.send.minute',
+  limit: 30,
+  windowSeconds: 60,
+};
+
 export interface SendChatMessageInput {
   readonly tenantId: string;
   readonly senderUserId: string;
   readonly access: ChatAccess;
   readonly body: string;
   readonly idempotencyKey: string;
+  /** The sender's keyed subject for {@link CHAT_SEND_RATE_LIMIT}. */
+  readonly rateLimitSubject: RateLimitSubject;
 }
 
 export interface SendChatMessageResult {
@@ -56,6 +69,7 @@ export async function sendChatMessage(
       }),
     },
     async (tx) => {
+      await enforceRateLimit(tx, CHAT_SEND_RATE_LIMIT, input.rateLimitSubject);
       const chatMessageId = await insertChatMessage(tx, {
         tenantId: input.tenantId,
         chatThreadId: access.chatThreadId,
