@@ -1215,7 +1215,7 @@ export interface paths {
         put?: never;
         /**
          * Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, released in SUAS-specs 0.11.0)
-         * @description Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).
+         * @description Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language is never sent to the model (R19.7, proposal): a match in the request or the newest 10 messages (the helper's too) answers CRISIS_SUPPORT with the immediate-resource notice; a catch-up answers CRISIS_SUPPORT on a match anywhere in its 30 messages; for a suggested reply an older matching message reaches the model only as [message withheld]. Facts are checked against their own source (R19.8, proposal): an email, phone number or link must appear in the helper's own messages, where a link is any word with a scheme or a dot inside it, a hex number, an IPv6 literal, or 9 or more digits that are not a phone number (a bare domain or numeric host with any port or path, compared as the whole word: scheme and host ignore case, the path does not; short decimals and amounts such as 3.5 and $12.50, and e.g., i.e. and U.S., excepted); a street address in the meeting place, destination or the helper's messages; a time, dollar amount or other number in the request or chat. A suggested reply with such a fact from nowhere, or with a promise the helper has not already made, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).
          */
         post: operations["assistChat"];
         delete?: never;
@@ -1957,13 +1957,20 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
+            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, proposed). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
-            /** Format: uuid */
-            authored_by: string;
-            /** Format: uuid */
-            accepted_by_user_id: string;
+            /**
+             * Format: uuid
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             */
+            authored_by: string | null;
+            /**
+             * Format: uuid
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             */
+            accepted_by_user_id: string | null;
             /** Format: uuid */
             veteran_confirmed_by: string | null;
             /** Format: date-time */
@@ -1982,6 +1989,7 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
+            /** @description Carried-forward follow-ups. The Veteran's copy omits responsible_id, so it names no helper (R19.4, proposed). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
@@ -2137,8 +2145,11 @@ export interface components {
             contact_attempt_id: string;
             /** Format: uuid */
             case_id: string;
-            /** Format: uuid */
-            logged_by_user_id: string;
+            /**
+             * Format: uuid
+             * @description The logger's id, shown only to the person who logged the attempt; null for everyone else (R19.4, proposed).
+             */
+            logged_by_user_id: string | null;
             /** Format: date-time */
             attempted_at: string;
             /** @enum {string} */
@@ -2180,8 +2191,11 @@ export interface components {
             schedule_version: number;
             /** @enum {string} */
             responsible_type: "USER" | "VETERAN" | "SYSTEM";
-            /** Format: uuid */
-            responsible_id: string;
+            /**
+             * Format: uuid
+             * @description Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, proposed).
+             */
+            responsible_id: string | null;
             /** @enum {string} */
             status: "SCHEDULED" | "DUE" | "COMPLETED" | "RESCHEDULED" | "OVERDUE" | "ESCALATED" | "CANCELLED";
             coordination_attempt_count: number;
@@ -2393,6 +2407,8 @@ export interface components {
         };
         ChatMessageSent: components["schemas"]["ChatMessage"] & {
             replayed: boolean;
+            /** @description R19.7 (D-071, proposal; not released). Present only when the stored message body has crisis language: the immediate-resource copy from the same source as GET /api/v0/immediate-resources (D-012), as in the intake turn. Sent to the sender only, on a replay too; never in the push to the other participant. */
+            notice?: string;
         };
         ChatMessagePage: {
             messages: components["schemas"]["ChatMessage"][];
@@ -3991,7 +4007,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Open Follow-Ups */
+            /** @description Open Follow-Ups. A helper sees those with no request or on a request they hold (R19.4, proposed). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4041,7 +4057,7 @@ export interface operations {
                     "application/json": components["schemas"]["FollowUpResult"];
                 };
             };
-            /** @description VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case, or a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, a user of the tenant for USER) */
+            /** @description VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case or that the caller does not hold, a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, the caller for USER), or responsible_type SYSTEM (R19.4, proposed) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4090,6 +4106,15 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            /** @description FORBIDDEN: the Veteran completes only follow-ups with responsible_type VETERAN; a helper only one they are responsible for or whose request they hold (R19.4, proposed) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
@@ -4981,6 +5006,15 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             413: components["responses"]["Error"];
+            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     getIntakeDraft: {
@@ -5089,6 +5123,15 @@ export interface operations {
             };
             413: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     submitIntakeDraft: {
@@ -5398,6 +5441,15 @@ export interface operations {
                 };
             };
             413: components["responses"]["Error"];
+            /** @description RATE_LIMITED: more than 30 messages from this sender in the current one-minute window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. A replay of an earlier send with the same Idempotency-Key does not count. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     assistChat: {
