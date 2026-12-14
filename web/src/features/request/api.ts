@@ -8,6 +8,7 @@ import { requireData } from '../../api/require-data';
 import { serviceRequestQueryOptions } from '../../api/service-requests';
 import type { Schemas, ServiceCategory } from '../../api/types';
 import { REQUEST_POLL_MS } from '../../app/poll-intervals';
+import { NotRequesterError } from './errors';
 import { isDraftGone, openDraft } from './open-draft';
 import { isSettled } from './request-card';
 
@@ -216,6 +217,37 @@ export function useRequestCommand(requestId: string, command: OwnerCommand) {
         params: { path: { id: requestId, command } },
         body: command === 'CANCEL' ? { reason: CANCEL_REASON } : {},
         headers: key.headers(),
+      });
+      return requireData(data, 'request');
+    },
+    onSuccess: async () => {
+      key.renew();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+      ]);
+    },
+  });
+}
+
+export type HelperDecision = Schemas['HelperApprovalRequest']['decision'];
+export type ViewerRole = Schemas['ServiceRequestDetail']['viewer_role'];
+
+/**
+ * POST /service-requests/{id}/helper-approval: the requester approves or declines the person who
+ * accepted (R19.3). Key: one per decision, kept across retries and renewed after a success.
+ */
+export function useHelperApproval(requestId: string, viewerRole: ViewerRole | undefined) {
+  const queryClient = useQueryClient();
+  const key = useBodyIdempotencyKey();
+  return useMutation({
+    mutationFn: async (decision: HelperDecision) => {
+      // The server refuses anyone else too; this fails closed before sending, unknown role included.
+      if (viewerRole !== 'REQUESTER') throw new NotRequesterError();
+      const { data } = await api.POST('/api/v0/service-requests/{id}/helper-approval', {
+        params: { path: { id: requestId } },
+        body: { decision },
+        headers: key.headers({ decision }),
       });
       return requireData(data, 'request');
     },

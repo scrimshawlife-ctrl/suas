@@ -31,6 +31,9 @@ describe('notification reasons', () => {
   it('has a sentence for each reason the server sends except the sign-in codes', () => {
     expect(Object.keys(REASON_TEXT).sort()).toEqual([
       'service_request_expired',
+      'service_request_helper_approval_expired',
+      'service_request_helper_declined',
+      'service_request_helper_offered',
       'service_request_released',
       'trusted_contact_alert',
       'trusted_contact_invited',
