@@ -18,6 +18,7 @@ import {
 } from '../support/support';
 import { elevatedAdmin } from '../admin/admin';
 import { newHelper, newVeteran } from '../people';
+import { approveHelper } from '../serve/serve';
 
 test.afterEach(closePeople);
 
@@ -124,6 +125,8 @@ test('Take, case commands, chat Send, Release and Cancel each send one write per
   await expect(page).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
   await expect(page.getByLabel('History').getByText('You accepted')).toHaveCount(1);
   expect(accepts()).toBe(1);
+  await approveHelper(request, requester.page, requestId);
+  await page.reload();
 
   const commands = writes(page, new RegExp(`/service-requests/${requestId}/commands/`));
   await page.getByRole('button', { name: "I've started helping" }).dblclick();

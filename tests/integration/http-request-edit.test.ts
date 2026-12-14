@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
-import { appPool, createPerson, keyed } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 import { markVerifiedVeteran } from '../helpers/verified-veteran.js';
 
@@ -217,6 +217,9 @@ describe('ride destination (R8.7)', () => {
 
     expect((await accept(helper, id)).statusCode).toBe(200);
     expect((await detail(requester, id)).json().destination).toBe('County clinic, 4th floor');
+    // The accepter sees it once the requester approves them (R19.3).
+    expect((await detail(helper, id)).json().destination).toBeNull();
+    await approveHelper(app, requester, id);
     expect((await detail(helper, id)).json().destination).toBe('County clinic, 4th floor');
   });
 });

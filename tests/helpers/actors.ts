@@ -113,6 +113,26 @@ export function keyed(
   return { ...who.headers, 'idempotency-key': key };
 }
 
+/**
+ * The requester approves the helper who accepted `serviceRequestId` (R19.3), which START and
+ * FULFILL need. Throws on refusal: approval is setup, not the behaviour under test.
+ */
+export async function approveHelper(
+  app: StartedApp,
+  requester: { readonly headers: Record<string, string> },
+  serviceRequestId: string,
+): Promise<void> {
+  const approved = await app.server.inject({
+    method: 'POST',
+    url: `/api/v0/service-requests/${serviceRequestId}/helper-approval`,
+    headers: keyed(requester),
+    payload: { decision: 'APPROVE' },
+  });
+  if (approved.statusCode !== 200) {
+    throw new Error(`approveHelper returned ${approved.statusCode}: ${approved.body}`);
+  }
+}
+
 /** QV-001 answers that score A0 (no concern); `openRedCase` overrides `safe_now`. */
 const A0: Readonly<Record<string, string>> = {
   sleep_manage_7d: 'NOT_AT_ALL',

@@ -10,7 +10,7 @@ import { startApp, type StartedApp } from '../../src/app.js';
 import { createSession } from '../../src/auth/index.js';
 import { createUser } from '../../src/identity/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
-import { appPool, openRedCase } from '../helpers/actors.js';
+import { appPool, approveHelper, openRedCase } from '../helpers/actors.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -155,9 +155,10 @@ describe('DISPATCH.md §4 — accepter commands need the person who accepted', (
   });
 
   it('lets the person who accepted the request run the command', async () => {
-    const { tenantId, srId } = await submittedRequest();
+    const { tenantId, srId, headers } = await submittedRequest();
     const assigned = await accepterFor(tenantId);
     expect((await acceptRequest(assigned.headers, srId)).statusCode).toBe(200);
+    await approveHelper(app, { headers }, srId);
     // Accepting moved the request to ACCEPTED, so the accepter's next command is START.
     const started = await command(srId, 'START', assigned.headers);
     expect(started.statusCode).toBe(200);

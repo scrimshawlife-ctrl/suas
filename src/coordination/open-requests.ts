@@ -215,7 +215,9 @@ export async function readRequestList(
             CASE WHEN ${readable} THEN u.county END AS county,
             r.widened_at, CASE WHEN jsonb_typeof(r.details->'summary') = 'string' AND ${readable}
                  THEN left(r.details->>'summary', 280) END AS summary,
-            CASE WHEN ${readable} THEN u.display_name END AS requester_display_name,
+            CASE WHEN ${readable}
+                  AND (r.helper_approved_at IS NOT NULL OR c.veteran_user_id = $2::uuid)
+                 THEN u.display_name END AS requester_display_name,
             r.created_at, ${timestampText('r.created_at')} AS created_at_key,
             r.updated_at, r.terminal_at
        FROM ${REQUEST_REQUESTER_FROM}
