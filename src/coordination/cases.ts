@@ -168,15 +168,24 @@ export async function holdsRequestInCase(
 }
 
 /**
+ * R19.1 (proposal): the holder may read a request's own content only while the Veteran has
+ * not cancelled it. One predicate for every holder read path; alias `r` = service_requests.
+ * A fixed SQL fragment: never build it from a value; values stay `$n` parameters.
+ */
+export const HOLDER_MAY_READ_REQUEST = `r.status <> 'CANCELLED'`;
+
+/**
  * Whether this person accepted this Service Request and that request is still in the
  * case's current cycle. Closing the case, or reopening it, ends that standing: a
  * previous-cycle accept does not keep the request, its commands, or its chat.
+ * `excludeCancelled` (R19.1, proposal): the Veteran's cancel also ends request-level reads.
  */
 export async function requestHeldInCurrentCycle(
   db: Queryable,
   tenantId: string,
   serviceRequestId: string,
   userId: string,
+  opts: { readonly excludeCancelled?: boolean } = {},
 ): Promise<boolean> {
   const result = await db.query(
     `SELECT 1
@@ -186,8 +195,9 @@ export async function requestHeldInCurrentCycle(
         AND r.accepted_by_user_id = $3
         AND c.status <> 'CLOSED'
         AND (c.closed_at IS NULL OR r.created_at > c.closed_at)
+        AND (NOT $4::boolean OR ${HOLDER_MAY_READ_REQUEST})
       LIMIT 1`,
-    [tenantId, serviceRequestId, userId],
+    [tenantId, serviceRequestId, userId, opts.excludeCancelled === true],
   );
   return (result.rowCount ?? 0) > 0;
 }

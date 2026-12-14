@@ -7,8 +7,8 @@
  *
  * A thread is created when a request is accepted (migration 0013), so "no thread"
  * means "not accepted yet". Only the requester is told chat is unavailable; anyone
- * else gets the same 404 as a request that does not exist. A release closes the thread
- * (migration 0020): the requester can still read it, the released helper loses it, and
+ * else gets the same 404 as a request that does not exist. A release or a cancel (R19.1,
+ * proposal) closes the thread: the requester can still read it, the helper loses it, and
  * the next accept opens a new live thread, which is the one a request resolves to.
  * A caller may name one thread of the request to read (R8.11): a closed thread opens only
  * for the requester, and any thread that is not this request's, or not theirs, is a 404.
@@ -88,6 +88,7 @@ export async function resolveChatAccess(
         caller.tenantId,
         serviceRequestId,
         caller.userId,
+        { excludeCancelled: true },
       );
       if (!stands) throw new ResourceNotVisibleError();
       return access(row, serviceRequestId, row.requester_user_id, 'REQUESTER');
