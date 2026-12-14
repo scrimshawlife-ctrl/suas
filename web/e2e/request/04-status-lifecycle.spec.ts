@@ -111,6 +111,7 @@ test('the requester follows a request from open to accepted, in progress, done, 
 test('the requester can cancel after a helper accepted, and the helper sees it cancelled', async ({
   browser,
   request,
+  allow,
 }) => {
   const { page } = await newVeteran(browser, request, { name: 'Marcus T.' });
   const summary = `Someone to talk to ${tag()}`;
@@ -128,7 +129,9 @@ test('the requester can cancel after a helper accepted, and the helper sees it c
   await expect(page.getByRole('heading', { name: 'Request cancelled.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Message' })).toHaveCount(0);
 
-  // The helper's case page shows it ended, with nothing left to do.
+  // The helper's case page shows it ended, with nothing left to do. R19.1 (proposal): the
+  // cancel ends the helper's request read, so its 404 on this page is expected.
+  allow.push(new RegExp(`/serve/requests/${id} :: Failed to load resource: .*status of 404`));
   await helperPage.goto(`/serve/requests/${id}`);
   await expect(helperPage.getByText(/[Cc]ancelled/).first()).toBeVisible();
   await expect(helperPage.getByRole('button', { name: "I've started helping" })).toHaveCount(0);
