@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
+import { decideHelperInTx } from '../../src/coordination/helper-approval.js';
 import { releaseUnapprovedHelpers } from '../../src/coordination/helper-approval-timeout.js';
 import { repairMissedRequestNotices } from '../../src/coordination/request-notices.js';
 import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
@@ -183,6 +184,70 @@ describe('helper approval timeout sweep (R19.3, answer 3d)', () => {
     expect(await reasons(holder.userId, id)).toEqual([EXPIRED, EXPIRED]);
     expect(await reasons(vet.userId, id)).toEqual([OFFERED, OFFERED]);
   });
+
+  /** Wait until another session is queued on a lock that the session `pid` holds. */
+  async function waitUntilBlockedBy(pid: number): Promise<void> {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const waiting = await appPool(app).query(
+        `SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
+        [pid],
+      );
+      if ((waiting.rowCount ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`No session queued behind ${pid}.`);
+  }
+
+  it('leaves an approval that commits while the sweep waits on the row lock', async () => {
+    const { vet, holder } = await veteranAndHelper();
+    const id = await acceptedRide(vet, holder);
+    await acceptedHoursAgo(id, 25);
+    const approveTx = await appPool(app).connect();
+    let committed = false;
+    try {
+      await approveTx.query('BEGIN');
+      await decideHelperInTx(approveTx, {
+        tenantId: vet.tenantId,
+        serviceRequestId: id,
+        veteranUserId: vet.userId,
+        decision: 'APPROVE',
+      });
+      const { pid } = (await approveTx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+        .rows[0]!;
+      // The sweep's candidate read still sees the committed, unapproved accept, so it queues.
+      const sweep = releaseUnapprovedHelpers(appPool(app), { now: new Date(Date.now() + HOUR_MS) });
+      await waitUntilBlockedBy(pid);
+      await approveTx.query('COMMIT');
+      committed = true;
+
+      const { released } = await sweep;
+      expect(released.filter((item) => item.tenantId === vet.tenantId)).toEqual([]);
+    } finally {
+      if (!committed) await approveTx.query('ROLLBACK');
+      approveTx.release();
+    }
+    expect(await requestRow(id)).toMatchObject({
+      status: 'ACCEPTED',
+      holder: holder.userId,
+      approved: true,
+    });
+    expect(await reasons(holder.userId, id)).toEqual([]);
+  });
+
+  it('releases every due accept across batches', async () => {
+    const { vet, holder } = await veteranAndHelper();
+    const ids = [
+      await acceptedRide(vet, holder),
+      await acceptedRide(vet, holder),
+      await acceptedRide(vet, holder),
+    ];
+    for (const id of ids) await acceptedHoursAgo(id, 25);
+
+    const { released } = await releaseUnapprovedHelpers(appPool(app), { batchSize: 1 });
+
+    expect(released.map((item) => item.serviceRequestId)).toEqual(expect.arrayContaining(ids));
+    for (const id of ids) expect(await reasons(holder.userId, id)).toEqual([EXPIRED]);
+  });
 });
 
 describe('request notice repair around helper approval (R19.3)', () => {
@@ -230,5 +295,54 @@ describe('request notice repair around helper approval (R19.3)', () => {
     expect(await reasons(vet.userId, timedOut)).toEqual([OFFERED]);
     expect(await reasons(holder.userId, timedOut)).toEqual([EXPIRED]);
     expect(await reasons(vet.userId, released)).toEqual([OFFERED, RELEASED]);
+  });
+
+  /** Simulates a post-commit helper notice that was never written. */
+  async function loseNotice(id: string, reason: string): Promise<void> {
+    await appPool(app).query('DELETE FROM notifications WHERE subject_id = $1 AND reason = $2', [
+      id,
+      reason,
+    ]);
+  }
+
+  it('repairs a lost helper_approval_expired notice once, and never a requester release notice', async () => {
+    const { vet, holder } = await veteranAndHelper();
+    const id = await acceptedRide(vet, holder);
+    await acceptedHoursAgo(id, 25);
+    expect(await sweptIds()).toContain(id);
+    await loseNotice(id, EXPIRED);
+
+    const now = afterGrace();
+    await repairMissedRequestNotices(appPool(app), { now });
+    await repairMissedRequestNotices(appPool(app), { now });
+
+    expect(await reasons(holder.userId, id)).toEqual([EXPIRED]);
+    expect(await reasons(vet.userId, id)).toEqual([OFFERED]);
+  });
+
+  it('repairs a lost helper_declined notice once', async () => {
+    const { vet, holder } = await veteranAndHelper();
+    const lost = await acceptedRide(vet, holder);
+    // Control: a decline whose notice arrived gets no second one.
+    const kept = await acceptedRide(vet, holder);
+    for (const id of [lost, kept]) {
+      const decline = await app.server.inject({
+        method: 'POST',
+        url: `/api/v0/service-requests/${id}/helper-approval`,
+        headers: keyed(vet),
+        payload: { decision: 'DECLINE' },
+      });
+      expect(decline.statusCode).toBe(200);
+    }
+    await loseNotice(lost, DECLINED);
+
+    const now = afterGrace();
+    await repairMissedRequestNotices(appPool(app), { now });
+    await repairMissedRequestNotices(appPool(app), { now });
+
+    for (const id of [lost, kept]) {
+      expect(await reasons(holder.userId, id)).toEqual([DECLINED]);
+      expect(await reasons(vet.userId, id)).toEqual([OFFERED]);
+    }
   });
 });
