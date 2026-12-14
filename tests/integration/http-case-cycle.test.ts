@@ -21,7 +21,7 @@ import {
   recordContactInTx,
 } from '../../src/coordination/index.js';
 import { deployQrf } from '../../src/ui/commands.js';
-import { appPool, createPerson, keyed } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -91,6 +91,7 @@ async function finishAndClose(
   const step = async (who: Person, url: string, payload: Record<string, unknown> = {}) =>
     expect((await post(who, url, payload)).statusCode).toBe(200);
   await step(helper, `/cases/${caseId}/commands/activate`);
+  await approveHelper(app, requester, requestId);
   await step(helper, `/service-requests/${requestId}/commands/START`);
   await step(helper, `/service-requests/${requestId}/commands/FULFILL`);
   await step(requester, `/service-requests/${requestId}/commands/CONFIRM`);
@@ -546,6 +547,7 @@ describe('a close racing a helper write files it only in the cycle whose standin
     const next = await person(tenantId, 'next');
     const { caseId, requestId } = await submitRequest(requester);
     expect((await accept(former, requestId)).statusCode).toBe(200);
+    await approveHelper(app, requester, requestId);
     for (const [who, url] of [
       [former, `/cases/${caseId}/commands/activate`],
       [former, `/service-requests/${requestId}/commands/START`],

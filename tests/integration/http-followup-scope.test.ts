@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createFollowUp } from '../../src/settlement/index.js';
-import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -77,6 +77,8 @@ const later = () => new Date(Date.now() + 86_400_000).toISOString();
 
 /** The holder runs the request to CLOSED, with the Veteran confirming. */
 async function closeRequest(vet: Actor, holder: Actor, requestId: string): Promise<void> {
+  // R19.3 (#391): START needs the Veteran's approval first.
+  await approveHelper(app, vet, requestId);
   for (const [who, command] of [
     [holder, 'start'],
     [holder, 'fulfill'],

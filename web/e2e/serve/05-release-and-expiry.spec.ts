@@ -1,18 +1,12 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { requestHelp, runJobWorkerOnce, shoot, uniqueEmail } from '../helpers';
 import { ageRequest } from '../time/time';
 import { newHelper, newVeteran } from '../people';
+import { take } from './serve';
 
 const RELEASED_NOTICE = 'The helper released your request. It is back on the open list.';
 const EXPIRED_NOTICE = 'Your request expired 72 hours after you sent it.';
 const CLOSED_LINE = 'This helper released the request. This chat is closed.';
-
-async function take(page: Page, summary: string, requestId: string): Promise<void> {
-  await page.goto('/serve');
-  await page.getByRole('button', { name: new RegExp(`Take this request: .*${summary}`) }).click();
-  await expect(page).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
-}
 
 test('a helper releases a request, the next helper gets a fresh chat and the requester keeps the old one read-only', async ({
   browser,

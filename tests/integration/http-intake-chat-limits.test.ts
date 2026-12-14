@@ -183,8 +183,9 @@ async function chatScenario() {
      VALUES ($1, $2, $3, $4, $5)`,
     [randomUUID(), tenantId, id, requester.userId, helper.userId],
   );
+  // An approved holder (R19.3, #391): chat is refused before the Veteran approves.
   await pool().query(
-    `UPDATE service_requests SET accepted_by_user_id = $2
+    `UPDATE service_requests SET accepted_by_user_id = $2, helper_approved_at = now()
       WHERE tenant_id = $1 AND service_request_id = $3`,
     [tenantId, helper.userId, id],
   );

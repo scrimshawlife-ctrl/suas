@@ -88,6 +88,7 @@ export {
   executeServiceRequestCommandInTx,
   findServiceRequest,
   findRequesterConfirmation,
+  HelperNotApprovedError,
   HOLDER_COMMANDS,
   HolderCommandRefusedError,
   listCaseServiceRequestPage,
@@ -132,10 +133,19 @@ export {
 } from './accept-limits.js';
 export { createChatThreadInTx, type ChatThread } from './chat-threads.js';
 export {
+  HELPER_APPROVAL_EXPIRED_REASON,
+  HELPER_DECLINED_REASON,
+  HELPER_OFFERED_REASON,
+  notifyHelper,
   notifyRequester,
   REQUEST_EXPIRED_REASON,
   REQUEST_RELEASED_REASON,
 } from './request-notices.js';
+export {
+  decideHelperInTx,
+  HELPER_APPROVAL_DECISIONS,
+  type HelperApprovalDecision,
+} from './helper-approval.js';
 export {
   findDisplayName,
   readServiceRequestDetail,

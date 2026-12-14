@@ -16,7 +16,7 @@ import { executeServiceRequestCommandInTx } from '../../src/coordination/request
 import type { ConnectionPushPort } from '../../src/realtime/index.js';
 import { cancelQrf } from '../../src/ui/commands.js';
 import { registerConnection } from '../../src/chat/index.js';
-import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -102,6 +102,8 @@ async function acceptInCase(vet: Actor, helper: Actor, caseId: string, category:
     'submit',
   );
   await step(call('POST', `/service-requests/${requestId}/accept`, helper.headers), 200, 'accept');
+  // R19.3 (#391): chat and START need the Veteran's approval first.
+  await approveHelper(app, vet, requestId);
   await step(
     call('POST', `/service-requests/${requestId}/chat/messages`, keyed(helper), {
       body: 'Synthetic hello',
