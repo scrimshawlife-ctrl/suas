@@ -480,12 +480,15 @@ export class NoActiveAssignmentError extends Error {
   }
 }
 
+/** One case-level refusal text for every role, so a 403 does not tell the caller their role. */
+export const CASE_REFUSED_MESSAGE = "You can't do that on this case.";
+
 export class NotAssignedError extends Error {
   readonly code = 'FORBIDDEN';
   readonly httpStatus = 403;
 
   constructor() {
-    super('This action is reserved for a person who accepted a request on this case.');
+    super(CASE_REFUSED_MESSAGE);
     this.name = 'NotAssignedError';
   }
 }
