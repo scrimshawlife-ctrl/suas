@@ -14,6 +14,7 @@ import {
   guardAssistText,
   HELPER_MESSAGE_SEPARATOR,
   type AssistGuardReport,
+  type AssistGuardSources,
 } from './assist-guard.js';
 import { CHAT_ASSIST_SYSTEM_PROMPT } from './assist-prompt.js';
 
@@ -22,6 +23,13 @@ export type ChatAssistKind = (typeof CHAT_ASSIST_KINDS)[number];
 
 /** How many of the newest messages the model sees. */
 export const CHAT_ASSIST_WINDOW = 30;
+/**
+ * R19.7 (D-071, proposed): crisis language in the request or these newest messages denies a
+ * suggested reply; an older one is withheld from the model. A catch-up is denied for any in the window.
+ */
+export const CHAT_ASSIST_CRISIS_SCAN = 10;
+/** Stands in for an older crisis message in a suggested reply's prompt; its text is never sent. */
+const WITHHELD = '[message withheld]';
 export const CHAT_ASSIST_TEMPERATURE = 0.2;
 /** Per helper per hour; shared with the worker so it prunes the same window. */
 export const CHAT_ASSIST_RATE_LIMIT = {
@@ -63,7 +71,8 @@ export interface ChatAssistInput {
 
 /**
  * - `SUGGESTION` / `CATCH_UP`: `text` holds the answer for that kind.
- * - `CRISIS_SUPPORT`: the request or a message matched the crisis list; no model was asked.
+ * - `CRISIS_SUPPORT`: the request or a message matched the crisis list (see
+ *   {@link CHAT_ASSIST_CRISIS_SCAN}); no model was asked.
  * - `UNAVAILABLE`: no model, a model failure, an empty answer, or one the output guard dropped.
  */
 export interface ChatAssistResult {
@@ -112,27 +121,60 @@ function stripThinking(text: string): string {
   return open === -1 ? closed : closed.slice(0, open);
 }
 
-/** At most `max` characters, cut at the last space inside the cap when there is one. */
+/**
+ * At most `max` characters, cut at the last space inside the cap when there is one. A cut that
+ * would split a surrogate pair drops its first half, so the text stays valid UTF-16.
+ */
 export function capOnWord(text: string, max: number): string {
   if (text.length <= max) return text;
-  const cut = text.slice(0, max);
+  const cut = text.slice(0, max).replace(/[\uD800-\uDBFF]$/u, '');
   const space = cut.search(/\s\S*$/);
   return (space > 0 ? cut.slice(0, space) : cut).trimEnd();
+}
+
+/**
+ * R19.8 (D-072, proposed): contact facts may come only from the helper's messages, a street address
+ * also from the meeting place or destination, and quantities from any input the model saw.
+ */
+export function assistGuardSources(
+  request: ChatAssistRequestFields,
+  messages: readonly ChatAssistMessage[],
+): AssistGuardSources {
+  const { category, summary, timing, meetingPlace, destination } = request;
+  const fields = [summary, timing, meetingPlace, destination].filter((text) => text !== null);
+  const helperMessages = messages.filter((message) => message.fromHelper).map((m) => m.body);
+  const place = [meetingPlace, destination].filter((text) => text !== null);
+  return {
+    all: [category, ...fields, ...messages.map((message) => message.body)].join('\n'),
+    contact: helperMessages.join('\n'),
+    address: [...place, ...helperMessages].join('\n'),
+    // A separator typed inside a message would split it, so the promise check reads it as a space.
+    helperText: helperMessages
+      .map((body) => body.replaceAll(HELPER_MESSAGE_SEPARATOR, ' '))
+      .join(HELPER_MESSAGE_SEPARATOR),
+  };
 }
 
 export async function assistChat(
   port: ModelInferencePort,
   input: ChatAssistInput,
 ): Promise<ChatAssistResult> {
-  const window = input.messages.slice(-CHAT_ASSIST_WINDOW);
-  // R18.6 (contributor's call, D-066): every text the model would see, the helper's messages
-  // too, since a helper may quote the Veteran ("Veteran said: I want to die").
-  const { category, summary, timing, meetingPlace, destination } = input.request;
+  // R18.6 (D-066): the helper's messages too, since a helper may quote the Veteran ("Veteran said:
+  // I want to die"). R19.7 (D-071, proposed): see CHAT_ASSIST_CRISIS_SCAN.
+  const { summary, timing, meetingPlace, destination } = input.request;
   const fields = [summary, timing, meetingPlace, destination].filter((text) => text !== null);
-  const chatText = window.map((message) => message.body);
-  if ([...fields, ...chatText].some((text) => detectCrisisLanguage(text))) {
+  const scanned = input.messages
+    .slice(-CHAT_ASSIST_WINDOW)
+    .map((message) => ({ message, crisis: detectCrisisLanguage(message.body) }));
+  // A catch-up must never stand in for reading a thread that holds a disclosure.
+  const denying = input.kind === 'CATCH_UP' ? scanned : scanned.slice(-CHAT_ASSIST_CRISIS_SCAN);
+  if (denying.some(({ crisis }) => crisis) || fields.some((text) => detectCrisisLanguage(text))) {
     return { outcome: 'CRISIS_SUPPORT' };
   }
+  const window = scanned.map(({ message, crisis }) =>
+    crisis ? { ...message, body: WITHHELD } : message,
+  );
+  const factMessages = scanned.filter(({ crisis }) => !crisis).map(({ message }) => message);
   if (!port.isAvailable()) return UNAVAILABLE;
 
   const limits = INFERENCE_PURPOSE_LIMITS.chat_assist;
@@ -155,13 +197,11 @@ export async function assistChat(
 
   const raw = stripThinking(result.text).trim();
   if (raw === '') return UNAVAILABLE;
-  const { text: kept, ...guard } = guardAssistText(input.kind, raw, {
-    source: [category, ...fields, ...chatText].join('\n'),
-    helperText: window
-      .filter((message) => message.fromHelper)
-      .map((message) => message.body)
-      .join(HELPER_MESSAGE_SEPARATOR),
-  });
+  const { text: kept, ...guard } = guardAssistText(
+    input.kind,
+    raw,
+    assistGuardSources(input.request, factMessages),
+  );
   const text = capOnWord(kept, CHAT_ASSIST_TEXT_MAX[input.kind]);
   if (text === '') return { ...UNAVAILABLE, guard };
   return { outcome: input.kind === 'SUGGEST_REPLY' ? 'SUGGESTION' : 'CATCH_UP', text, guard };
