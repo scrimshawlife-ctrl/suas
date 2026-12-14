@@ -34,6 +34,7 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- **403 texts no longer name a role (review of #390).** Every `403 FORBIDDEN` on a request (a command, an edit, a helper approval, the holder re-check under the row lock) answers "You can't do that on this request.", and every case-level one (adding a request, contact log, follow-ups, case commands, resolve, the accepter re-check) "You can't do that on this case." (`CASE_REFUSED_MESSAGE`). Who is allowed is unchanged. The web app's `FORBIDDEN` copy on the request and Serve pages now reads "You can't do that on this request." for the requester and the helper alike.
 - Two people who accept each other's requests at the same moment no longer deadlock (one accept answered `500`). The accept's lock on the helper's `users` row, which serializes their accepts for the R19.2 limit, is now `FOR NO KEY UPDATE`, so the new chat thread's foreign-key checks on the other person's row are not blocked. Two accepts by the same helper still run one after the other.
 
 - Web: a trusted contact added while the page's first list read is still loading now appears in the list. The invite cancels that read, whose answer can predate the insert, before it refreshes the list (flaky e2e `cross/history.spec.ts` "after removing a trusted contact").

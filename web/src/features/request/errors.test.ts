@@ -16,7 +16,7 @@ describe('requestErrorMessage', () => {
     ],
     [new ApiError(400, 'VALIDATION_FAILED', 'x'), 'Some of what you entered needs another look.'],
     [new ApiError(422, 'VALIDATION_FAILED', 'x'), 'Some of what you entered needs another look.'],
-    [new ApiError(403, 'FORBIDDEN', 'x'), 'Only the person who asked for help can do that.'],
+    [new ApiError(403, 'FORBIDDEN', 'x'), "You can't do that on this request."],
     [new ApiError(403, 'NOT_ALLOWED', 'x'), 'You do not have access to that.'],
     [new ApiError(404, 'NOT_FOUND', 'x'), 'We could not find that request.'],
     [

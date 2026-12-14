@@ -538,12 +538,12 @@ describe('Wrap up', () => {
     }
   });
 
-  it('tells a person who is not on this case that only a helper who accepted can wrap it up', async () => {
+  it('refuses a wrap-up with words that do not name who may do it', async () => {
     client.POST.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No.'));
     renderCase();
     await fillAndSubmit();
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Only a helper who accepted a request on this case can do that.',
+      "You can't do that on this request.",
     );
   });
 
