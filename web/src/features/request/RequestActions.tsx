@@ -92,7 +92,8 @@ export function ApproveHelper({
   const who = helperName ?? 'This helper';
   if (viewerRole !== 'REQUESTER') return null;
   if (approved) {
-    // R19.3 (proposed, D-069): an approved helper can still be declined until they start.
+    // R19.3 (D-069, released in SUAS-specs 0.12.0): an approved helper can still be declined until
+    // they start; the owner has not confirmed this (0.12.0 manifest "Before the tag" item 5).
     return (
       <div className="flex flex-col gap-2.5 rounded-8 bg-mist px-4.5 py-4">
         <p>

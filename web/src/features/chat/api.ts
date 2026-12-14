@@ -38,7 +38,10 @@ export function useChatMessages(serviceRequestId: string | undefined, threadId?:
   });
 }
 
-/** A stored message, with `notice` when its text had crisis language (R19.7, proposal). */
+/**
+ * A stored message, with `notice` when its text had crisis language (R19.7, released in
+ * SUAS-specs 0.12.0).
+ */
 export type SentChatMessage = ChatMessage & { notice?: string | undefined };
 
 /** POST …/chat/messages. The caller owns the key so a retry of the same send reuses it. */
