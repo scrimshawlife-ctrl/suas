@@ -23,7 +23,9 @@ export interface InferenceRelayProps {
   readonly guardrailId: string;
   readonly guardrailVersion: string;
   readonly guardrailArn: string;
-  /** Most relay runs at once (R19.9, proposed D-073); bounds model spend under a burst. */
+  /**
+   * Most relay runs at once (R19.9, D-073, released in 0.12.0); bounds model spend under a burst.
+   */
   readonly reservedConcurrency?: number;
 }
 
