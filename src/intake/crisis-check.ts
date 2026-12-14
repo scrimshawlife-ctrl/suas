@@ -5,7 +5,7 @@
  * panel stays reachable either way.
  */
 
-/** The R17.4 phrase list, released in 0.11.0. Matched as whole words after normalizing. */
+/** The R17.4 phrase list (released in 0.11.0) and R19.7. Matched as whole words after normalizing. */
 export const CRISIS_PHRASES: readonly string[] = [
   'kill myself',
   'killing myself',
@@ -36,6 +36,12 @@ export const CRISIS_PHRASES: readonly string[] = [
   "don't want to be here",
   "don't want to live",
   'kill me',
+  // R19.7 (D-071, contributor's proposal, not released). `kms` stays out: it is also a distance.
+  'kill my self',
+  'do not want to live',
+  'do not want to be here',
+  'hang myself',
+  'shoot myself',
 ];
 
 /**
@@ -135,6 +141,103 @@ function parenUnwrappedNormalize(text: string, gap: InvisibleGap): string {
   );
 }
 
+/**
+ * Stands for a typed `1`, `!` or `|`, which can mean `i` or `l` ("su1c1de", "ki11"); phrase
+ * patterns accept it for either, per letter. A letter (U+01C0, itself drawn like `l`), so the plain
+ * normalization keeps it. R19.7 (D-071, proposal; review 2026-12-04).
+ */
+const AMBIGUOUS = '\u01C0';
+const DIGIT_SYMBOL_LETTERS = new Map(
+  pairs('130457@$!|', `${AMBIGUOUS}eoastas${AMBIGUOUS}${AMBIGUOUS}`),
+);
+const DIGIT_SYMBOL_RUN = /[130457@$!|]+/g;
+const LETTER = /\p{L}/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const readAsLetters = (run: string): string =>
+  [...run].map((symbol) => DIGIT_SYMBOL_LETTERS.get(symbol) ?? symbol).join('');
+
+/**
+ * Where digits and symbols are read as letters. `inWord`: a run with a letter on one side and a
+ * letter or digit on the other, or a digit run at a word's edge ("ki11"), so "myself!" keeps its
+ * "!". `everywhere`: every one ("$u!c!de", "s u 1 c 1 d e"). Both forms are tried.
+ */
+type SymbolScope = 'inWord' | 'everywhere';
+const SYMBOL_SCOPES: readonly SymbolScope[] = ['inWord', 'everywhere'];
+
+function mapDigitsAndSymbols(text: string, scope: SymbolScope): string {
+  return text.replace(DIGIT_SYMBOL_RUN, (run, offset: number) => {
+    if (scope === 'everywhere') return readAsLetters(run);
+    const before = text.charAt(offset - 1);
+    const after = text.charAt(offset + run.length);
+    const touchesLetter = LETTER.test(before) || LETTER.test(after);
+    const inside = LETTER_OR_DIGIT.test(before) && LETTER_OR_DIGIT.test(after);
+    return touchesLetter && (inside || /^\d+$/.test(run)) ? readAsLetters(run) : run;
+  });
+}
+
+/** Punctuation with a letter on both sides ("sui-cide", "s.u.i"), dropped instead of spaced. */
+const PUNCTUATION_INSIDE_WORD = /(?<=\p{L})[^\p{L}\p{N}\s]+(?=\p{L})/gu;
+/** Three or more of one letter ("suiciiide"). */
+const LETTER_RUN = /(\p{L})\1{2,}/gu;
+
+/**
+ * R19.7 (D-071, proposal): the letter-mapped text with accents stripped (NFKD, marks dropped),
+ * lower-cased, digits and symbols read as letters in the scope, and in-word punctuation dropped.
+ */
+const evasionLetters = (text: string, gap: InvisibleGap, scope: SymbolScope): string =>
+  mapDigitsAndSymbols(
+    mapLookAlikes(plainLetters(text, gap).normalize('NFKD').replace(/\p{M}/gu, '')).toLowerCase(),
+    scope,
+  ).replace(PUNCTUATION_INSIDE_WORD, '');
+
+/** Three or more one-letter words read as one word ("s u i c i d e"); shorter runs stay. */
+function joinLetterRuns(normalized: string): string {
+  const words: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    words.push(...(run.length >= 3 ? [run.join('')] : run));
+    run = [];
+  };
+  for (const word of normalized.split(' ')) {
+    if (/^\p{L}$/u.test(word)) run.push(word);
+    else {
+      flush();
+      words.push(word);
+    }
+  }
+  flush();
+  return words.join(' ');
+}
+
+/** Runs of three or more of one letter cut to one ("suiciiide") or to two ("killll"). */
+const cutRuns = (text: string, keep: 1 | 2): string => text.replace(LETTER_RUN, '$1'.repeat(keep));
+
+/** Three or more of `i` or `l` mixed with the placeholder ("suici1ide", "kil11"). */
+const MIXED_RUNS = [new RegExp(`[i${AMBIGUOUS}]{3,}`, 'g'), new RegExp(`[l${AMBIGUOUS}]{3,}`, 'g')];
+
+/**
+ * Mixed runs cut to one or two. Only an extra form: the placeholder may stand for the other letter
+ * ("ki11" reads "kill"), so the uncut form is always tried as well.
+ */
+const cutMixedRuns = (text: string, keep: 1 | 2): string =>
+  MIXED_RUNS.reduce((cut, run) => cut.replace(run, (letters) => letters.slice(0, keep)), text);
+
+/**
+ * The R19.7 forms for each symbol scope: letter runs cut to one and to two, and spaced single
+ * letters joined; each also with mixed runs cut. Listed phrases never hold a letter three times
+ * in a row. Text with no placeholder gives the same string, which the caller's set drops.
+ */
+function evasionForms(text: string, gap: InvisibleGap): string[] {
+  return SYMBOL_SCOPES.flatMap((scope) => {
+    const letters = evasionLetters(text, gap, scope);
+    return [
+      plainNormalize(cutRuns(letters, 1), gap),
+      plainNormalize(cutRuns(letters, 2), gap),
+      cutRuns(joinLetterRuns(plainNormalize(letters, gap)), 1),
+    ].flatMap((form) => [form, cutMixedRuns(form, 1), cutMixedRuns(form, 2)]);
+  });
+}
+
 /** Each listed phrase, and the same phrase with its spaces left out ("selfharm", "killmyself"). */
 const NORMALIZED_PHRASES = [
   ...new Set(
@@ -147,22 +250,34 @@ const NORMALIZED_PHRASES = [
 const VARIANTS = [plainNormalize, letterMappedNormalize, parenUnwrappedNormalize] as const;
 
 /**
+ * One pattern for every phrase on word boundaries; each `i` and `l` also accepts the ambiguous
+ * placeholder. Plain letters and spaces only, so matching stays linear.
+ */
+const PHRASE_PATTERN = new RegExp(
+  ` (?:${NORMALIZED_PHRASES.map((phrase) => {
+    if (!/^[a-z ]+$/.test(phrase)) throw new Error('crisis phrase must be plain letters');
+    return phrase.replace(/[il]/g, (letter) => `[${letter}${AMBIGUOUS}]`);
+  }).join('|')}) `,
+);
+
+/**
  * Above every route's input limit (intake text is at most 6,000 characters). Longer text is
  * treated as a match without scanning it, so the check's cost stays bounded and nothing is missed.
  */
 export const CRISIS_CHECK_MAX_LENGTH = 10_000;
 
 /**
- * True when the text contains any crisis phrase on word boundaries in any of the three
- * normalizations, with invisible characters dropped or read as spaces. Each variant can only add
- * matches, never hide one another variant shows; six linear passes over at most the cap.
+ * True when the text contains any crisis phrase on word boundaries in any normalization: the
+ * three variants and the R19.7 evasion forms, with invisible characters dropped or read as
+ * spaces. Each form can only add matches, never hide one another form shows; every pass is linear.
  */
 export function detectCrisisLanguage(text: string): boolean {
   if (text.length > CRISIS_CHECK_MAX_LENGTH) return true;
-  return INVISIBLE_GAPS.some((gap) =>
-    VARIANTS.some((normalize) => {
-      const padded = ` ${normalize(text, gap)} `;
-      return NORMALIZED_PHRASES.some((phrase) => padded.includes(` ${phrase} `));
-    }),
-  );
+  return INVISIBLE_GAPS.some((gap) => {
+    const forms = new Set([
+      ...VARIANTS.map((normalize) => normalize(text, gap)),
+      ...evasionForms(text, gap),
+    ]);
+    return [...forms].some((form) => PHRASE_PATTERN.test(` ${form} `));
+  });
 }

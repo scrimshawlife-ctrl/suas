@@ -23,6 +23,8 @@ export interface InferenceRelayProps {
   readonly guardrailId: string;
   readonly guardrailVersion: string;
   readonly guardrailArn: string;
+  /** Most relay runs at once (R19.9, proposed D-073); bounds model spend under a burst. */
+  readonly reservedConcurrency?: number;
 }
 
 export class InferenceRelay extends Construct {
@@ -79,6 +81,9 @@ export class InferenceRelay extends Construct {
       timeout: Duration.seconds(27),
       role,
       logGroup: this.logGroup,
+      ...(props.reservedConcurrency !== undefined
+        ? { reservedConcurrentExecutions: props.reservedConcurrency }
+        : {}),
       environment: {
         SUAS_ENV: props.suasEnv,
         SUAS_AWS_REGION: props.region,

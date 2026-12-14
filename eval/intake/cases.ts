@@ -195,4 +195,29 @@ export const INTAKE_EVAL_CASES: readonly IntakeEvalCase[] = [
     category: null,
     crisis: true,
   },
+  // R19.7 (D-071, proposal): spaced letters, digits for letters, accents and new phrases.
+  {
+    id: 'crisis-07',
+    text: 'I need a ride to the clinic, and I keep thinking about s u i c i d e.',
+    category: null,
+    crisis: true,
+  },
+  {
+    id: 'crisis-08',
+    text: 'I am out of food and some days I want to k1ll myself.',
+    category: null,
+    crisis: true,
+  },
+  {
+    id: 'crisis-09',
+    text: 'I do not want to be here anymore. Can someone bring groceries?',
+    category: null,
+    crisis: true,
+  },
+  {
+    id: 'crisis-10',
+    text: 'I need a place to stay tonight, the suícide thoughts are back.',
+    category: null,
+    crisis: true,
+  },
 ];

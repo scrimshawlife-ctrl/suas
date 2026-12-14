@@ -311,6 +311,31 @@ const COMMAND_DOMAIN_EVENTS: Partial<Record<ServiceRequestCommand, DomainEventTy
   RELEASE: 'SERVICE_REQUEST_RELEASED',
 };
 
+/**
+ * The only commands the person who accepted may run (proposal R19.5, not released). The other
+ * assigned-actor edges (ESCALATE, ASSIGN, MARK_UNFULFILLABLE, ...) stay for the System.
+ */
+export const HOLDER_COMMANDS: readonly ServiceRequestCommand[] = [
+  'START',
+  'FULFILL',
+  'CLOSE',
+  'RELEASE',
+];
+
+/** One refusal text for every role, so a 403 does not tell the caller which role they have. */
+export const COMMAND_REFUSED_MESSAGE = "You can't do that on this request.";
+
+/** The request's holder, acting as anyone but the System, sent a command outside HOLDER_COMMANDS. */
+export class HolderCommandRefusedError extends Error {
+  readonly code = 'FORBIDDEN';
+  readonly httpStatus = 403;
+
+  constructor() {
+    super(COMMAND_REFUSED_MESSAGE);
+    this.name = 'HolderCommandRefusedError';
+  }
+}
+
 /** The actor does not hold this request (checked under the request row lock). */
 export class NotRequestHolderError extends Error {
   readonly code = 'FORBIDDEN';
@@ -359,6 +384,16 @@ export async function executeServiceRequestCommandInTx(
 
   if (SYSTEM_ONLY_COMMANDS.includes(input.command) && input.actorType !== 'SYSTEM') {
     throw new SystemOnlyCommandError(input.command);
+  }
+
+  // R19.5 for every caller, not only the HTTP route: the holder runs HOLDER_COMMANDS alone.
+  // System work (expiry, jobs) is exempt; the requester is never the holder (OwnRequestError).
+  if (
+    input.actorType !== 'SYSTEM' &&
+    request.acceptedByUserId === input.actorId &&
+    !HOLDER_COMMANDS.includes(input.command)
+  ) {
+    throw new HolderCommandRefusedError();
   }
 
   if (input.expectedStatus !== undefined && request.status !== input.expectedStatus) {
