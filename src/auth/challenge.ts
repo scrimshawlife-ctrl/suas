@@ -196,7 +196,7 @@ export async function issueChallenge(
   // time is not yet uniform, because a deliverable address waits for the send below (AUTH.md
   // §9.4 timing parity is a known follow-up, not claimed here). A person who may not receive a
   // code gets a live row whose 256-bit secret is never sent, so it never matches but counts
-  // against the verify budget like a real code (D-056 parity under R19.6, proposed).
+  // against the verify budget like a real code (D-056 parity under R19.6, released in 0.12.0).
   // A STAGING account that is not an admitted fixture pair is not deliverable. AUTH.md §6:
   // only an ACTIVE user may act, so INVITED is answered the same way as SUSPENDED.
   const deliverable =
@@ -389,11 +389,11 @@ const VERIFY_LIVE_CHALLENGE_SCAN = 6;
 /**
  * Verify a challenge and return the authenticated user.
  *
- * Any live code the remaining budget affords verifies, newest first (R19.6, proposed). A miss
- * spends one unit per code compared, so a window allows at most CHALLENGE_VERIFY_LIMIT
- * comparisons and the newest code verifies while any budget remains. Live rows are locked
- * `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3); a match revokes the
- * address's other live codes in the same transaction.
+ * Any live code the remaining budget affords verifies, newest first (R19.6, released in SUAS-specs
+ * 0.12.0). A miss spends one unit per code compared, so a window allows at most
+ * CHALLENGE_VERIFY_LIMIT comparisons and the newest code verifies while any budget remains. Live
+ * rows are locked `FOR UPDATE`, so one challenge is consumed at most once (AUTH.md §3); a match
+ * revokes the address's other live codes in the same transaction.
  */
 export async function verifyChallenge(
   deps: ChallengeServiceDeps,

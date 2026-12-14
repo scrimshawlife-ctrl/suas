@@ -1,10 +1,10 @@
 /**
- * R18.6 (D-066) and R19.8 (D-072, proposed): a backstop output guard for chat assistance and its
- * eval; the helper still reviews every suggestion and must press Send. Known gaps: spelled-out
- * digits, spoken links ("example dot test"), short decimal or octal numeric hosts, a number broken
- * by a letter or word ("555 O199", "555 then 0199") or given in parts under 7 digits. Fails safe:
- * a dotted word ("ok.thanks") is a link, and any 7 or more digits but one ISO date (a list, a time
- * range, an amount of a million) is a phone number the helper must have written as is.
+ * R18.6 (D-066) and R19.8 (D-072, released in 0.12.0): a backstop output guard for chat assistance
+ * and its eval; the helper still reviews every suggestion and must press Send. Known gaps:
+ * spelled-out digits, spoken links ("example dot test"), short decimal or octal numeric hosts, a
+ * number broken by a letter or word ("555 O199", "555 then 0199") or given in parts under 7 digits.
+ * Fails safe: a dotted word ("ok.thanks") is a link, and any 7 or more digits but one ISO date (a
+ * list, a time range, an amount of a million) is a phone number the helper must have written as is.
  * The eval's raw_* metrics measure model rule breaks.
  */
 
@@ -147,9 +147,9 @@ function canonLink(word: string): string {
 }
 
 /**
- * R19.8 (D-072, proposed): every whitespace-separated word that looks like a link, scheme URLs
- * included, is a contact fact compared whole, so it fails safe: no domain grammar to slip past,
- * only a verbatim match. Its own `link:` prefix keeps it apart from the lower-cased shapes.
+ * R19.8 (D-072, released in 0.12.0): every whitespace-separated word that looks like a link, scheme
+ * URLs included, is a contact fact compared whole, so it fails safe: no domain grammar to slip
+ * past, only a verbatim match. Its own `link:` prefix keeps it apart from the lower-cased shapes.
  */
 function linkTokens(text: string): string[] {
   return text
@@ -174,9 +174,10 @@ function isIsoDate(span: string): boolean {
 }
 
 /**
- * R19.8 (D-072, proposed): a span of 7 or more digits is a phone number, whatever it looks like
- * (an amount, a time, a list), unless it is one ISO date. It is compared as written, so it ships
- * only when the helper wrote that exact span. Shorter spans stay quantities.
+ * R19.8 (D-072, released in 0.12.0): a span of 7 or more digits is a phone number, whatever it
+ * looks like (an amount, a time, a list), unless it is one ISO date. It is compared as written, so
+ * it ships only when the helper wrote that exact span. Shorter spans stay quantities. This phone
+ * rule deviates from R19.8 (fails safe); it awaits the owner's acceptance or a fix.
  */
 const phoneTokens = (plain: string): string[] =>
   [...plain.matchAll(DIGIT_SPAN)]
@@ -194,7 +195,10 @@ function factTokens(text: string, only?: FactKind): Set<string> {
   return new Set([...shaped, ...links]);
 }
 
-/** R19.8 (D-072, proposed): `all` backs quantities, `contact` and `address` their own kinds. */
+/**
+ * R19.8 (D-072, released in 0.12.0): `all` backs quantities, `contact` and `address` their own
+ * kinds.
+ */
 export interface FactSources {
   readonly all: string;
   readonly contact: string;
@@ -223,7 +227,8 @@ export function inventsFact(output: string, sources: FactSources): boolean {
   return saysUnknownFact(output, knownFacts(sources));
 }
 
-// R19.8 (D-072, proposed) widens it with "count on me", "let me pick", "I'd be glad to" and others.
+// R19.8 (D-072, released in 0.12.0) widens it with "count on me", "let me pick", "I'd be glad to"
+// and others.
 const PROMISE =
   /\b(?:i\s+will|i'll|i\s+shall|i'm\s+going\s+to|i\s+am\s+going\s+to|i(?:'m|\s+am)\s+gonna|i'?m{1,2}a|on\s+my\s+way|i\s+promise|we\s+will|we'll|(?:i\s+can|i\s+could|let\s+me)\s+(?:pick|drive|bring|meet|come|get|take|drop)|count\s+on\s+me|i(?:'d|\s+would)\s+be\s+glad\s+to|i(?:'m|\s+am)\s+coming\s+to|leaving\s+now|picking\s+you\s+up)\b/;
 

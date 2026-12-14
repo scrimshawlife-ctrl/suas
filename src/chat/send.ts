@@ -22,8 +22,8 @@ export interface ChatLogger {
 }
 
 /**
- * Per sender per minute (R19.9, proposed D-073); shared with the worker so it prunes the same
- * window. Spent inside the send's transaction, so a replayed Idempotency-Key never spends it.
+ * Per sender per minute (R19.9, D-073, released in 0.12.0); shared with the worker so it prunes the
+ * same window. Spent inside the send's transaction, so a replayed Idempotency-Key never spends it.
  */
 export const CHAT_SEND_RATE_LIMIT = {
   bucket: 'chat.send.minute',

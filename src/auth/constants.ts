@@ -60,7 +60,7 @@ export const CHALLENGE_ISSUE_WINDOW_SECONDS = inferred(
 
 /**
  * Pilot decision: failed authentication is limited to five attempts per 15 minutes. Only a
- * failed verify counts (R19.6, proposed); a successful one spends nothing.
+ * failed verify counts (R19.6, released in 0.12.0); a successful one spends nothing.
  */
 export const CHALLENGE_VERIFY_LIMIT = pilotApproved(
   5,
