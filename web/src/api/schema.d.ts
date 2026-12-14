@@ -2077,8 +2077,8 @@ export interface components {
             summary: string | null;
             /** Format: date-time */
             created_at: string;
-            /** @description ownership=open and mine only: the requester county. */
-            county?: components["schemas"]["ServiceCounty"];
+            /** @description ownership=open and mine only: the requester county. Null in ownership=mine for a request the requester cancelled (R19.1, proposal). */
+            county?: components["schemas"]["ServiceCounty"] | null;
             /** @description ownership=open and mine only. */
             widened?: boolean;
             /** @description ownership=mine only: the requester display name. Null for a request the requester cancelled (R19.1, proposal). */

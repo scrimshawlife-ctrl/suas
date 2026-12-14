@@ -9,10 +9,12 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { ChatClosedError, resolveChatAccess } from '../../src/chat/access.js';
-import { sendChatMessage } from '../../src/chat/send.js';
+import { pushToCounterpart, sendChatMessage } from '../../src/chat/send.js';
 import { SERVICE_REQUEST_COMMANDS } from '../../src/coordination/index.js';
 import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
+import type { ConnectionPushPort } from '../../src/realtime/index.js';
 import { cancelQrf } from '../../src/ui/commands.js';
+import { registerConnection } from '../../src/chat/index.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -29,7 +31,7 @@ afterAll(async () => {
   await app.close();
 });
 
-type Method = 'GET' | 'POST';
+type Method = 'GET' | 'POST' | 'PUT';
 
 async function call(method: Method, url: string, headers: Record<string, string>, body?: object) {
   return app.server.inject({
@@ -231,6 +233,7 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
         status: 'CANCELLED',
         summary: null,
         counterpart_display_name: null,
+        county: null,
       }),
     ]);
     // The case list carries only ids, category and status, for the owner and the helper alike.
@@ -250,6 +253,20 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     expect(requested.body).toContain('Synthetic summary');
   });
 
+  it('shows the former helper neither county when the requester changes it after the cancel', async () => {
+    const { vet, helper, requestId } = await acceptedRequest();
+    await cancel(vet, requestId);
+    await step(call('PUT', '/veterans/me/county', keyed(vet), { county: 'MERCED' }), 200, 'county');
+
+    const mine = await call('GET', '/service-requests?ownership=mine', helper.headers);
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json().service_requests).toEqual([
+      expect.objectContaining({ service_request_id: requestId, county: null }),
+    ]);
+    expect(mine.body).not.toContain('MERCED');
+    expect(mine.body).not.toContain('SANTA_CLARA');
+  });
+
   it('writes one SERVICE_REQUEST_CANCELLED Audit Event with ids only', async () => {
     const { tenantId, vet, helper, caseId, requestId } = await acceptedRequest();
     await cancel(vet, requestId);
@@ -261,11 +278,7 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
     expect(audit.rows).toEqual([
       {
         action: 'CANCEL_SERVICE_REQUEST',
-        payload: {
-          case_id: caseId,
-          category: 'TRANSPORTATION',
-          accepted_by_user_id: helper.userId,
-        },
+        payload: { case_id: caseId, accepted_by_user_id: helper.userId },
       },
     ]);
   });
@@ -467,6 +480,80 @@ describe('Veteran cancel of an accepted request (R19.1)', () => {
         idempotencyKey: randomUUID(),
       }),
     ).rejects.toBeInstanceOf(ChatClosedError);
+  });
+
+  // Two sessions: the cancel's thread close is held uncommitted while the helper's send starts.
+  // The send must wait on the thread row, see the committed close, and store and push nothing.
+  it("refuses a helper's send that overlaps an uncommitted cancel, storing and pushing nothing", async () => {
+    const { tenantId, vet, helper, requestId } = await acceptedRequest();
+    const pool = appPool(app);
+    await registerConnection(pool, {
+      connectionId: 'vet-conn',
+      tenantId,
+      userId: vet.userId,
+      sessionId: vet.sessionId,
+    });
+    const pushed: string[] = [];
+    const recording: ConnectionPushPort = {
+      implementation: 'recording',
+      connectUrl: () => 'wss://invalid.example',
+      send: (connectionId) => {
+        pushed.push(connectionId);
+        return Promise.resolve('delivered');
+      },
+    };
+    // The helper's access is read while the thread is still live, as the route does.
+    const access = await resolveChatAccess(pool, { tenantId, userId: helper.userId }, requestId);
+
+    const cancelTx = await pool.connect();
+    let committed = false;
+    try {
+      await cancelTx.query('BEGIN');
+      await executeServiceRequestCommandInTx(cancelTx, {
+        tenantId,
+        serviceRequestId: requestId,
+        command: 'CANCEL',
+        actorId: vet.userId,
+        actorType: 'VETERAN',
+        reason: 'no longer needed',
+      });
+      const { pid } = (await cancelTx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+        .rows[0]!;
+      // Mirrors the route: store, then push only if the store succeeded.
+      const send = sendChatMessage(pool, {
+        tenantId,
+        senderUserId: helper.userId,
+        access,
+        body: 'Synthetic overlapping message',
+        idempotencyKey: randomUUID(),
+      }).then(async (sent) => {
+        await pushToCounterpart(
+          { pool, push: recording, log: { warn: () => undefined } },
+          tenantId,
+          access,
+          sent.message,
+        );
+        return sent;
+      });
+      const outcome = send.then(
+        () => 'sent',
+        (error: unknown) => error,
+      );
+      await waitUntilBlockedBy(pid);
+      await cancelTx.query('COMMIT');
+      committed = true;
+
+      expect(await outcome).toBeInstanceOf(ChatClosedError);
+    } finally {
+      if (!committed) await cancelTx.query('ROLLBACK');
+      cancelTx.release();
+    }
+    const stored = await pool.query(
+      `SELECT 1 FROM chat_messages WHERE tenant_id = $1 AND chat_thread_id = $2 AND body = $3`,
+      [tenantId, access.chatThreadId, 'Synthetic overlapping message'],
+    );
+    expect(stored.rowCount).toBe(0);
+    expect(pushed).toEqual([]);
   });
 
   it("keeps the helper's other request in the same case readable after one is cancelled", async () => {

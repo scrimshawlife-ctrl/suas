@@ -7215,8 +7215,15 @@
             "format": "date-time"
           },
           "county": {
-            "$ref": "#/components/schemas/ServiceCounty",
-            "description": "ownership=open and mine only: the requester county."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceCounty"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ownership=open and mine only: the requester county. Null in ownership=mine for a request the requester cancelled (R19.1, proposal)."
           },
           "widened": {
             "type": "boolean",
