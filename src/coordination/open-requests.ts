@@ -23,6 +23,7 @@ import {
   timestampText,
 } from '../db/cursor.js';
 import type { ServiceCounty } from '../identity/counties.js';
+import { HOLDER_MAY_READ_REQUEST } from './cases.js';
 import {
   TERMINAL_REQUEST_STATUSES,
   type ServiceCategory,
@@ -37,8 +38,8 @@ export interface OpenRequestSummary {
   readonly caseId: string;
   readonly category: ServiceCategory;
   readonly status: ServiceRequestStatus;
-  /** The requester's county. */
-  readonly county: ServiceCounty;
+  /** The requester's county; null in a helper's `mine` list once the requester cancelled. */
+  readonly county: ServiceCounty | null;
   /** True once the widening job has opened the request to bordering counties. */
   readonly widened: boolean;
   /** The requester's one-line summary; null if the request carries none. */
@@ -146,7 +147,7 @@ interface ListRow {
   case_id: string;
   category: ServiceCategory;
   status: ServiceRequestStatus;
-  county: ServiceCounty;
+  county: ServiceCounty | null;
   widened_at: Date | null;
   summary: string | null;
   requester_display_name: string | null;
@@ -205,12 +206,17 @@ export async function readRequestList(
 
   // One row over the page size tells us whether another page exists.
   values.push(limit + 1);
+  // A holder keeps a cancelled request's ids and status (its case wrap-up), not its text or
+  // the requester's live profile: a county changed after the cancel must not reach them.
+  const readable = filters.ownership === 'mine' ? HOLDER_MAY_READ_REQUEST : 'true';
 
   const result = await db.query<ListRow>(
-    `SELECT r.service_request_id, r.case_id, r.category, r.status, u.county,
-            r.widened_at, CASE WHEN jsonb_typeof(r.details->'summary') = 'string'
+    `SELECT r.service_request_id, r.case_id, r.category, r.status,
+            CASE WHEN ${readable} THEN u.county END AS county,
+            r.widened_at, CASE WHEN jsonb_typeof(r.details->'summary') = 'string' AND ${readable}
                  THEN left(r.details->>'summary', 280) END AS summary,
-            CASE WHEN r.helper_approved_at IS NOT NULL OR c.veteran_user_id = $2::uuid
+            CASE WHEN ${readable}
+                  AND (r.helper_approved_at IS NOT NULL OR c.veteran_user_id = $2::uuid)
                  THEN u.display_name END AS requester_display_name,
             r.created_at, ${timestampText('r.created_at')} AS created_at_key,
             r.updated_at, r.terminal_at

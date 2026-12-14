@@ -527,6 +527,28 @@ export async function executeServiceRequestCommandInTx(
     });
   }
 
+  // R19.1 (proposal, amends D-061): cancelling a held request ends the helper's chat and
+  // request access; the case wrap-up stays theirs. The payload is the case and helper ids only.
+  if (input.command === 'CANCEL' && request.acceptedByUserId !== undefined) {
+    await closeChatThreadInTx(tx, {
+      tenantId: input.tenantId,
+      serviceRequestId: input.serviceRequestId,
+    });
+    await appendAuditEvent(tx, {
+      eventType: 'SERVICE_REQUEST_CANCELLED',
+      action: 'CANCEL_SERVICE_REQUEST',
+      targetType: 'ServiceRequest',
+      targetId: input.serviceRequestId,
+      aggregateType: 'ServiceRequest',
+      aggregateId: input.serviceRequestId,
+      tenantId: input.tenantId,
+      actorType: input.actorType,
+      actorId: input.actorId,
+      payload: { case_id: request.caseId, accepted_by_user_id: request.acceptedByUserId },
+      ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
+    });
+  }
+
   return toRequest(updatedRow);
 }
 
