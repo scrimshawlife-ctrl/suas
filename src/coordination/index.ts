@@ -79,6 +79,7 @@ export {
 export {
   assertDestinationAllowed,
   ClosedCaseError,
+  COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
   DESTINATION_MAX,
   DestinationNotAllowedError,
@@ -87,6 +88,8 @@ export {
   executeServiceRequestCommandInTx,
   findServiceRequest,
   findRequesterConfirmation,
+  HOLDER_COMMANDS,
+  HolderCommandRefusedError,
   listCaseServiceRequestPage,
   listCaseServiceRequests,
   MEETING_PLACE_MAX,

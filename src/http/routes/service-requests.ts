@@ -22,6 +22,7 @@ import { resolveCaseAccess, resolveRequestAccess, type RequestAccess } from '../
 import { requireDisclosure } from '../../consent/index.js';
 import {
   acceptServiceRequest,
+  COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
   DEFAULT_PAGE_SIZE,
   DESTINATION_MAX,
@@ -30,6 +31,7 @@ import {
   findCase,
   findDisplayName,
   findServiceRequest,
+  HOLDER_COMMANDS,
   listCaseServiceRequestPage,
   MAX_PAGE_SIZE,
   MEETING_PLACE_MAX,
@@ -115,13 +117,6 @@ const editBody = z
  */
 const VETERAN_COMMANDS: readonly ServiceRequestCommand[] = ['SUBMIT', 'CANCEL', 'CONFIRM'];
 
-/**
- * The only commands the person who accepted may run (proposal R19.5, not released). The
- * transition table's other assigned-actor edges (ESCALATE, ASSIGN, MARK_UNFULFILLABLE, ...)
- * stay for the System and are 403 to a peer holder.
- */
-const HOLDER_COMMANDS: readonly ServiceRequestCommand[] = ['START', 'FULFILL', 'CLOSE', 'RELEASE'];
-
 function publicServiceRequest(request: ServiceRequest) {
   return {
     service_request_id: request.serviceRequestId,
@@ -145,17 +140,6 @@ async function assertRequestHolder(db: Queryable, context: AuthContext, requestI
   throw new ForbiddenError(
     'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).',
   );
-}
-
-/** Why this caller may not run this command; says who may, when anyone may. */
-function commandRefusal(owner: boolean, command: ServiceRequestCommand): string {
-  if (!owner && VETERAN_COMMANDS.includes(command)) {
-    return 'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).';
-  }
-  if (owner && HOLDER_COMMANDS.includes(command)) {
-    return 'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).';
-  }
-  return 'This command is not available to you on this request.';
 }
 
 function actorTypeFor(owner: boolean): 'VETERAN' | 'USER' {
@@ -511,7 +495,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     // The requester runs VETERAN_COMMANDS and the accepter HOLDER_COMMANDS; nobody runs the
     // rest over HTTP (resolveRequestAccess never makes one person both).
     if (!(access.owner ? VETERAN_COMMANDS : HOLDER_COMMANDS).includes(command)) {
-      throw new ForbiddenError(commandRefusal(access.owner, command));
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
     }
     // Submitting is the act of requesting help; cancelling or confirming is not.
     if (access.owner && command === 'SUBMIT') await requireVerifiedVeteran(deps.pool, context);
