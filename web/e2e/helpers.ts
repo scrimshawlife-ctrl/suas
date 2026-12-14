@@ -146,6 +146,14 @@ export function draftTurns(draft: {
   ];
 }
 
+/** Who asked for each request sent through `requestHelp`, so `take` can approve the helper. */
+const requesters = new Map<string, Page>();
+
+/** The page of the person who sent request `id` through `requestHelp`, if any. */
+export function requesterOf(id: string): Page | undefined {
+  return requesters.get(id);
+}
+
 /**
  * Asks for help through the Intake Assistant and the draft card, ending on /requests/:id.
  * Returns the request id from the address.
@@ -167,7 +175,9 @@ export async function requestHelp(
   await card.getByLabel('Where should the helper meet you?').fill(meetingPlace);
   await card.getByRole('button', { name: 'Send request' }).click();
   await expect(page).toHaveURL(/\/requests\/[0-9a-f-]{36}$/);
-  return page.url().split('/').pop() ?? '';
+  const id = page.url().split('/').pop() ?? '';
+  requesters.set(id, page);
+  return id;
 }
 
 /** Runs a query on the e2e database. Used only to move time and to read recorded rows. */

@@ -232,8 +232,11 @@ export function useInviteTrustedContact() {
       });
       return requireData(data, 'invitation');
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       key.renew();
+      // A first list read still in flight may predate the insert, and invalidating a query with
+      // no data yet joins that read instead of refetching. Cancel it so the refetch is new.
+      await queryClient.cancelQueries({ queryKey: supportKeys.trustedContacts.all });
       return queryClient.invalidateQueries({ queryKey: supportKeys.trustedContacts.all });
     },
   });

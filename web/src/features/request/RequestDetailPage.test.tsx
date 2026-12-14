@@ -5,8 +5,8 @@ import { ApiError } from '../../api/errors';
 import RequestDetailPage from './RequestDetailPage';
 import { renderScreen } from './test-utils';
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('../../api/client', () => ({ api: { GET: get, POST: vi.fn() } }));
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../../api/client', () => ({ api: { GET: get, POST: post } }));
 
 const ID = '11111111-1111-4111-8111-111111111111';
 
@@ -25,6 +25,7 @@ function detail(viewer_role: 'REQUESTER' | 'ACCEPTER', overrides: Record<string,
     counterpart_display_name: 'Marcus T.',
     destination: null,
     viewer_role,
+    helper_approved: true,
     ...overrides,
   };
 }
@@ -40,6 +41,128 @@ function backend(role: 'REQUESTER' | 'ACCEPTER', overrides: Record<string, unkno
 
 beforeEach(() => {
   get.mockReset();
+  post.mockReset();
+});
+
+describe('RequestDetailPage helper approval (R19.3)', () => {
+  it('posts APPROVE with an idempotency key when the requester approves a waiting helper', async () => {
+    backend('REQUESTER', { helper_approved: false });
+    post.mockResolvedValue({ data: { service_request_id: ID, helper_approved: true } });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(post).toHaveBeenCalledTimes(1);
+    const [path, options] = post.mock.calls[0] as [
+      string,
+      { params: unknown; body: unknown; headers: Record<string, string> },
+    ];
+    expect(path).toBe('/api/v0/service-requests/{id}/helper-approval');
+    expect(options.params).toEqual({ path: { id: ID } });
+    expect(options.body).toEqual({ decision: 'APPROVE' });
+    expect(options.headers['Idempotency-Key']).toMatch(/\S/);
+  });
+
+  it('posts DECLINE with an idempotency key when the requester declines a waiting helper', async () => {
+    backend('REQUESTER', { helper_approved: false });
+    post.mockResolvedValue({ data: { service_request_id: ID, helper_approved: false } });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    expect(post).toHaveBeenCalledTimes(1);
+    const [path, options] = post.mock.calls[0] as [
+      string,
+      { body: unknown; headers: Record<string, string> },
+    ];
+    expect(path).toBe('/api/v0/service-requests/{id}/helper-approval');
+    expect(options.body).toEqual({ decision: 'DECLINE' });
+    expect(options.headers['Idempotency-Key']).toMatch(/\S/);
+  });
+
+  it('lets the requester decline an approved helper while the request is ACCEPTED', async () => {
+    backend('REQUESTER', { helper_approved: true });
+    post.mockResolvedValue({ data: { service_request_id: ID, helper_approved: false } });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: "Decline Marcus T.'s help" }));
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    const [path, options] = post.mock.calls[0] as [
+      string,
+      { params: unknown; body: unknown; headers: Record<string, string> },
+    ];
+    expect(path).toBe('/api/v0/service-requests/{id}/helper-approval');
+    expect(options.params).toEqual({ path: { id: ID } });
+    expect(options.body).toEqual({ decision: 'DECLINE' });
+    expect(options.headers['Idempotency-Key']).toMatch(/\S/);
+  });
+
+  it('sends a new idempotency key for a decline after an approve on the same page', async () => {
+    // The request read answers unapproved until the first POST, approved after it.
+    let approved = false;
+    get.mockImplementation((path: string) =>
+      path === '/api/v0/veterans/me'
+        ? Promise.resolve({ data: { active_qrf: null, categories: [] } })
+        : Promise.resolve({ data: detail('REQUESTER', { helper_approved: approved }) }),
+    );
+    post.mockImplementation((_path: string, options: { body: { decision: string } }) => {
+      approved = options.body.decision === 'APPROVE';
+      return Promise.resolve({ data: { service_request_id: ID, helper_approved: approved } });
+    });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.click(await screen.findByRole('button', { name: "Decline Marcus T.'s help" }));
+    expect(post).toHaveBeenCalledTimes(2);
+    const [first, second] = post.mock.calls.map(
+      (call) => call[1] as { body: unknown; headers: Record<string, string> },
+    ) as [
+      { body: unknown; headers: Record<string, string> },
+      { body: unknown; headers: Record<string, string> },
+    ];
+    expect(first.body).toEqual({ decision: 'APPROVE' });
+    expect(second.body).toEqual({ decision: 'DECLINE' });
+    expect(first.headers['Idempotency-Key']).toMatch(/\S/);
+    expect(second.headers['Idempotency-Key']).toMatch(/\S/);
+    expect(second.headers['Idempotency-Key']).not.toBe(first.headers['Idempotency-Key']);
+  });
+
+  it('renews the key after a decline, so the same decision for the next helper is a new request', async () => {
+    // Same body twice: only the renewal after a success can tell the two DECLINEs apart.
+    let declines = 0;
+    get.mockImplementation((path: string) =>
+      path === '/api/v0/veterans/me'
+        ? Promise.resolve({ data: { active_qrf: null, categories: [] } })
+        : Promise.resolve({
+            data: detail('REQUESTER', {
+              helper_approved: false,
+              counterpart_display_name: declines === 0 ? 'Marcus T.' : 'Dee R.',
+            }),
+          }),
+    );
+    post.mockImplementation(() => {
+      declines += 1;
+      return Promise.resolve({ data: { service_request_id: ID, helper_approved: false } });
+    });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await screen.findByText('Marcus T. offered to help. Do you want them to?');
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await screen.findByText('Dee R. offered to help. Do you want them to?');
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(post).toHaveBeenCalledTimes(2);
+    const [first, second] = post.mock.calls.map(
+      (call) => call[1] as { body: unknown; headers: Record<string, string> },
+    ) as [
+      { body: unknown; headers: Record<string, string> },
+      { body: unknown; headers: Record<string, string> },
+    ];
+    expect(first.body).toEqual({ decision: 'DECLINE' });
+    expect(second.body).toEqual({ decision: 'DECLINE' });
+    expect(second.headers['Idempotency-Key']).not.toBe(first.headers['Idempotency-Key']);
+  });
+
+  it('offers no decline once the approved helper has started (IN_PROGRESS)', async () => {
+    backend('REQUESTER', { status: 'IN_PROGRESS', helper_approved: true });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await screen.findByRole('heading', { name: 'What you sent' });
+    expect(screen.queryByRole('button', { name: /^Decline/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
 });
 
 describe('RequestDetailPage viewer role', () => {

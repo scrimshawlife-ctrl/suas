@@ -17,7 +17,7 @@ import {
 } from '../../src/coordination/index.js';
 import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
 import { withTransaction } from '../../src/db/transaction.js';
-import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -133,6 +133,7 @@ describe('helper accept limit (R19.2)', () => {
     const doer = await helper(tenantId, 'doer');
     for (const id of ids.slice(0, MAX_ACTIVE_HELPER_ACCEPTS)) {
       expect((await accept(doer, id)).statusCode).toBe(200);
+      await approveHelper(app, vet, id);
       expect((await command(doer, id, 'START')).statusCode).toBe(200);
       expect((await command(doer, id, 'FULFILL')).statusCode).toBe(200);
     }
@@ -180,6 +181,8 @@ describe('helper accept limit (R19.2)', () => {
     const holder = await helper(tenantId);
     const id = await submittedRequest(vet);
     expect((await accept(holder, id)).statusCode).toBe(200);
+    // R19.3 (#391): START needs the Veteran's approval first.
+    await approveHelper(app, vet, id);
     const step = async (who: Actor, url: string, payload: Record<string, unknown> = {}) =>
       expect((await post(who, url, payload)).statusCode, url).toBe(200);
     await step(holder, `/cases/${vet.caseId}/commands/activate`);
@@ -277,6 +280,32 @@ describe('helper accept limit (R19.2)', () => {
       await releaser.end();
     }
     expect((await accept(holder, extra)).statusCode).toBe(200);
+  });
+
+  // Each accept's chat thread key-checks the requester's users row, which the other accept holds
+  // as its limit lock; a FOR UPDATE limit lock blocked that check and deadlocked the pair.
+  it('lets two people accept each other’s requests at the same moment', async () => {
+    const tenantId = randomUUID();
+    const first = await veteranWithCase(tenantId);
+    const second = await veteranWithCase(tenantId);
+    const firstRequest = await submittedRequest(first);
+    const secondRequest = await submittedRequest(second);
+    // Parks both accepts at their limit lock, so they leave it together.
+    const blocker = new Client({ connectionString: testDatabaseUrl() });
+    await blocker.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM users WHERE user_id = ANY($1::uuid[]) FOR NO KEY UPDATE', [
+        [first.userId, second.userId],
+      ]);
+      const crossing = Promise.all([accept(first, secondRequest), accept(second, firstRequest)]);
+      await waitForLockWaiters(blocker, 2);
+      await blocker.query('COMMIT');
+      const replies = await crossing;
+      expect(replies.map((reply) => reply.statusCode)).toEqual([200, 200]);
+    } finally {
+      await blocker.end();
+    }
   });
 });
 
@@ -401,6 +430,7 @@ describe('peer holder command set (R19.5)', () => {
     expect((await accept(holder, run)).statusCode).toBe(200);
     expect((await accept(holder, released)).statusCode).toBe(200);
 
+    await approveHelper(app, vet, run);
     expect((await command(holder, run, 'START')).statusCode).toBe(200);
     expect((await command(holder, run, 'FULFILL')).statusCode).toBe(200);
     expect((await command(vet, run, 'CONFIRM')).statusCode).toBe(200);

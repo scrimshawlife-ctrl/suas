@@ -1,5 +1,10 @@
 import { hasApiCode, isApiError, isMissingRecord } from '../../api/errors';
-import type { Schemas, ServiceRequestStatus } from '../../api/types';
+import type { Schemas, ServiceRequestDetail, ServiceRequestStatus } from '../../api/types';
+import {
+  APPROVAL_POLL_MAX_MS,
+  APPROVAL_POLL_STOP_MS,
+  REQUEST_POLL_MS,
+} from '../../app/poll-intervals';
 import type { StatusKind } from '../../components/StatusChip';
 
 export type ContactChannel = Schemas['LogContactAttemptRequest']['channel'];
@@ -77,8 +82,10 @@ export interface NextStep {
  * The one legal forward step the accepter may run (src/coordination/request-transitions.ts,
  * DISPATCH.md §4, §14.2: the accepter closes a CONFIRMED request). CONFIRM and CANCEL belong
  * to the requester; the earlier system steps (TRIAGE, START_MATCHING, ASSIGN) are not offered.
+ * START waits for the requester to approve the accepter (R19.3).
  */
-export function nextStep(status: ServiceRequestStatus): NextStep | null {
+export function nextStep(status: ServiceRequestStatus, approved: boolean): NextStep | null {
+  if (status === 'ACCEPTED' && !approved) return null;
   switch (status) {
     case 'ASSIGNED':
       return { command: 'ACCEPT', label: "I'll take this one" };
@@ -182,11 +189,42 @@ export function isNotHelperError(error: unknown): boolean {
   return isMissingRecord(error) || (isApiError(error) && error.status === 403);
 }
 
+/** The accepter waits for the requester's approval (R19.3): no START, chat or meeting place yet. */
+export function awaitingApproval(
+  request: Pick<ServiceRequestDetail, 'status' | 'helper_approved'>,
+): boolean {
+  return request.status === 'ACCEPTED' && !request.helper_approved;
+}
+
+/**
+ * Polls a waiting accepter's request, so the approval shows unprompted. Each wait is as long as
+ * the time since the accept (15 s, 15 s, 30 s, 60 s, then every 2 min), so it doubles and survives
+ * remounts; it stops 24 h after the accept (the server's release), or at once with no accept time.
+ */
+export function pollWhileAwaitingApproval(
+  request: ServiceRequestDetail | undefined,
+  now: number = Date.now(),
+): number | false {
+  if (request === undefined || !awaitingApproval(request) || request.accepted_at === null) {
+    return false;
+  }
+  const acceptedMs = Date.parse(request.accepted_at);
+  // An unparseable accept time would make every wait NaN; treat it like no accept time.
+  if (!Number.isFinite(acceptedMs)) return false;
+  const waited = now - acceptedMs;
+  if (waited >= APPROVAL_POLL_STOP_MS) return false;
+  return Math.min(APPROVAL_POLL_MAX_MS, Math.max(REQUEST_POLL_MS, waited));
+}
+
 /** Plain words for a failed progress command. */
+export const AWAITING_APPROVAL_MESSAGE =
+  "Waiting for the Veteran to approve you. You'll see where to meet once they do.";
+
 export function commandErrorMessage(error: unknown): string {
   if (hasApiCode(error, 'ILLEGAL_TRANSITION') || hasApiCode(error, 'STALE_STATE')) {
     return "That step isn't available right now. We refreshed the request.";
   }
+  if (hasApiCode(error, 'HELPER_NOT_APPROVED')) return AWAITING_APPROVAL_MESSAGE;
   if (isApiError(error) && error.status === 403) {
     return 'Only a helper who accepted a request on this case can do that.';
   }

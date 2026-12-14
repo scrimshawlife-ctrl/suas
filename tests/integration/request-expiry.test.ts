@@ -150,7 +150,10 @@ describe('the 72-hour boundary', () => {
     expect((await statusOf(fresh))?.status).toBe('SUBMITTED');
     expect((await statusOf(accepted))?.status).toBe('ACCEPTED');
     expect(await noticesFor(fresh)).toEqual([]);
-    expect(await noticesFor(accepted)).toEqual([]);
+    // The accept's own offer notice (R19.3) is the only one; expiry sent nothing.
+    expect((await noticesFor(accepted)).map((notice) => notice.reason)).toEqual([
+      'service_request_helper_offered',
+    ]);
   });
 
   it('expires an assigned request nobody accepted, and not a draft with no submit time', async () => {

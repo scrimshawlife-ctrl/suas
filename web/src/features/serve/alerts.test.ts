@@ -25,10 +25,25 @@ describe('alertSubjectPath', () => {
   });
 
   it("links a requester notice to the person's own request, not the Serve case page", () => {
-    for (const reason of ['service_request_released', 'service_request_expired']) {
+    for (const reason of [
+      'service_request_released',
+      'service_request_expired',
+      'service_request_helper_offered',
+    ]) {
       expect(
         alertSubjectPath(alert({ reason, subject_type: 'ServiceRequest', subject_id: 'r1' })),
       ).toBe('/requests/r1');
+    }
+  });
+
+  it('leaves a declined or timed-out helper without a link to the request they no longer hold', () => {
+    for (const reason of [
+      'service_request_helper_declined',
+      'service_request_helper_approval_expired',
+    ]) {
+      expect(
+        alertSubjectPath(alert({ reason, subject_type: 'ServiceRequest', subject_id: 'r1' })),
+      ).toBeNull();
     }
   });
 
