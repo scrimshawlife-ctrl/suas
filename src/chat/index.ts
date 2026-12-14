@@ -6,6 +6,8 @@ export {
 } from './access.js';
 export {
   assistChat,
+  assistGuardSources,
+  CHAT_ASSIST_CRISIS_SCAN,
   CHAT_ASSIST_KINDS,
   CHAT_ASSIST_RATE_LIMIT,
   CHAT_ASSIST_TEXT_MAX,
@@ -20,6 +22,8 @@ export {
   inventsFact,
   makesNewPromise,
   type AssistGuardReport,
+  type AssistGuardSources,
+  type FactSources,
 } from './assist-guard.js';
 export { CHAT_ASSIST_PROMPT_VERSION } from './assist-prompt.js';
 export {
@@ -42,6 +46,7 @@ export {
   type ChatMessagePage,
 } from './messages.js';
 export {
+  CHAT_SEND_RATE_LIMIT,
   pushPayload,
   pushToCounterpart,
   sendChatMessage,

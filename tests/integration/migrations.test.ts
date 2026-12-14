@@ -1413,12 +1413,12 @@ describe('0028 helper approval, no backfill (option C)', () => {
   ] as const;
 
   /**
-   * One request held in each status at schema 27, accepted `acceptedAt`, then 0028 applied.
-   * Returns the request ids by status.
+   * One request held in each status at schema 27, accepted `acceptedAt`, plus one released back
+   * to SUBMITTED with no holder (UNHELD), then 0028 applied. Returns the request ids by status.
    */
   async function legacyHoldsThroughMigration(
     acceptedAt: string,
-  ): Promise<Record<(typeof LEGACY_STATUSES)[number], string>> {
+  ): Promise<Record<(typeof LEGACY_STATUSES)[number] | 'UNHELD', string>> {
     const dir = await migrationsUpTo27();
     try {
       await runMigrations(pool, {
@@ -1447,17 +1447,21 @@ describe('0028 helper approval, no backfill (option C)', () => {
        VALUES ($1, $2, $3, 'ASSIGNED')`,
       [caseId, tenantId, requester],
     );
-    const ids = {} as Record<(typeof LEGACY_STATUSES)[number], string>;
-    for (const status of LEGACY_STATUSES) {
-      ids[status] = randomUUID();
-      await pool.query(
+    const ids = {} as Record<(typeof LEGACY_STATUSES)[number] | 'UNHELD', string>;
+    const insert = (id: string, status: string, holder: string | null, at: string | null) =>
+      pool.query(
         `INSERT INTO service_requests
            (service_request_id, tenant_id, case_id, category, status, created_by,
             accepted_by_user_id, accepted_at)
          VALUES ($1, $2, $3, 'FOOD', $4::suas_service_request_status, $5, $6, $7)`,
-        [ids[status], tenantId, caseId, status, requester, helper, acceptedAt],
+        [id, tenantId, caseId, status, requester, holder, at],
       );
+    for (const status of LEGACY_STATUSES) {
+      ids[status] = randomUUID();
+      await insert(ids[status], status, helper, acceptedAt);
     }
+    ids.UNHELD = randomUUID();
+    await insert(ids.UNHELD, 'SUBMITTED', null, null);
 
     const result = await runMigrations(pool, { mode: 'apply', provenance });
     expect(result.appliedNow).toEqual([28]);
@@ -1473,8 +1477,31 @@ describe('0028 helper approval, no backfill (option C)', () => {
          FROM service_requests WHERE service_request_id = ANY($1)`,
       [Object.values(ids)],
     );
-    expect(rows.rows).toHaveLength(LEGACY_STATUSES.length);
+    expect(rows.rows).toHaveLength(LEGACY_STATUSES.length + 1);
     for (const row of rows.rows) expect(row.approved).toBeNull();
+  });
+
+  // The one rule 0028 adds: an approval needs a holder, so clearing the holder must clear it too.
+  it('refuses an approval on a request with no holder', async () => {
+    const ids = await legacyHoldsThroughMigration('2026-01-02T03:04:05.000Z');
+    const setApproval = (id: string, clearHolder: boolean) =>
+      pool.query(
+        `UPDATE service_requests SET helper_approved_at = now()
+           ${clearHolder ? ', accepted_by_user_id = NULL' : ''}
+         WHERE service_request_id = $1`,
+        [id],
+      );
+    const refused = { constraint: 'service_requests_helper_approved_needs_holder' };
+
+    await expect(setApproval(ids.UNHELD, false)).rejects.toMatchObject(refused);
+    await expect(setApproval(ids.ACCEPTED, false)).resolves.toMatchObject({ rowCount: 1 });
+    await expect(
+      pool.query(
+        'UPDATE service_requests SET accepted_by_user_id = NULL WHERE service_request_id = $1',
+        [ids.ACCEPTED],
+      ),
+    ).rejects.toMatchObject(refused);
+    await expect(setApproval(ids.IN_PROGRESS, true)).rejects.toMatchObject(refused);
   });
 
   // A hold accepted long before the deploy is released by the first sweep, not left waiting.

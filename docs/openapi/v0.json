@@ -1763,7 +1763,7 @@
       "post": {
         "tags": ["cases"],
         "summary": "Approve or decline the helper who accepted (requester only)",
-        "description": "R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, opens the chat to both sides, and lets the helper run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. An accept left unapproved for 24 hours is released the same way by the System (job worker sweep); that helper gets `service_request_helper_approval_expired` instead. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required.",
+        "description": "R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, opens the chat to both sides, and lets the helper run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. An accept left unapproved for 24 hours is released the same way by the System (job worker sweep); that helper gets `service_request_helper_approval_expired` instead. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required. The same decision sent again with the same Idempotency-Key replays the first answer (200, `replayed: true`), even after the request has moved on; that key with the other decision is 409 IDEMPOTENCY_CONFLICT. A new key is a new decision: APPROVE of an already approved helper is 200 and records nothing more, and once the request has left ACCEPTED either decision is 409 STALE_STATE.",
         "operationId": "decideHelperApproval",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
@@ -1935,7 +1935,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Open Follow-Ups",
+            "description": "Open Follow-Ups. A helper sees those with no request or on a request they hold (R19.4, proposed).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2002,7 +2002,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case, or a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, a user of the tenant for USER)",
+            "description": "VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case or that the caller does not hold, a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, the caller for USER), or responsible_type SYSTEM (R19.4, proposed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2080,6 +2080,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "description": "FORBIDDEN: the Veteran completes only follow-ups with responsible_type VETERAN; a helper only one they are responsible for or whose request they hold (R19.4, proposed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "$ref": "#/components/responses/Error"
@@ -3570,6 +3580,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "x-requires": ["verified_veteran"]
@@ -3749,6 +3769,16 @@
           },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "x-requires": ["verified_veteran"]
@@ -4296,6 +4326,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 30 messages from this sender in the current one-minute window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. A replay of an earlier send with the same Idempotency-Key does not count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -4304,7 +4344,7 @@
       "post": {
         "tags": ["chat"],
         "summary": "Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, released in SUAS-specs 0.11.0)",
-        "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language in any of those messages (the helper's too) or the request is never sent to the model: the outcome is CRISIS_SUPPORT with the immediate-resource notice. A suggested reply with a promise the helper has not already made, or a number, time, phone number, address, dollar amount, email or link not in the request or chat, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept, 409 HELPER_NOT_APPROVED before the requester approves the helper). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
+        "description": "Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language is never sent to the model (R19.7, proposal): a match in the request or the newest 10 messages (the helper's too) answers CRISIS_SUPPORT with the immediate-resource notice; a catch-up answers CRISIS_SUPPORT on a match anywhere in its 30 messages; for a suggested reply an older matching message reaches the model only as [message withheld]. Facts are checked against their own source (R19.8, proposal): an email, phone number or link must appear in the helper's own messages, where a link is any word with a scheme or a dot inside it, a hex number, an IPv6 literal, or 9 or more digits that are not a phone number (a bare domain or numeric host with any port or path, compared as the whole word: scheme and host ignore case, the path does not; short decimals and amounts such as 3.5 and $12.50, and e.g., i.e. and U.S., excepted); a street address in the meeting place, destination or the helper's messages; a time, dollar amount or other number in the request or chat. A suggested reply with such a fact from nowhere, or with a promise the helper has not already made, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept, 409 HELPER_NOT_APPROVED before the requester approves the helper). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).",
         "operationId": "assistChat",
         "security": [
           {
@@ -6944,18 +6984,21 @@
           },
           "remaining_follow_ups": {
             "type": "array",
+            "description": "Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, proposed).",
             "items": {
               "type": "object",
               "additionalProperties": true
             }
           },
           "authored_by": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed)."
           },
           "accepted_by_user_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed)."
           },
           "veteran_confirmed_by": {
             "type": ["string", "null"],
@@ -7001,6 +7044,7 @@
           },
           "remaining_follow_ups": {
             "type": "array",
+            "description": "Carried-forward follow-ups. The Veteran's copy omits responsible_id, so it names no helper (R19.4, proposed).",
             "items": {
               "type": "object",
               "additionalProperties": true
@@ -7438,8 +7482,9 @@
             "format": "uuid"
           },
           "logged_by_user_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The logger's id, shown only to the person who logged the attempt; null for everyone else (R19.4, proposed)."
           },
           "attempted_at": {
             "type": "string",
@@ -7559,8 +7604,9 @@
             "enum": ["USER", "VETERAN", "SYSTEM"]
           },
           "responsible_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, proposed)."
           },
           "status": {
             "type": "string",
@@ -8267,6 +8313,10 @@
             "properties": {
               "replayed": {
                 "type": "boolean"
+              },
+              "notice": {
+                "type": "string",
+                "description": "R19.7 (D-071, proposal; not released). Present only when the stored message body has crisis language: the immediate-resource copy from the same source as GET /api/v0/immediate-resources (D-012), as in the intake turn. Sent to the sender only, on a replay too; never in the push to the other participant."
               }
             }
           }

@@ -123,7 +123,7 @@ describe('assistChat', () => {
     expect(rest).toEqual([]);
   });
 
-  it('sends only the newest 30 messages, oldest first, and checks only those', async () => {
+  it('sends only the newest 30 messages, oldest first, and checks none older', async () => {
     const messages = [
       { fromHelper: false, body: 'I want to die' },
       ...Array.from({ length: 30 }, (_, index) => ({ fromHelper: false, body: `m${index}` })),
@@ -173,6 +173,13 @@ describe('assistChat', () => {
       text: 'Sure thing.',
       guard: CLEAN,
     });
+  });
+
+  // A spaceless answer cut inside an emoji would end on half a surrogate pair.
+  it('never leaves half an emoji at the cap', async () => {
+    const max = CHAT_ASSIST_TEXT_MAX.SUGGEST_REPLY;
+    const port = new ScriptedModelInference().enqueue(answer(`${'a'.repeat(max - 1)}\u{1F600}`));
+    expect((await assistChat(port, input())).text).toBe('a'.repeat(max - 1));
   });
 
   it('is UNAVAILABLE on a failure, an empty answer, or a throwing port', async () => {

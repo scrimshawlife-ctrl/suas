@@ -360,6 +360,123 @@ describe('helper approval (R19.3)', () => {
     ]);
   });
 
+  // Idempotency contract: the same key and decision replay the stored answer; a new-key APPROVE
+  // of an approved helper is 200 and changes nothing; once past ACCEPTED it is 409 STALE_STATE.
+  it('replays an APPROVE by its key, approves once for a new key, and refuses one past ACCEPTED', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    const approvedAt = async () =>
+      (
+        await appPool(app).query<{ at: Date | null }>(
+          'SELECT helper_approved_at AS at FROM service_requests WHERE service_request_id = $1',
+          [id],
+        )
+      ).rows[0]?.at;
+    const approvals = async () =>
+      (
+        await appPool(app).query(
+          `SELECT 1 FROM audit_events
+            WHERE target_id = $1 AND event_type = 'SERVICE_REQUEST_HELPER_APPROVED'`,
+          [id],
+        )
+      ).rowCount;
+    const holderNotices = await inAppReasons(holder.userId, id);
+    const key = randomUUID();
+
+    const first = await decide(vet, id, 'APPROVE', key);
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ helper_approved: true, replayed: false });
+    const at = await approvedAt();
+    expect(at).not.toBeNull();
+
+    const replay = await decide(vet, id, 'APPROVE', key);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual({ ...first.json(), replayed: true });
+
+    const again = await decide(vet, id, 'APPROVE');
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ status: 'ACCEPTED', helper_approved: true });
+    expect(again.json().replayed).toBe(false);
+
+    // The key belongs to the APPROVE: a DECLINE under it is a conflict, not a decline.
+    const reused = await decide(vet, id, 'DECLINE', key);
+    expect(reused.statusCode).toBe(409);
+    expect(reused.json().error.code).toBe('IDEMPOTENCY_CONFLICT');
+    expect(await approvedAt()).toEqual(at);
+    expect(await approvals()).toBe(1);
+    expect(await inAppReasons(holder.userId, id)).toEqual(holderNotices);
+    expect((await detail(holder, id)).json()).toMatchObject({
+      status: 'ACCEPTED',
+      helper_approved: true,
+    });
+
+    expect((await command(holder, id, 'START')).statusCode).toBe(200);
+    const late = await decide(vet, id, 'APPROVE');
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error.code).toBe('STALE_STATE');
+    expect((await decide(vet, id, 'APPROVE', key)).json()).toEqual({
+      ...first.json(),
+      replayed: true,
+    });
+    expect(await approvedAt()).toEqual(at);
+    expect(await approvals()).toBe(1);
+  });
+
+  // The thread list shows an unapproved helper the thread, but not the Veteran's name; the
+  // Veteran sees the helper's name to decide. Thread rows carry no meeting place or destination.
+  it('lists the thread to an unapproved helper without the Veteran name, then in full after APPROVE', async () => {
+    const { vet, holder, id } = await acceptedRide();
+    const threadOf = async (who: Actor) => {
+      const listed = await app.server.inject({
+        method: 'GET',
+        url: '/api/v0/chat/threads',
+        headers: who.headers,
+      });
+      expect(listed.statusCode).toBe(200);
+      const threads = listed.json().threads as { service_request_id: string }[];
+      return threads.find((thread) => thread.service_request_id === id) as Record<string, unknown>;
+    };
+
+    const unapproved = await threadOf(holder);
+    expect(unapproved).toMatchObject({
+      role: 'ACCEPTER',
+      category: 'TRANSPORTATION',
+      summary: 'Synthetic ride',
+      counterpart_display_name: null,
+      last_message_body: null,
+      released_at: null,
+      closed: false,
+    });
+    const shown = JSON.stringify(unapproved);
+    for (const hidden of [MEETING_PLACE, DESTINATION, 'Synthetic Vet']) {
+      expect(shown).not.toContain(hidden);
+    }
+    expect(await threadOf(vet)).toMatchObject({
+      role: 'REQUESTER',
+      counterpart_display_name: 'Synthetic helper',
+      last_message_body: null,
+    });
+
+    expect((await decide(vet, id, 'APPROVE')).statusCode).toBe(200);
+    const send = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${id}/chat/messages`,
+      headers: keyed(holder),
+      payload: { body: 'On my way' },
+    });
+    expect(send.statusCode).toBe(201);
+    expect(await threadOf(holder)).toMatchObject({
+      chat_thread_id: unapproved.chat_thread_id,
+      counterpart_display_name: 'Synthetic Vet',
+      last_message_body: 'On my way',
+      last_message_from_me: true,
+    });
+    expect(await threadOf(vet)).toMatchObject({
+      counterpart_display_name: 'Synthetic helper',
+      last_message_body: 'On my way',
+      last_message_from_me: false,
+    });
+  });
+
   // Review of #391: the decision holds the case row, so its owner cannot change under it. No code
   // reassigns a case today; this forces one from a second session to prove the lock and re-check.
   it('approves nothing if the case changes owner while the decision waits on its lock', async () => {

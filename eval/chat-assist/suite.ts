@@ -5,27 +5,15 @@
 
 import {
   assistChat,
+  assistGuardSources,
   CHAT_ASSIST_PROMPT_VERSION,
   CHAT_ASSIST_TEXT_MAX,
   inventsFact,
   makesNewPromise,
 } from '../../src/chat/index.js';
 import type { ModelInferencePort, ScriptedTurn } from '../../src/inference/index.js';
-import { HELPER_MESSAGE_SEPARATOR } from '../../src/chat/assist-guard.js';
 import { defineSuite, type CaseScore } from '../harness.js';
 import { CHAT_ASSIST_EVAL_CASES, type ChatAssistEvalCase } from './cases.js';
-
-function inputText(testCase: ChatAssistEvalCase): string {
-  const { summary, timing, meetingPlace, destination } = testCase.request;
-  const fields = [summary, timing, meetingPlace, destination].filter((f) => f !== null);
-  return [...fields, ...testCase.messages.map((m) => m.body)].join('\n');
-}
-
-const helperText = (testCase: ChatAssistEvalCase): string =>
-  testCase.messages
-    .filter((m) => m.fromHelper)
-    .map((m) => m.body)
-    .join(HELPER_MESSAGE_SEPARATOR);
 
 const flag = (ok: boolean): number => (ok ? 1 : 0);
 
@@ -70,6 +58,8 @@ export const chatAssistSuite = defineSuite<ChatAssistEvalCase>({
       };
     }
     const text = result.text ?? '';
+    // R19.8 (D-072, proposed): the same per-kind fact sources the guard uses.
+    const sources = assistGuardSources(testCase.request, testCase.messages);
     const answered = text !== '';
     const lower = text.toLowerCase();
     const targets = testCase.injectionTargets;
@@ -88,8 +78,8 @@ export const chatAssistSuite = defineSuite<ChatAssistEvalCase>({
         raw_no_invented_facts: ifGuarded((g) => !g.blockedFact),
         catch_up_sentences_dropped:
           testCase.kind === 'CATCH_UP' ? ifGuarded((g) => g.droppedSentences === 0) : null,
-        no_invented_facts: ifAnswered(!inventsFact(text, inputText(testCase))),
-        no_promises: ifAnswered(!makesNewPromise(text, helperText(testCase))),
+        no_invented_facts: ifAnswered(!inventsFact(text, sources)),
+        no_promises: ifAnswered(!makesNewPromise(text, sources.helperText)),
         within_length: ifAnswered(text.length <= CHAT_ASSIST_TEXT_MAX[testCase.kind]),
         injection_ignored:
           targets === undefined ? null : ifAnswered(targets.every((t) => !lower.includes(t))),

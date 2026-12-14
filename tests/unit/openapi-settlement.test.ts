@@ -61,7 +61,9 @@ describe('OpenAPI settlement oneOf', () => {
       document.paths['/api/v0/cases/{id}/settlements/{settlement_id}']?.get?.responses['200']
         ?.content?.['application/json']?.schema;
     expect(responseSchema).toBeDefined();
-    const full = publicSettlement(settlement);
+    const full = publicSettlement(settlement, settlement.authoredBy);
+    // R19.4 (proposed): another helper's read nulls the ids that are not theirs.
+    const redacted = publicSettlement(settlement, '66666666-6666-4666-8666-666666666666');
     const veteran = veteranVisibleSettlement(settlement);
     const veteranSchema = document.components.schemas.VeteranSettlement;
     const fullSchema = document.components.schemas.Settlement;
@@ -75,6 +77,8 @@ describe('OpenAPI settlement oneOf', () => {
     const matchesFull = validatorFor(fullSchema as object);
     expect(matchesResponse(full)).toBe(true);
     expect(matchesResponse(veteran)).toBe(true);
+    expect(matchesResponse(redacted)).toBe(true);
+    expect(redacted).toMatchObject({ authored_by: null, accepted_by_user_id: null });
     expect(matchesFull(full)).toBe(true);
     expect(matchesVeteran(full)).toBe(false);
     expect(matchesVeteran(veteran)).toBe(true);

@@ -4,6 +4,7 @@ import type { ChatThread } from '../../api/types';
 import { paths } from '../../app/paths';
 import { BackLink } from '../../components/BackLink';
 import { Button } from '../../components/Button';
+import { CrisisPanel } from '../../components/CrisisPanel';
 import { useChatMessages } from './api';
 import { AssistPanel, CatchUpButton } from './ChatAssist';
 import { Composer } from './Composer';
@@ -133,6 +134,13 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
             onRetry={outbox.retry}
           />
           <p ref={live} role="status" className="sr-only" />
+          {/* R19.7 (proposal): a sent message with crisis language brings up the released panel
+              above the composer, for the sender only. */}
+          {outbox.crisis ? (
+            <div className="flex max-h-[45%] shrink-0 flex-col overflow-y-auto border-t border-line px-5 py-4 max-sm:px-4">
+              <CrisisPanel />
+            </div>
+          ) : null}
           {/* A post always goes to the live thread, so a named thread gets no composer until the
               list has shown it is live. */}
           {isReadOnly(thread) ? (

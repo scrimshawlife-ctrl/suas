@@ -130,7 +130,8 @@ export async function acceptServiceRequest(
     if ((open.rowCount ?? 0) === 0) throw new ServiceRequestNotFoundError();
 
     // The helper's row lock serializes their accepts on different cases, so two at the cap
-    // minus one cannot both count the same total and both pass.
+    // minus one cannot both count the same total and both pass. It is taken as late as it can
+    // be, right before the count it guards; Postgres keeps row locks until the commit anyway.
     await tx.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`, [
       input.tenantId,
       input.acceptedByUserId,

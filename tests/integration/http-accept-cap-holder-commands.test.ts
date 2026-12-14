@@ -9,10 +9,14 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { startApp, type StartedApp } from '../../src/app.js';
 import {
+  COMMAND_REFUSED_MESSAGE,
+  executeCaseCommand,
+  HolderCommandRefusedError,
   MAX_ACTIVE_HELPER_ACCEPTS,
   SERVICE_REQUEST_COMMANDS,
 } from '../../src/coordination/index.js';
 import { executeServiceRequestCommandInTx } from '../../src/coordination/requests.js';
+import { withTransaction } from '../../src/db/transaction.js';
 import { appPool, approveHelper, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -106,6 +110,8 @@ describe('helper accept limit (R19.2)', () => {
     const refused = await accept(hoarder, extra);
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error.code).toBe('HELPER_ACCEPT_LIMIT');
+    // The client learns that a limit was hit, not its value (review of #390).
+    expect(refused.json().error.message).not.toContain(String(MAX_ACTIVE_HELPER_ACCEPTS));
     // Refused means nothing was written: the request is still open to everyone else.
     expect(await statusOf(vet, extra)).toBe('SUBMITTED');
     // A replay of a held accept is not a new accept and still answers 200.
@@ -166,6 +172,46 @@ describe('helper accept limit (R19.2)', () => {
     for (let index = 0; index < MAX_ACTIVE_HELPER_ACCEPTS; index += 1) {
       expect((await accept(hoarder, await submittedRequest(vet))).statusCode).toBe(200);
     }
+  });
+
+  // The count above relies on REOPEN keeping closed_at; this pins it on the real case commands.
+  it('keeps closed_at through a real CLOSE and REOPEN of the case', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+    // R19.3 (#391): START needs the Veteran's approval first.
+    await approveHelper(app, vet, id);
+    const step = async (who: Actor, url: string, payload: Record<string, unknown> = {}) =>
+      expect((await post(who, url, payload)).statusCode, url).toBe(200);
+    await step(holder, `/cases/${vet.caseId}/commands/activate`);
+    for (const name of ['START', 'FULFILL'])
+      await step(holder, `/service-requests/${id}/commands/${name}`);
+    await step(vet, `/service-requests/${id}/commands/CONFIRM`);
+    await step(holder, `/service-requests/${id}/commands/CLOSE`);
+    await step(holder, `/cases/${vet.caseId}/commands/resolve`, {
+      requested: {},
+      occurred: {},
+      fulfilled: {},
+      unresolved: {},
+    });
+    await step(holder, `/cases/${vet.caseId}/commands/close`);
+    const closed = await caseCycle(vet.caseId);
+    expect(closed.status).toBe('CLOSED');
+    expect(closed.closed_at).not.toBeNull();
+
+    await executeCaseCommand(appPool(app), {
+      tenantId,
+      caseId: vet.caseId,
+      command: 'REOPEN',
+      actorId: 'staff',
+      actorType: 'SUAS_ADMIN',
+      reason: 'synthetic',
+    });
+    const reopened = await caseCycle(vet.caseId);
+    expect(reopened.status).not.toBe('CLOSED');
+    expect(reopened.closed_at).toBe(closed.closed_at);
   });
 
   it('lets exactly one of two parallel accepts through at the limit minus one', async () => {
@@ -237,6 +283,20 @@ describe('helper accept limit (R19.2)', () => {
   });
 });
 
+function post(who: Actor, url: string, payload: Record<string, unknown> = {}) {
+  return app.server.inject({ method: 'POST', url: `/api/v0${url}`, headers: keyed(who), payload });
+}
+
+async function caseCycle(caseId: string): Promise<{ status: string; closed_at: string | null }> {
+  const read = await appPool(app).query<{ status: string; closed_at: string | null }>(
+    'SELECT status, closed_at::text AS closed_at FROM support_cases WHERE case_id = $1',
+    [caseId],
+  );
+  const row = read.rows[0];
+  if (row === undefined) throw new Error('case not found');
+  return row;
+}
+
 /** Polls until `count` backends in this database wait on a row lock (5 s at most). */
 async function waitForLockWaiters(client: Client, count: number): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -290,6 +350,49 @@ describe('peer holder command set (R19.5)', () => {
     }
     expect(answers).toEqual(Object.fromEntries(refused.map((name) => [name, '403 FORBIDDEN'])));
     expect(await statusOf(vet, id)).toBe('ACCEPTED');
+  });
+
+  // Review of #390: one text for every role, so a 403 does not tell the caller what they are.
+  it('gives the holder and the requester the same 403 text', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+
+    const refusals = [
+      await command(holder, id, 'ESCALATE', { reason: 'synthetic' }),
+      await command(holder, id, 'CANCEL', { reason: 'synthetic' }),
+      await command(vet, id, 'START'),
+    ];
+    for (const reply of refusals) {
+      expect(reply.statusCode).toBe(403);
+      expect(reply.json().error).toEqual({ code: 'FORBIDDEN', message: COMMAND_REFUSED_MESSAGE });
+    }
+  });
+
+  // Review of #390: R19.5 holds inside the executor too, for callers that skip the HTTP route.
+  it('refuses a non-holder command from the holder in the executor and still lets the System run it', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+    const escalate = (actorType: 'USER' | 'SYSTEM') =>
+      withTransaction(appPool(app), (tx) =>
+        executeServiceRequestCommandInTx(tx, {
+          tenantId,
+          serviceRequestId: id,
+          command: 'ESCALATE',
+          actorId: holder.userId,
+          actorType,
+          reason: 'synthetic',
+        }),
+      );
+
+    await expect(escalate('USER')).rejects.toBeInstanceOf(HolderCommandRefusedError);
+    expect(await statusOf(vet, id)).toBe('ACCEPTED');
+    expect((await escalate('SYSTEM')).status).toBe('ESCALATED');
   });
 
   it('lets the holder START, FULFILL and CLOSE one request and RELEASE another', async () => {

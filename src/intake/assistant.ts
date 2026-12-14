@@ -126,6 +126,11 @@ export interface IntakeRunInput {
   readonly draft: IntakeDraftFields;
   /** The assistant's previous reply, so an answer reads with its question (R18.4). */
   readonly lastAssistantMessage?: string;
+  /**
+   * Runs once, just before the first model call, and may throw (the turn limit, R19.9). Crisis
+   * turns and an unavailable model never reach it, so they never spend the budget.
+   */
+  readonly beforeModel?: () => Promise<void>;
 }
 
 export interface IntakeRun {
@@ -354,6 +359,7 @@ export async function runIntakeAssistant(
     return { ...finish(state, ''), outcome: 'CRISIS_SUPPORT' };
   }
   if (!port.isAvailable()) return finish(state, '', 'unavailable');
+  await input.beforeModel?.();
 
   // The Veteran's words are the untrusted part the guardrail screens (R17.5, released in 0.11.0).
   const messages: ModelMessage[] = [
