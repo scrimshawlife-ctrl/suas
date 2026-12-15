@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import { queryKeys } from './keys';
+import { refreshAfterWrite } from './refresh-after-write';
 import type { County } from './types';
 
 /** PUT /api/v0/veterans/me/profile: "First name and last initial", 1 to 40 characters. */
@@ -27,9 +28,8 @@ export function useUpdateCounty() {
     },
     onSuccess: () =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+        refreshAfterWrite(queryClient, queryKeys.me, queryKeys.serviceRequests.details()),
         queryClient.resetQueries({ queryKey: queryKeys.serviceRequests.lists() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.details() }),
       ]),
   });
 }

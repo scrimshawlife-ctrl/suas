@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useBodyIdempotencyKey, useIdempotencyKey } from '../../api/idempotency';
 import { queryKeys } from '../../api/keys';
 import { useSignedInQuery } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import { serviceRequestQueryOptions } from '../../api/service-requests';
 import type { Schemas, ServiceCategory } from '../../api/types';
@@ -107,12 +108,7 @@ export function useUpdateDraft() {
 /** After a request exists: refresh everything that lists or summarises requests. */
 function useRequestCreated() {
   const queryClient = useQueryClient();
-  return async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.me }),
-    ]);
-  };
+  return () => refreshAfterWrite(queryClient, queryKeys.serviceRequests.all, queryKeys.me);
 }
 
 /**
@@ -222,10 +218,7 @@ export function useRequestCommand(requestId: string, command: OwnerCommand) {
     },
     onSuccess: async () => {
       key.renew();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.me }),
-      ]);
+      await refreshAfterWrite(queryClient, queryKeys.serviceRequests.all, queryKeys.me);
     },
   });
 }
@@ -253,10 +246,7 @@ export function useHelperApproval(requestId: string, viewerRole: ViewerRole | un
     },
     onSuccess: async () => {
       key.renew();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.me }),
-      ]);
+      await refreshAfterWrite(queryClient, queryKeys.serviceRequests.all, queryKeys.me);
     },
   });
 }
