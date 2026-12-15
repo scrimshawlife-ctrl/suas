@@ -1,6 +1,6 @@
 /**
- * R16.1–R16.3 (contributor's call, D-065): outside STAGING the demo flag changes only the
- * acknowledgement. Self sign-up stays as D-052 has it for TEST, and no daily budget is counted.
+ * R16.1 (contributor's call, D-065), R21.2 (SUAS-specs 0.14.0): outside STAGING the early access
+ * flag changes nothing. Self sign-up stays as D-052 has it for TEST, and no daily budget is counted.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -21,7 +21,7 @@ beforeAll(async () => {
     env: validEnv({
       SUAS_ENV: 'TEST',
       SUAS_MIGRATIONS_MODE: 'apply',
-      SUAS_PUBLIC_DEMO: 'enabled',
+      SUAS_EARLY_ACCESS: 'enabled',
       SUAS_BROWSER_TENANT_ID: SIGN_UP_TENANT,
     }),
     listen: false,
@@ -55,17 +55,11 @@ const dailyCount = async () =>
     )
   ).rows[0]?.total ?? null;
 
-describe('TEST with SUAS_PUBLIC_DEMO=enabled', () => {
-  it('still requires the demo acknowledgement', async () => {
-    const response = await issue(newAddress());
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error.code).toBe('VALIDATION_FAILED');
-  });
-
+describe('TEST with SUAS_EARLY_ACCESS=enabled', () => {
   it('signs up a new address as D-052 allows in TEST, without counting the daily budget', async () => {
     const countBefore = await dailyCount();
     const email = newAddress();
-    const response = await issue(email, { demo_acknowledged: true });
+    const response = await issue(email);
     expect(response.statusCode).toBe(202);
     expect(deliveries().lastFor(email)).toBeDefined();
     expect(await dailyCount()).toBe(countBefore);

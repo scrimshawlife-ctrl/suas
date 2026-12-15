@@ -26,10 +26,10 @@ const ADDRESS_TABLES = [
   'auth_rate_limits',
 ];
 
-const access = (publicDemo: boolean, environment = 'STAGING'): StagingAccess => ({
+const access = (earlyAccess: boolean, environment = 'STAGING'): StagingAccess => ({
   environment: environment as StagingAccess['environment'],
   publicSignUp: false,
-  publicDemo,
+  earlyAccess,
   fixturePrincipals: [{ tenantId: TENANT, userId: FIXTURE }],
 });
 
@@ -308,8 +308,8 @@ describe('STAGING demo retention', () => {
   it('scrubs nothing when the fixture registry is empty', async () => {
     const older = await account(30);
     const fresh = await account(0);
-    for (const publicDemo of [true, false]) {
-      const empty = { ...access(publicDemo), fixturePrincipals: [] };
+    for (const earlyAccess of [true, false]) {
+      const empty = { ...access(earlyAccess), fixturePrincipals: [] };
       expect(await scrubDemoAccounts(pool, { access: empty })).toEqual({
         scrubbed: 0,
         challengesDeleted: 0,
