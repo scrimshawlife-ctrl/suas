@@ -10,6 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import pg from 'pg';
+import { DB_CLOCK_MS_SQL, waitForBurstWindow } from '../../tests/helpers/rate-window';
 import { API_URL, DATABASE_URL, stackEnv } from './config';
 
 export type CountyLabel =
@@ -189,6 +190,16 @@ export async function withDb<T>(work: (client: pg.Client) => Promise<T>): Promis
   } finally {
     await client.end();
   }
+}
+
+/**
+ * Before a burst that must end in a 429: waits, if needed, so the burst (up to `burstMs`) runs
+ * inside one fixed rate-limit window of `windowSeconds` on the API's database clock. Pass the
+ * server's own window constant.
+ */
+export async function startInOneWindow(windowSeconds: number, burstMs = 30_000): Promise<void> {
+  const { rows } = await withDb((db) => db.query<{ now_ms: number }>(DB_CLOCK_MS_SQL));
+  await waitForBurstWindow(Number(rows[0]?.now_ms), windowSeconds, burstMs);
 }
 
 /**
