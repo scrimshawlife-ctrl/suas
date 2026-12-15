@@ -144,8 +144,8 @@ function turnView(run: IntakeRun, draft: ServiceRequestDraft | undefined, mode: 
 }
 
 export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps): void {
-  // R19.9 (proposed D-073): each turn that reaches the model spends one of the Veteran's own
-  // budget; crisis turns and the plain-form fallback never do (see `beforeModel`).
+  // R19.9 (D-073, released in 0.12.0): each turn that reaches the model spends one of the
+  // Veteran's own budget; crisis turns and the plain-form fallback never do (see `beforeModel`).
   const spendTurn = (context: AuthContext) => () =>
     enforceRateLimit(
       deps.pool,

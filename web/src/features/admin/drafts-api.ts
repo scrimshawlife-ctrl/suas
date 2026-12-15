@@ -10,6 +10,7 @@ import { isApiError } from '../../api/errors';
 import { useCommandKey } from '../../api/idempotency';
 import { queryKeys } from '../../api/keys';
 import { cursorPages } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { DraftEditRequest, ResourceDraft } from './draft-form';
 import type { DraftStatus } from './labels';
@@ -57,7 +58,7 @@ export function useExtractDrafts() {
     },
     onSuccess: (_drafts, body) => {
       key.settle(body);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminDrafts.all });
+      void refreshAfterWrite(queryClient, queryKeys.adminDrafts.all);
     },
     onError: (error, body) => key.settle(body, error),
   });
@@ -75,7 +76,7 @@ function useDraftCommand<T>(
     onSuccess: (result, body) => {
       key.settle(body);
       queryClient.setQueryData(queryKeys.adminDrafts.detail(id), toDraft(result));
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminDrafts.lists() });
+      void refreshAfterWrite(queryClient, queryKeys.adminDrafts.lists());
     },
     onError: (error, body) => {
       key.settle(body, error);

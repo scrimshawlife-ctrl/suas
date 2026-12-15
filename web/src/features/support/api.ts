@@ -4,6 +4,7 @@ import { hasApiCode } from '../../api/errors';
 import { useIdempotencyKey, type IdempotencyKey } from '../../api/idempotency';
 import { queryKeys, resourceKeys } from '../../api/keys';
 import { cursorPages, useSignedInInfiniteQuery, useSignedInQuery } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { Schemas } from '../../api/types';
 import { NOTIFICATION_REFRESH_MS } from '../../app/poll-intervals';
@@ -90,7 +91,7 @@ export function useStartCheckIn() {
       const { data } = await api.POST('/api/v0/check-ins');
       return requireData(data, 'Check-In');
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: supportKeys.checkIns.lists() }),
+    onSuccess: () => refreshAfterWrite(queryClient, supportKeys.checkIns.lists()),
   });
 }
 
@@ -132,7 +133,7 @@ export function useCompleteCheckIn(checkInId: string | undefined) {
       });
       return requireData(data, 'result');
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: supportKeys.checkIns.lists() }),
+    onSuccess: () => refreshAfterWrite(queryClient, supportKeys.checkIns.lists()),
   });
 }
 
@@ -181,7 +182,7 @@ export function useRevokeConsent(shared?: IdempotencyKey) {
     },
     onSuccess: () => {
       key.renew();
-      return queryClient.invalidateQueries({ queryKey: supportKeys.consents.all });
+      return refreshAfterWrite(queryClient, supportKeys.consents.all);
     },
   });
 }
@@ -201,7 +202,7 @@ export function useGrantConsent(shared?: IdempotencyKey) {
     },
     onSuccess: () => {
       key.renew();
-      return queryClient.invalidateQueries({ queryKey: supportKeys.consents.all });
+      return refreshAfterWrite(queryClient, supportKeys.consents.all);
     },
     onError: (error) => {
       if (hasApiCode(error, 'CONSENT_TEMPLATE_UNAVAILABLE')) key.renew();
@@ -232,12 +233,9 @@ export function useInviteTrustedContact() {
       });
       return requireData(data, 'invitation');
     },
-    onSuccess: async () => {
+    onSuccess: () => {
       key.renew();
-      // A first list read still in flight may predate the insert, and invalidating a query with
-      // no data yet joins that read instead of refetching. Cancel it so the refetch is new.
-      await queryClient.cancelQueries({ queryKey: supportKeys.trustedContacts.all });
-      return queryClient.invalidateQueries({ queryKey: supportKeys.trustedContacts.all });
+      return refreshAfterWrite(queryClient, supportKeys.trustedContacts.all);
     },
   });
 }
@@ -270,10 +268,7 @@ export function useRemoveTrustedContact() {
       removeKey.renew();
     },
     onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: supportKeys.consents.all }),
-        queryClient.invalidateQueries({ queryKey: supportKeys.trustedContacts.all }),
-      ]),
+      refreshAfterWrite(queryClient, supportKeys.consents.all, supportKeys.trustedContacts.all),
   });
 }
 
@@ -304,7 +299,7 @@ export function useAcceptInvitation() {
       return requireData(data, 'invitation');
     },
     onSuccess: () => key.renew(),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: supportKeys.invitations.all }),
+    onSettled: () => refreshAfterWrite(queryClient, supportKeys.invitations.all),
   });
 }
 

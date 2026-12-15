@@ -1,7 +1,7 @@
 /**
- * The two sweeps around helper approval (R19.3, not released): the 24-hour timeout that releases
- * an unapproved accept, and the notice repair, which must not turn a decline or a timeout into a
- * "your helper released you" notice. Synthetic people only.
+ * The two sweeps around helper approval (R19.3, released in SUAS-specs 0.12.0): the 24-hour timeout
+ * that releases an unapproved accept, and the notice repair, which must not turn a decline or a
+ * timeout into a "your helper released you" notice. Synthetic people only.
  */
 
 import { randomUUID } from 'node:crypto';

@@ -35,7 +35,10 @@ const NONE: readonly PendingMessage[] = [];
 
 export interface Outbox {
   get: (serviceRequestId: string) => readonly PendingMessage[];
-  /** A send in this conversation came back with the crisis notice (R19.7, proposal). */
+  /**
+   * A send in this conversation came back with the crisis notice (R19.7, released in
+   * SUAS-specs 0.12.0).
+   */
   crisis: (serviceRequestId: string) => boolean;
   send: (queryClient: QueryClient, serviceRequestId: string, body: string) => void;
   retry: (queryClient: QueryClient, serviceRequestId: string, clientId: string) => void;

@@ -225,9 +225,8 @@ export function commandErrorMessage(error: unknown): string {
     return "That step isn't available right now. We refreshed the request.";
   }
   if (hasApiCode(error, 'HELPER_NOT_APPROVED')) return AWAITING_APPROVAL_MESSAGE;
-  if (isApiError(error) && error.status === 403) {
-    return 'Only a helper who accepted a request on this case can do that.';
-  }
+  // Never names who may act, so a 403 does not tell the helper what the server thinks they are.
+  if (isApiError(error) && error.status === 403) return "You can't do that on this request.";
   return 'That did not go through. Try again.';
 }
 

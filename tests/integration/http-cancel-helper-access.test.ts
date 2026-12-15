@@ -1,8 +1,8 @@
 /**
  * A Veteran's cancel of an accepted request over /api/v0 (requires PostgreSQL).
  *
- * R19.1 / D-067 (contributor proposal, amends D-061): the cancel closes the chat thread and
- * ends the helper's request-level access, while the helper keeps the case wrap-up.
+ * R19.1 / D-067 (amends D-061, released in SUAS-specs 0.12.0): the cancel closes the chat thread
+ * and ends the helper's request-level access, while the helper keeps the case wrap-up.
  */
 
 import { randomUUID } from 'node:crypto';

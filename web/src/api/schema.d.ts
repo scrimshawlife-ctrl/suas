@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Approve or decline the helper who accepted (requester only)
-         * @description R19.3 (proposal R19.3 / D-069, not released). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, opens the chat to both sides, and lets the helper run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. An accept left unapproved for 24 hours is released the same way by the System (job worker sweep); that helper gets `service_request_helper_approval_expired` instead. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required. The same decision sent again with the same Idempotency-Key replays the first answer (200, `replayed: true`), even after the request has moved on; that key with the other decision is 409 IDEMPOTENCY_CONFLICT. A new key is a new decision: APPROVE of an already approved helper is 200 and records nothing more, and once the request has left ACCEPTED either decision is 409 STALE_STATE.
+         * @description R19.3 (D-069, released in SUAS-specs 0.12.0). The requester decides on the person who accepted this request. APPROVE shows that helper the meeting place, destination and the requester's display name, opens the chat to both sides, and lets the helper run START and FULFILL; approving again changes nothing. DECLINE works like a RELEASE run by the requester: the holder, accept time and approval are cleared, the chat thread is closed, the request returns to SUBMITTED and the open list, and the declined helper gets an in-app notice (`service_request_helper_declined`). The requester gets no release notice. An accept left unapproved for 24 hours is released the same way by the System (job worker sweep); that helper gets `service_request_helper_approval_expired` instead. Only an ACCEPTED request with a holder has a helper to decide on: 409 STALE_STATE otherwise. The accepter gets 403; anyone else 404. Idempotency-Key is required. The same decision sent again with the same Idempotency-Key replays the first answer (200, `replayed: true`), even after the request has moved on; that key with the other decision is 409 IDEMPOTENCY_CONFLICT. A new key is a new decision: APPROVE of an already approved helper is 200 and records nothing more, and once the request has left ACCEPTED either decision is 409 STALE_STATE.
          */
         post: operations["decideHelperApproval"];
         delete?: never;
@@ -543,7 +543,7 @@ export interface paths {
         put?: never;
         /**
          * Execute a released service-request command
-         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (proposal R19.5, not released). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). START and FULFILL by the accepter also need the requester's approval (POST /service-requests/{id}/helper-approval): 409 HELPER_NOT_APPROVED before it (proposal R19.3 / D-069, not released). A release also clears the approval. An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread. CANCEL of an accepted request (R19.1, proposal; amends D-061) also closes its chat thread and ends the accepter's access to the request: its detail, chat and commands answer 404. The accepter keeps case-level standing (contact log, activate, resolve, close) until the case closes.
+         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (R19.5, released in SUAS-specs 0.12.0). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). START and FULFILL by the accepter also need the requester's approval (POST /service-requests/{id}/helper-approval): 409 HELPER_NOT_APPROVED before it (R19.3 / D-069, released in SUAS-specs 0.12.0). A release also clears the approval. An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread. CANCEL of an accepted request (R19.1, released in SUAS-specs 0.12.0; amends D-061) also closes its chat thread and ends the accepter's access to the request: its detail, chat and commands answer 404. The accepter keeps case-level standing (contact log, activate, resolve, close) until the case closes.
          */
         post: operations["executeServiceRequestCommand"];
         delete?: never;
@@ -916,7 +916,7 @@ export interface paths {
         put?: never;
         /**
          * Accept an open service request (first accept wins)
-         * @description Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. A helper who already holds 3 requests they can still move (ACCEPTED or IN_PROGRESS) gets 409 HELPER_ACCEPT_LIMIT (proposal R19.2). The requester gets an in-app notice (`service_request_helper_offered`) and approves or declines the accepter (POST /service-requests/{id}/helper-approval, proposal R19.3 / D-069, not released); until then the accepter sees no meeting place, destination or requester name, neither side can chat, and the accepter cannot START. An accept not approved within 24 hours is released back to the open list. The accepter then runs START, FULFILL; the requester runs CONFIRM.
+         * @description Accepts this one Service Request: records the caller as its holder and moves it to ACCEPTED in one transaction (peer accept: no provider consent evaluation, because the accepter is a peer). Other requests of the same Veteran stay open to other people. A first accept on an OPEN case also moves the case to ASSIGNED. First accept wins: a second person gets 409 ALREADY_CLAIMED. A helper who already holds 3 requests they can still move (ACCEPTED or IN_PROGRESS) gets 409 HELPER_ACCEPT_LIMIT (R19.2, released in SUAS-specs 0.12.0). The requester gets an in-app notice (`service_request_helper_offered`) and approves or declines the accepter (POST /service-requests/{id}/helper-approval, R19.3 / D-069, released in SUAS-specs 0.12.0); until then the accepter sees no meeting place, destination or requester name, neither side can chat, and the accepter cannot START. An accept not approved within 24 hours is released back to the open list. The accepter then runs START, FULFILL; the requester runs CONFIRM.
          */
         post: operations["acceptServiceRequest"];
         delete?: never;
@@ -1235,7 +1235,7 @@ export interface paths {
         put?: never;
         /**
          * Suggest a reply or catch up on the chat, for the person who accepted the request (R18.7, released in SUAS-specs 0.11.0)
-         * @description Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language is never sent to the model (R19.7, proposal): a match in the request or the newest 10 messages (the helper's too) answers CRISIS_SUPPORT with the immediate-resource notice; a catch-up answers CRISIS_SUPPORT on a match anywhere in its 30 messages; for a suggested reply an older matching message reaches the model only as [message withheld]. Facts are checked against their own source (R19.8, proposal): an email, phone number or link must appear in the helper's own messages, where a link is any word with a scheme or a dot inside it, a hex number, an IPv6 literal, or 9 or more digits that are not a phone number (a bare domain or numeric host with any port or path, compared as the whole word: scheme and host ignore case, the path does not; short decimals and amounts such as 3.5 and $12.50, and e.g., i.e. and U.S., excepted); a street address in the meeting place, destination or the helper's messages; a time, dollar amount or other number in the request or chat. A suggested reply with such a fact from nowhere, or with a promise the helper has not already made, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept, 409 HELPER_NOT_APPROVED before the requester approves the helper). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).
+         * @description Helper-side chat assistance on synthetic STAGING (SUAS_CHAT_ASSIST_MODE=enabled; refused in PRODUCTION). The model sees the request details and the newest 30 messages of the live thread and returns text the helper may copy into a message; nothing is stored and no message is sent. Crisis language is never sent to the model (R19.7, released in SUAS-specs 0.12.0): a match in the request or the newest 10 messages (the helper's too) answers CRISIS_SUPPORT with the immediate-resource notice; a catch-up answers CRISIS_SUPPORT on a match anywhere in its 30 messages; for a suggested reply an older matching message reaches the model only as [message withheld]. Facts are checked against their own source (R19.8, released in SUAS-specs 0.12.0): an email, phone number or link must appear in the helper's own messages, where a link is any word with a scheme or a dot inside it, a hex number, an IPv6 literal, or 9 or more digits that are not a phone number (a bare domain or numeric host with any port or path, compared as the whole word: scheme and host ignore case, the path does not; short decimals and amounts such as 3.5 and $12.50, and e.g., i.e. and U.S., excepted); a street address in the meeting place, destination or the helper's messages; a time, dollar amount or other number in the request or chat. A suggested reply with such a fact from nowhere, or with a promise the helper has not already made, is refused (503 CHAT_ASSIST_UNAVAILABLE); a catch-up drops only such sentences. Chat and model text are never logged. Access is resolved as for GET .../chat/messages (404 for anyone who is not a participant, 409 CHAT_UNAVAILABLE before accept, 409 HELPER_NOT_APPROVED before the requester approves the helper). At most 20 calls per helper per hour (429 RATE_LIMITED with Retry-After).
          */
         post: operations["assistChat"];
         delete?: never;
@@ -1977,18 +1977,18 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
-            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, proposed). */
+            /** @description Carried-forward follow-ups. A helper sees responsible_id only when it is their own or responsible_type is VETERAN; otherwise null, so a SYSTEM id is always null for a helper (R19.4, released in SUAS-specs 0.12.0). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
             /**
              * Format: uuid
-             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, released in SUAS-specs 0.12.0).
              */
             authored_by: string | null;
             /**
              * Format: uuid
-             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, proposed).
+             * @description Shown only when it is the reading helper's own id; null otherwise (R19.4, released in SUAS-specs 0.12.0).
              */
             accepted_by_user_id: string | null;
             /** Format: uuid */
@@ -2009,7 +2009,7 @@ export interface components {
             unresolved: {
                 [key: string]: unknown;
             };
-            /** @description Carried-forward follow-ups. The Veteran's copy omits responsible_id, so it names no helper (R19.4, proposed). */
+            /** @description Carried-forward follow-ups. The Veteran's copy omits responsible_id, so it names no helper (R19.4, released in SUAS-specs 0.12.0). */
             remaining_follow_ups: {
                 [key: string]: unknown;
             }[];
@@ -2059,7 +2059,7 @@ export interface components {
             helper_approved: boolean;
             replayed: boolean;
         };
-        /** @description SUBMIT, CANCEL and CONFIRM belong to the requester; START, FULFILL, CLOSE and RELEASE belong to the person who accepted (proposal R19.5). Every other command is 403 over HTTP. */
+        /** @description SUBMIT, CANCEL and CONFIRM belong to the requester; START, FULFILL, CLOSE and RELEASE belong to the person who accepted (R19.5, released in SUAS-specs 0.12.0). Every other command is 403 over HTTP. */
         ServiceRequestCommandRequest: {
             reason?: string;
             /** @description RETURN_FROM_ESCALATION only: the target status (TRIAGED or MATCHING). */
@@ -2101,15 +2101,15 @@ export interface components {
             case_id?: string;
             category: components["schemas"]["ServiceCategory"];
             status: components["schemas"]["ServiceRequestStatus"];
-            /** @description The requester one-line summary. Timing and meeting place are never listed. Null in ownership=mine for a request the requester cancelled (R19.1, proposal). */
+            /** @description The requester one-line summary. Timing and meeting place are never listed. Null in ownership=mine for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0). */
             summary: string | null;
             /** Format: date-time */
             created_at: string;
-            /** @description ownership=open and mine only: the requester county. Null in ownership=mine for a request the requester cancelled (R19.1, proposal). */
+            /** @description ownership=open and mine only: the requester county. Null in ownership=mine for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0). */
             county?: components["schemas"]["ServiceCounty"] | null;
             /** @description ownership=open and mine only. */
             widened?: boolean;
-            /** @description ownership=mine only: the requester display name, null until the requester approves the caller (proposal R19.3 / D-069, not released), and null for a request the requester cancelled (R19.1, proposal). */
+            /** @description ownership=mine only: the requester display name, null until the requester approves the caller (R19.3 / D-069, released in SUAS-specs 0.12.0), and null for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0). */
             counterpart_display_name?: string | null;
             /**
              * Format: date-time
@@ -2143,7 +2143,7 @@ export interface components {
         ServiceRequestDetail: components["schemas"]["ServiceRequestRef"] & {
             summary: string | null;
             timing: string | null;
-            /** @description Shown to the requester, and to the accepter only once the requester has approved them (helper_approved; proposal R19.3 / D-069, not released). null for the accepter before that. */
+            /** @description Shown to the requester, and to the accepter only once the requester has approved them (helper_approved; R19.3 / D-069, released in SUAS-specs 0.12.0). null for the accepter before that. */
             meeting_place: string | null;
             /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and, once approved, the user recorded as having accepted, never in lists, logs or events. */
             destination: string | null;
@@ -2156,14 +2156,14 @@ export interface components {
             accepted_at: string | null;
             widened: boolean;
             county: components["schemas"]["ServiceCounty"] | null;
-            /** @description For the requester: the display name of the person who accepted (null until accepted or if unnamed). For the accepter: the requester display name, null until the requester approves them (proposal R19.3 / D-069, not released). */
+            /** @description For the requester: the display name of the person who accepted (null until accepted or if unnamed). For the accepter: the requester display name, null until the requester approves them (R19.3 / D-069, released in SUAS-specs 0.12.0). */
             counterpart_display_name: string | null;
             /**
              * @description The caller side of this request.
              * @enum {string}
              */
             viewer_role: "REQUESTER" | "ACCEPTER";
-            /** @description The requester approved the current accepter (proposal R19.3 / D-069, not released). false with no accepter; a release or decline clears it, so a new accept starts unapproved. */
+            /** @description The requester approved the current accepter (R19.3 / D-069, released in SUAS-specs 0.12.0). false with no accepter; a release or decline clears it, so a new accept starts unapproved. */
             helper_approved: boolean;
         };
         CaseServiceRequestList: {
@@ -2178,7 +2178,7 @@ export interface components {
             case_id: string;
             /**
              * Format: uuid
-             * @description The logger's id, shown only to the person who logged the attempt; null for everyone else (R19.4, proposed).
+             * @description The logger's id, shown only to the person who logged the attempt; null for everyone else (R19.4, released in SUAS-specs 0.12.0).
              */
             logged_by_user_id: string | null;
             /** Format: date-time */
@@ -2224,7 +2224,7 @@ export interface components {
             responsible_type: "USER" | "VETERAN" | "SYSTEM";
             /**
              * Format: uuid
-             * @description Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, proposed).
+             * @description Shown to the Veteran, to the responsible person, and to everyone when responsible_type is VETERAN; null for other helpers, so a SYSTEM id is null for every helper (R19.4, released in SUAS-specs 0.12.0).
              */
             responsible_id: string | null;
             /** @enum {string} */
@@ -2438,7 +2438,7 @@ export interface components {
         };
         ChatMessageSent: components["schemas"]["ChatMessage"] & {
             replayed: boolean;
-            /** @description R19.7 (D-071, proposal; not released). Present only when the stored message body has crisis language: the immediate-resource copy from the same source as GET /api/v0/immediate-resources (D-012), as in the intake turn. Sent to the sender only, on a replay too; never in the push to the other participant. */
+            /** @description R19.7 (D-071, released in SUAS-specs 0.12.0). Present only when the stored message body has crisis language: the immediate-resource copy from the same source as GET /api/v0/immediate-resources (D-012), as in the intake turn. Sent to the sender only, on a replay too; never in the push to the other participant. */
             notice?: string;
         };
         ChatMessagePage: {
@@ -2455,7 +2455,7 @@ export interface components {
             chat_thread_id?: string;
             category: components["schemas"]["ServiceCategory"];
             summary: string | null;
-            /** @description The other person's display name. For the accepter, null until the requester approves them (proposal R19.3 / D-069, not released). */
+            /** @description The other person's display name. For the accepter, null until the requester approves them (R19.3 / D-069, released in SUAS-specs 0.12.0). */
             counterpart_display_name: string | null;
             /** @description Truncated to 140 characters; null when no message was sent yet. */
             last_message_body: string | null;
@@ -3763,7 +3763,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The request, for its requester or the one person who accepted it only (another helper on the same Veteran's case gets 404, and so does the accepter once the requester cancels it, R19.1 proposal) */
+            /** @description The request, for its requester or the one person who accepted it only (another helper on the same Veteran's case gets 404, and so does the accepter once the requester cancels it, R19.1, released in SUAS-specs 0.12.0) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4073,7 +4073,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Open Follow-Ups. A helper sees those with no request or on a request they hold (R19.4, proposed). */
+            /** @description Open Follow-Ups. A helper sees those with no request or on a request they hold (R19.4, released in SUAS-specs 0.12.0). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4123,7 +4123,7 @@ export interface operations {
                     "application/json": components["schemas"]["FollowUpResult"];
                 };
             };
-            /** @description VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case or that the caller does not hold, a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, the caller for USER), or responsible_type SYSTEM (R19.4, proposed) */
+            /** @description VALIDATION_FAILED: malformed body, a service_request_id that is not a request of this case or that the caller does not hold, a responsible_id that is not the actor responsible_type names (the case's Veteran for VETERAN, the caller for USER), or responsible_type SYSTEM (R19.4, released in SUAS-specs 0.12.0) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4172,7 +4172,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
-            /** @description FORBIDDEN: the Veteran completes only follow-ups with responsible_type VETERAN; a helper only one they are responsible for or whose request they hold (R19.4, proposed) */
+            /** @description FORBIDDEN: the Veteran completes only follow-ups with responsible_type VETERAN; a helper only one they are responsible for or whose request they hold (R19.4, released in SUAS-specs 0.12.0) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4826,7 +4826,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Accepted (or the same answer again for the person who already holds it; once the requester cancels it, that person gets 404, R19.1 proposal) */
+            /** @description Accepted (or the same answer again for the person who already holds it; once the requester cancels it, that person gets 404, R19.1, released in SUAS-specs 0.12.0) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4847,7 +4847,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
-            /** @description Two distinct refusals, told apart by error.code. (1) ALREADY_CLAIMED: someone else accepted this request first; nothing is written. (2) HELPER_ACCEPT_LIMIT: the caller already holds 3 requests in ACCEPTED or IN_PROGRESS in their cases' current cycles (FULFILLED, CONFIRMED and ESCALATED do not count), so they must mark one done or release it first; nothing is written. Proposal R19.2 / D-068, not released. */
+            /** @description Two distinct refusals, told apart by error.code. (1) ALREADY_CLAIMED: someone else accepted this request first; nothing is written. (2) HELPER_ACCEPT_LIMIT: the caller already holds 3 requests in ACCEPTED or IN_PROGRESS in their cases' current cycles (FULFILLED, CONFIRMED and ESCALATED do not count), so they must mark one done or release it first; nothing is written. R19.2 / D-068, released in SUAS-specs 0.12.0. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5072,7 +5072,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             413: components["responses"]["Error"];
-            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
+            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, D-073, released in SUAS-specs 0.12.0). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -5189,7 +5189,7 @@ export interface operations {
             };
             413: components["responses"]["Error"];
             422: components["responses"]["Error"];
-            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
+            /** @description RATE_LIMITED: more than 30 turns that reached the model for this Veteran in the current one-hour window (R19.9, D-073, released in SUAS-specs 0.12.0). Retry-After gives the seconds until the window ends. Crisis turns and turns while the assistant is unavailable do not count. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -5442,7 +5442,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description CHAT_UNAVAILABLE: the request has not been accepted yet. HELPER_NOT_APPROVED: it has, but the requester has not approved the helper yet; the live thread stays shut to both sides until then (proposal R19.3 / D-069, not released) */
+            /** @description CHAT_UNAVAILABLE: the request has not been accepted yet. HELPER_NOT_APPROVED: it has, but the requester has not approved the helper yet; the live thread stays shut to both sides until then (R19.3 / D-069, released in SUAS-specs 0.12.0) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5497,7 +5497,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description CHAT_UNAVAILABLE (not accepted yet), HELPER_NOT_APPROVED (accepted, but the requester has not approved the helper yet: neither side may send until then; proposal R19.3 / D-069, not released), CHAT_CLOSED (a release or a cancel ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT */
+            /** @description CHAT_UNAVAILABLE (not accepted yet), HELPER_NOT_APPROVED (accepted, but the requester has not approved the helper yet: neither side may send until then; R19.3 / D-069, released in SUAS-specs 0.12.0), CHAT_CLOSED (a release or a cancel ended the thread; it is read-only and the requester can still read it), or IDEMPOTENCY_CONFLICT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5507,7 +5507,7 @@ export interface operations {
                 };
             };
             413: components["responses"]["Error"];
-            /** @description RATE_LIMITED: more than 30 messages from this sender in the current one-minute window (R19.9, proposed D-073). Retry-After gives the seconds until the window ends. A replay of an earlier send with the same Idempotency-Key does not count. */
+            /** @description RATE_LIMITED: more than 30 messages from this sender in the current one-minute window (R19.9, D-073, released in SUAS-specs 0.12.0). Retry-After gives the seconds until the window ends. A replay of an earlier send with the same Idempotency-Key does not count. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -5609,7 +5609,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The caller threads (as requester or accepter), newest activity first. A thread that gets a new message moves to the first page. An accepter no longer sees a thread whose request was released or cancelled (R19.1, proposal). */
+            /** @description The caller threads (as requester or accepter), newest activity first. A thread that gets a new message moves to the first page. An accepter no longer sees a thread whose request was released or cancelled (R19.1, released in SUAS-specs 0.12.0). */
             200: {
                 headers: {
                     [name: string]: unknown;

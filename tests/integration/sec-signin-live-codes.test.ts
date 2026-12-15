@@ -1,7 +1,7 @@
 /**
- * Sign-in with more than one live code (R19.6, contributor's proposal): any live code verifies,
- * a miss counts against every live code and the failed-verify budget, a success spends nothing.
- * Ported from the DA-2 security probe (LOCAL TEST database, fake email and SMS only).
+ * Sign-in with more than one live code (R19.6, released in SUAS-specs 0.12.0): any live code
+ * verifies, a miss counts against every live code and the failed-verify budget, a success spends
+ * nothing. Ported from the DA-2 security probe (LOCAL TEST database, fake email and SMS only).
  */
 
 import { randomUUID } from 'node:crypto';

@@ -1,7 +1,7 @@
 /**
  * In-app notices about a request's lifecycle (DISPATCH.md §14.6, §14.7, released in 0.9.0): the
- * request expired, or the helper released it. Proposal R19.3 (not released) adds three: to the
- * requester when someone offers to help, and to that helper when the requester declines them or
+ * request expired, or the helper released it. R19.3 (D-069, released in 0.12.0) adds three: to
+ * the requester when someone offers to help, and to that helper when the requester declines them or
  * leaves the offer unanswered until it is released.
  *
  * The notice goes only to the requester, so it discloses nothing outside SUAS: the basis

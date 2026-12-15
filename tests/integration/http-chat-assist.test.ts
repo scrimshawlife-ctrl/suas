@@ -172,7 +172,8 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     const response = await assist(helper, id, 'CATCH_UP');
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe('CHAT_ASSIST_REQUEST_CLOSED');
-    // R19.1 (proposal): a cancel ends the holder's chat access, so it is a 404 first.
+    // R19.1 (released in SUAS-specs 0.12.0): a cancel ends the holder's chat access,
+    // so it is a 404 first.
     await setStatus('CANCELLED');
     expect((await assist(helper, id, 'CATCH_UP')).statusCode).toBe(404);
   });
@@ -190,8 +191,9 @@ describe('POST /service-requests/{id}/chat/assist', () => {
     expect(model.requests()).toHaveLength(calls);
   });
 
-  // R19.7 (D-071, proposed), DA-3 lead 3 flipped: a phrase among the newest CHAT_ASSIST_CRISIS_SCAN
-  // messages denies a suggested reply; an older one is withheld instead. A catch-up stays denied.
+  // R19.7 (D-071, released in SUAS-specs 0.12.0), DA-3 lead 3 flipped: a phrase among the newest
+  // CHAT_ASSIST_CRISIS_SCAN messages denies a suggested reply; an older one is withheld instead.
+  // A catch-up stays denied.
   it('scans only the newest 10 messages for crisis language', async () => {
     const { requester, helper, id } = await scenario();
     await say(requester, id, 'Honestly I want to die');

@@ -111,10 +111,10 @@ function NotFound() {
 const CANCELLED_SEARCH_PAGES = 10;
 
 /**
- * R19.1 (proposal): a cancel ends the helper's read of the request (404) but not their case
- * standing. Its case id comes from the helper's own `mine` list, refetched because a cached
- * copy can predate the cancel; anything else, a failed page, or one past the search bound, is
- * not found.
+ * R19.1 (released in SUAS-specs 0.12.0): a cancel ends the helper's read of the request (404) but
+ * not their case standing. Its case id comes from the helper's own `mine` list, refetched because a
+ * cached copy can predate the cancel; anything else, a failed page, or one past the search bound,
+ * is not found.
  */
 function CancelledOrNotFound({ id }: { id: string }) {
   const mine = useInfiniteServiceRequests('mine', { refetchOnMount: 'always' });

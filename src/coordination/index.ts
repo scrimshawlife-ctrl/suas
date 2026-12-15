@@ -34,6 +34,7 @@ export {
 } from './request-transitions.js';
 export {
   BlockingWorkError,
+  CASE_REFUSED_MESSAGE,
   CaseNotFoundError,
   caseHasAcceptedRequest,
   createAssignmentVerifier,

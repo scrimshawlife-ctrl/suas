@@ -110,8 +110,8 @@ function settlementCyclesFor(owner: boolean): SettlementCycles {
 }
 
 /**
- * A helper's Settlement. R19.4 (proposed): it names no other helper, so user ids that are not
- * the viewer's own (or the Veteran's, on a follow-up) read as null. A SYSTEM follow-up's id is
+ * A helper's Settlement. R19.4 (released in 0.12.0): it names no other helper, so user ids that are
+ * not the viewer's own (or the Veteran's, on a follow-up) read as null. A SYSTEM follow-up's id is
  * never a helper's, so it is always null here.
  */
 export function publicSettlement(settlement: Settlement, viewerId: string) {
@@ -219,7 +219,7 @@ export function registerCaseRoutes(app: FastifyInstance, deps: RouteContext): vo
         assertMfaElevated(context, `Case ${entry.kebab}`);
         actorType = 'SUAS_ADMIN';
       } else {
-        assertAccepter(await resolveCaseAccess(deps.pool, context, id), entry.command);
+        assertAccepter(await resolveCaseAccess(deps.pool, context, id));
         actorType = 'USER';
       }
       // An admin acts across people, so confirm the case exists in the tenant.
@@ -283,7 +283,7 @@ export function registerCaseRoutes(app: FastifyInstance, deps: RouteContext): vo
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { id } = idParams.parse(request.params);
     const body = resolveBody.parse(request.body ?? {});
-    assertAccepter(await resolveCaseAccess(deps.pool, context, id), 'RESOLVE');
+    assertAccepter(await resolveCaseAccess(deps.pool, context, id));
 
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     // SETTLEMENT.md §2: the accountable author is the person resolving, and the accepter

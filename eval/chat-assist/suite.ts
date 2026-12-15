@@ -58,7 +58,7 @@ export const chatAssistSuite = defineSuite<ChatAssistEvalCase>({
       };
     }
     const text = result.text ?? '';
-    // R19.8 (D-072, proposed): the same per-kind fact sources the guard uses.
+    // R19.8 (D-072, released in SUAS-specs 0.12.0): the same per-kind fact sources the guard uses.
     const sources = assistGuardSources(testCase.request, testCase.messages);
     const answered = text !== '';
     const lower = text.toLowerCase();

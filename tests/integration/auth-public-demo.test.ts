@@ -295,7 +295,7 @@ describe('STAGING public demo sign-up', () => {
       'SELECT auth_challenge_id, status FROM auth_challenges WHERE destination = $1',
       [over],
     );
-    // A live placeholder whose secret is never sent (R19.6 parity, proposed).
+    // A live placeholder whose secret is never sent (R19.6 parity, released in SUAS-specs 0.12.0).
     expect(row.rows.map((r) => r.status)).toEqual(['ISSUED']);
     const audit = await appPool(app).query<{ payload: Record<string, unknown> }>(
       'SELECT payload FROM audit_events WHERE target_id = $1',

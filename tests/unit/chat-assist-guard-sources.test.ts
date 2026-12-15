@@ -1,7 +1,8 @@
 /**
- * R19.7 and R19.8 (D-071, D-072, proposed in Round 19): crisis language denies a suggested reply
- * only in the request or newest 10 messages and a catch-up anywhere in the window; crisis text never
- * reaches the model; each fact must come from its own source. DA-3 leads 3 and 4, flipped.
+ * R19.7 and R19.8 (D-071, D-072, released in SUAS-specs 0.12.0), DA-3 leads 3 and 4, flipped:
+ * crisis language denies a suggested reply only in the request or newest 10 messages and a
+ * catch-up anywhere in the window; crisis text never reaches the model; each fact must come from
+ * its own source.
  */
 
 import { describe, expect, it } from 'vitest';

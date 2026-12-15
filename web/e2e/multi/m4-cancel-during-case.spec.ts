@@ -1,7 +1,7 @@
 /**
- * M4: the requester cancels while the helper has the case open. R19.1 (proposal, amends D-061):
- * the cancel ends the helper's request access, so the next command gets a 404 and the page shows
- * the cancellation with the case wrap-up, and no request details or chat.
+ * M4: the requester cancels while the helper has the case open. R19.1 (amends D-061, released in
+ * SUAS-specs 0.12.0): the cancel ends the helper's request access, so the next command gets a 404
+ * and the page shows the cancellation with the case wrap-up, and no request details or chat.
  */
 
 import { expect, test } from '../fixtures';

@@ -4,6 +4,7 @@ import { useKeyedIdempotency } from '../../api/idempotency';
 import { infiniteServiceRequestsKey } from '../../api/service-requests';
 import { queryKeys, resourceKeys } from '../../api/keys';
 import { cursorPages, useSignedInInfiniteQuery, useSignedInQuery } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import { latestAlerts } from './alerts';
 import type { Schemas } from '../../api/types';
@@ -50,7 +51,7 @@ export function useAcceptRequest() {
     },
     onSuccess: (_data, serviceRequestId) => {
       keys.renew(serviceRequestId);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all });
+      void refreshAfterWrite(queryClient, queryKeys.serviceRequests.all);
     },
   });
 }
@@ -133,7 +134,7 @@ export function useSaveContact(caseId: string) {
     },
     onSuccess: (_data, save) => {
       keys.renew(saveTarget(save));
-      void queryClient.invalidateQueries({ queryKey: caseKeys.contactAttempts.all });
+      void refreshAfterWrite(queryClient, caseKeys.contactAttempts.all);
     },
   });
 }
@@ -153,10 +154,11 @@ export function useRunStep(serviceRequestId: string) {
     onSuccess: (_data, step) => keys.renew(step.command),
     // A rejected step usually means the status moved under us, so always re-read.
     onSettled: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all }),
-        queryClient.invalidateQueries({ queryKey: caseKeys.serviceRequests.all }),
-      ]);
+      await refreshAfterWrite(
+        queryClient,
+        queryKeys.serviceRequests.all,
+        caseKeys.serviceRequests.all,
+      );
     },
   });
 }
@@ -278,10 +280,7 @@ export function useWrapUpCase(caseId: string) {
     },
     // A refusal (stale state, a request still open) means the case moved, so re-read both.
     onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: caseKeys.cases.detail(caseId) }),
-        queryClient.invalidateQueries({ queryKey: caseKeys.serviceRequests.all }),
-      ]),
+      refreshAfterWrite(queryClient, caseKeys.cases.detail(caseId), caseKeys.serviceRequests.all),
   });
 }
 

@@ -36,7 +36,7 @@ export const CRISIS_PHRASES: readonly string[] = [
   "don't want to be here",
   "don't want to live",
   'kill me',
-  // R19.7 (D-071, contributor's proposal, not released). `kms` stays out: it is also a distance.
+  // R19.7 (D-071, released in 0.12.0). `kms` stays out: it is also a distance.
   'kill my self',
   'do not want to live',
   'do not want to be here',
@@ -144,7 +144,7 @@ function parenUnwrappedNormalize(text: string, gap: InvisibleGap): string {
 /**
  * Stands for a typed `1`, `!` or `|`, which can mean `i` or `l` ("su1c1de", "ki11"); phrase
  * patterns accept it for either, per letter. A letter (U+01C0, itself drawn like `l`), so the plain
- * normalization keeps it. R19.7 (D-071, proposal; review 2026-12-04).
+ * normalization keeps it. R19.7 (D-071, released in 0.12.0; review 2026-12-04).
  */
 const AMBIGUOUS = '\u01C0';
 const DIGIT_SYMBOL_LETTERS = new Map(
@@ -181,8 +181,9 @@ const PUNCTUATION_INSIDE_WORD = /(?<=\p{L})[^\p{L}\p{N}\s]+(?=\p{L})/gu;
 const LETTER_RUN = /(\p{L})\1{2,}/gu;
 
 /**
- * R19.7 (D-071, proposal): the letter-mapped text with accents stripped (NFKD, marks dropped),
- * lower-cased, digits and symbols read as letters in the scope, and in-word punctuation dropped.
+ * R19.7 (D-071, released in 0.12.0): the letter-mapped text with accents stripped (NFKD, marks
+ * dropped), lower-cased, digits and symbols read as letters in the scope, and in-word punctuation
+ * dropped.
  */
 const evasionLetters = (text: string, gap: InvisibleGap, scope: SymbolScope): string =>
   mapDigitsAndSymbols(

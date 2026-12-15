@@ -1,7 +1,7 @@
 /**
- * Per-user limits on intake turns and chat sends (R19.9, proposed D-073; requires PostgreSQL,
- * fake model only). Ports DA-3 lead 6 with its assertions flipped, and checks that crisis turns,
- * the plain-form fallback and idempotent replays never spend the budget.
+ * Per-user limits on intake turns and chat sends (R19.9, D-073, released in SUAS-specs 0.12.0;
+ * requires PostgreSQL, fake model only). Ports DA-3 lead 6 with its assertions flipped, and checks
+ * that crisis turns, the plain-form fallback and idempotent replays never spend the budget.
  */
 
 import { randomUUID } from 'node:crypto';

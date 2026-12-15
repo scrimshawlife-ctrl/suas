@@ -55,8 +55,8 @@ function publicFollowUp(followUp: FollowUp) {
 }
 
 /**
- * R19.4 (proposed): a helper sees only their own or the Veteran's id as the responsible party,
- * so a SYSTEM id is null for every helper. The Veteran sees every id in this list.
+ * R19.4 (released in 0.12.0): a helper sees only their own or the Veteran's id as the responsible
+ * party, so a SYSTEM id is null for every helper. The Veteran sees every id in this list.
  */
 function viewFollowUp(followUp: FollowUp, viewer: { userId: string; owner: boolean }) {
   const shown =
@@ -100,7 +100,8 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
     const { caseId } = caseIdParams.parse(request.params);
     const { owner } = await resolveCaseAccess(deps.pool, context, caseId);
     const open = await listOpenFollowUps(deps.pool, context.tenantId, caseId);
-    // R19.4 (proposed): a helper lists follow-ups with no request or on a request they hold.
+    // R19.4 (released in 0.12.0): a helper lists follow-ups with no request or on a request they
+    // hold.
     const held = owner ? new Set<string>() : await heldRequestIds(deps.pool, context, open);
     const visible = open.filter(
       (followUp) =>
@@ -113,10 +114,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
   app.post(`${API_PREFIX}/follow-ups`, async (request, reply) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const body = createBody.parse(request.body);
-    assertAccepter(
-      await resolveCaseAccess(deps.pool, context, body.case_id),
-      'Creating a Follow-Up',
-    );
+    assertAccepter(await resolveCaseAccess(deps.pool, context, body.case_id));
 
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const fingerprint = fingerprintRequest({
@@ -226,8 +224,9 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
 }
 
 /**
- * R19.4 (proposed): the Veteran completes only their own follow-ups; a helper completes one
- * they are responsible for or whose request they hold. A follow-up hidden from the list is 404.
+ * R19.4 (released in 0.12.0): the Veteran completes only their own follow-ups; a helper completes
+ * one they are responsible for or whose request they hold. A follow-up hidden from the list is 404.
+ * A legacy USER follow-up naming the Veteran is refused to them; that stays open for the owner.
  */
 async function assertMayComplete(
   db: Queryable,

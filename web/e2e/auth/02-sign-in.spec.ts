@@ -199,7 +199,8 @@ test('asking again for a code keeps the earlier code working', async ({ browser,
   const secondCode = second.code;
   expect(secondCode).not.toBe(firstCode);
 
-  // R19.6 (proposed): any live code verifies, so the earlier code still signs in.
+  // R19.6 (released in SUAS-specs 0.12.0): any live code verifies, so the earlier code
+  // still signs in.
   await enterCode(page, firstCode);
   await expect(page).toHaveURL(/\/welcome$/);
 });

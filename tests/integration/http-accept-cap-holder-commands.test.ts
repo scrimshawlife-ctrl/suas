@@ -1,7 +1,7 @@
 /**
  * A helper's accept limit (R19.2 / D-068) and the commands a peer holder may run (R19.5), both
- * contributor proposals in suas-specs Round 19. Ported from the DA-1 security reproductions,
- * with the weakness assertions flipped to the fixed behaviour. Synthetic people only.
+ * released in SUAS-specs 0.12.0. Ported from the DA-1 security reproductions, with the weakness
+ * assertions flipped to the fixed behaviour. Synthetic people only.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { startApp, type StartedApp } from '../../src/app.js';
 import {
+  CASE_REFUSED_MESSAGE,
   COMMAND_REFUSED_MESSAGE,
   executeCaseCommand,
   HolderCommandRefusedError,
@@ -390,11 +391,75 @@ describe('peer holder command set (R19.5)', () => {
       await command(holder, id, 'ESCALATE', { reason: 'synthetic' }),
       await command(holder, id, 'CANCEL', { reason: 'synthetic' }),
       await command(vet, id, 'START'),
+      await command(holder, id, 'edit', { summary: 'synthetic' }),
+      await app.server.inject({
+        method: 'POST',
+        url: `/api/v0/service-requests/${id}/helper-approval`,
+        headers: keyed(holder),
+        payload: { decision: 'APPROVE' },
+      }),
     ];
     for (const reply of refusals) {
       expect(reply.statusCode).toBe(403);
       expect(reply.json().error).toEqual({ code: 'FORBIDDEN', message: COMMAND_REFUSED_MESSAGE });
     }
+    // The stale-holder check under the row lock answers the same text.
+    const stranger = await helper(tenantId, 'stranger');
+    await expect(
+      withTransaction(appPool(app), (tx) =>
+        executeServiceRequestCommandInTx(tx, {
+          tenantId,
+          serviceRequestId: id,
+          command: 'START',
+          actorId: stranger.userId,
+          actorType: 'USER',
+          requireHolder: true,
+        }),
+      ),
+    ).rejects.toThrow(COMMAND_REFUSED_MESSAGE);
+  });
+
+  it('gives the requester and a helper on the case the same case-level 403 text', async () => {
+    const tenantId = randomUUID();
+    const vet = await veteranWithCase(tenantId);
+    const holder = await helper(tenantId);
+    const id = await submittedRequest(vet);
+    expect((await accept(holder, id)).statusCode).toBe(200);
+
+    const refusals = [
+      await app.server.inject({
+        method: 'POST',
+        url: `/api/v0/cases/${vet.caseId}/service-requests`,
+        headers: keyed(holder),
+        payload: { category: 'FOOD' },
+      }),
+      await app.server.inject({
+        method: 'POST',
+        url: `/api/v0/cases/${vet.caseId}/commands/activate`,
+        headers: keyed(vet),
+        payload: {},
+      }),
+      await app.server.inject({
+        method: 'GET',
+        url: `/api/v0/cases/${vet.caseId}/contact-attempts`,
+        headers: vet.headers,
+      }),
+    ];
+    for (const reply of refusals) {
+      expect(reply.statusCode).toBe(403);
+      expect(reply.json().error).toEqual({ code: 'FORBIDDEN', message: CASE_REFUSED_MESSAGE });
+    }
+    // The holder re-check inside the case command answers the same text.
+    const stranger = await helper(tenantId, 'stranger');
+    await expect(
+      executeCaseCommand(appPool(app), {
+        tenantId,
+        caseId: vet.caseId,
+        command: 'ACTIVATE',
+        actorId: stranger.userId,
+        actorType: 'USER',
+      }),
+    ).rejects.toThrow(CASE_REFUSED_MESSAGE);
   });
 
   // Review of #390: R19.5 holds inside the executor too, for callers that skip the HTTP route.
