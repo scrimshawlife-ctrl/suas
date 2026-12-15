@@ -342,9 +342,7 @@ export class NotRequestHolderError extends Error {
   readonly httpStatus = 403;
 
   constructor() {
-    super(
-      'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).',
-    );
+    super(COMMAND_REFUSED_MESSAGE);
     this.name = 'NotRequestHolderError';
   }
 }

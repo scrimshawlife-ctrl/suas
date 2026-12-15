@@ -19,6 +19,7 @@
 import type { Queryable } from '../db/index.js';
 import { ForbiddenError, ResourceNotVisibleError, type AuthContext } from '../authz/index.js';
 import {
+  CASE_REFUSED_MESSAGE,
   findCase,
   holdsRequestInCase,
   requestHeldInCurrentCycle,
@@ -50,10 +51,8 @@ export async function resolveCaseAccess(
 }
 
 /** Deny unless the caller holds a request of the case. */
-export function assertAccepter(access: CaseAccess, action: string): void {
-  if (!access.accepter) {
-    throw new ForbiddenError(`${action} is reserved for a person who accepted a request here.`);
-  }
+export function assertAccepter(access: CaseAccess): void {
+  if (!access.accepter) throw new ForbiddenError(CASE_REFUSED_MESSAGE);
 }
 
 export interface RequestAccess {

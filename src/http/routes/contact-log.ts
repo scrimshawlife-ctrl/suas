@@ -64,7 +64,7 @@ export function registerContactLogRoutes(app: FastifyInstance, deps: RouteContex
   app.get(`${API_PREFIX}/cases/:caseId/contact-attempts`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { caseId } = caseIdParams.parse(request.params);
-    assertAccepter(await resolveCaseAccess(deps.pool, context, caseId), 'The contact log');
+    assertAccepter(await resolveCaseAccess(deps.pool, context, caseId));
     const query = pageQuery.parse(request.query);
     const page = await listContactAttempts(deps.pool, context.tenantId, caseId, query);
     return {
@@ -79,7 +79,7 @@ export function registerContactLogRoutes(app: FastifyInstance, deps: RouteContex
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { caseId } = caseIdParams.parse(request.params);
     const body = attemptBody.parse(request.body ?? {});
-    assertAccepter(await resolveCaseAccess(deps.pool, context, caseId), 'Logging contact');
+    assertAccepter(await resolveCaseAccess(deps.pool, context, caseId));
 
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const fingerprint = fingerprintRequest({
@@ -141,7 +141,7 @@ export function registerContactLogRoutes(app: FastifyInstance, deps: RouteContex
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { caseId } = caseIdParams.parse(request.params);
     const body = completeBody.parse(request.body);
-    assertAccepter(await resolveCaseAccess(deps.pool, context, caseId), 'Logging contact');
+    assertAccepter(await resolveCaseAccess(deps.pool, context, caseId));
 
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const fingerprint = fingerprintRequest({

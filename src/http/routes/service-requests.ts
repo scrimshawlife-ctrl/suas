@@ -22,6 +22,7 @@ import { resolveCaseAccess, resolveRequestAccess, type RequestAccess } from '../
 import { requireDisclosure } from '../../consent/index.js';
 import {
   acceptServiceRequest,
+  CASE_REFUSED_MESSAGE,
   COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
   decideHelperInTx,
@@ -144,9 +145,7 @@ async function assertRequestHolder(db: Queryable, context: AuthContext, requestI
   if (await requestHeldInCurrentCycle(db, context.tenantId, requestId, context.userId)) {
     return;
   }
-  throw new ForbiddenError(
-    'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).',
-  );
+  throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
 }
 
 function actorTypeFor(owner: boolean): 'VETERAN' | 'USER' {
@@ -267,9 +266,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     const access = await resolveCaseAccess(deps.pool, context, caseId);
     // R8.3: only the requester adds needs; a helper on the case is refused.
     if (!access.owner) {
-      throw new ForbiddenError(
-        'Only the person who asked for help may add a request to this case.',
-      );
+      throw new ForbiddenError(CASE_REFUSED_MESSAGE);
     }
     await requireVerifiedVeteran(deps.pool, context);
     await requireCounty(deps.pool, context);
@@ -444,9 +441,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     if (serviceRequest === undefined) throw new ResourceNotVisibleError();
     const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
     if (!access.owner) {
-      throw new ForbiddenError(
-        'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).',
-      );
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
     }
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const scope = commandScope({
@@ -512,9 +507,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     if (serviceRequest === undefined) throw new ResourceNotVisibleError();
     const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
     if (!access.owner) {
-      throw new ForbiddenError(
-        'Only the person who asked for help may approve or decline a helper.',
-      );
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
     }
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     let declinedHelper: string | undefined;

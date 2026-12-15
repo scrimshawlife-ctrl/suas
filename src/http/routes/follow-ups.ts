@@ -114,10 +114,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, deps: RouteContext)
   app.post(`${API_PREFIX}/follow-ups`, async (request, reply) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const body = createBody.parse(request.body);
-    assertAccepter(
-      await resolveCaseAccess(deps.pool, context, body.case_id),
-      'Creating a Follow-Up',
-    );
+    assertAccepter(await resolveCaseAccess(deps.pool, context, body.case_id));
 
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const fingerprint = fingerprintRequest({
