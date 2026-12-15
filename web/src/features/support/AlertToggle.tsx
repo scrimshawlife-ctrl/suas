@@ -19,8 +19,12 @@ import {
   redAlertGrantBody,
 } from './red-alert-consent';
 
+/**
+ * Support Signal drives this notice and is off on early-access STAGING (R21.9(c)); like
+ * `describeWhat` in consent-model.ts, the label says so rather than promise a notice.
+ */
 export const ALERT_LABEL =
-  'Send this person a notice from SUAS after a Check-In shows you need support right away.';
+  'Send this person a notice from SUAS after a Check-In shows you need support right away (not available yet).';
 export const ALERT_ON = 'On. The notice does not say why.';
 export const ALERT_OFF = 'Off. This person will not get a notice.';
 export const ALERT_UNAVAILABLE = 'Alerts cannot be turned on in this environment yet.';
