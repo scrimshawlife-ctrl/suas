@@ -9,7 +9,7 @@
  */
 
 import type { ZodError } from 'zod';
-import { suasConfigSchema, type SuasConfig } from './schema.js';
+import { renamedSettingIssues, suasConfigSchema, type SuasConfig } from './schema.js';
 
 /** Raised when configuration is invalid. Startup must not continue past this. */
 export class ConfigurationError extends Error {
@@ -32,21 +32,21 @@ export type ConfigSource = Record<string, string | undefined>;
  * Throws {@link ConfigurationError} listing every violated invariant.
  */
 export function loadConfig(source: ConfigSource): SuasConfig {
-  const result = suasConfigSchema.safeParse(source);
-  if (!result.success) {
-    throw new ConfigurationError(formatIssues(result.error));
+  const result = tryLoadConfig(source);
+  if (!result.ok) {
+    throw new ConfigurationError(result.issues);
   }
-  return result.data;
+  return result.config;
 }
 
 /** Non-throwing variant, for surfaces that need to report rather than crash. */
 export function tryLoadConfig(
   source: ConfigSource,
 ): { ok: true; config: SuasConfig } | { ok: false; issues: readonly string[] } {
+  const renamed = renamedSettingIssues(source);
   const result = suasConfigSchema.safeParse(source);
-  return result.success
-    ? { ok: true, config: result.data }
-    : { ok: false, issues: formatIssues(result.error) };
+  if (result.success && renamed.length === 0) return { ok: true, config: result.data };
+  return { ok: false, issues: [...renamed, ...(result.success ? [] : formatIssues(result.error))] };
 }
 
 function formatIssues(error: ZodError): string[] {
@@ -96,7 +96,7 @@ export function describeConfig(config: SuasConfig): Record<string, string | numb
     fingerprint_key_id: config.fingerprintKeys?.current.id ?? 'none',
     fingerprint_previous_key_id: config.fingerprintKeys?.previous?.id ?? 'none',
     public_sign_up: config.publicSignUp,
-    public_demo: config.publicDemo,
+    early_access: config.earlyAccess,
     staging_auth_email_count: config.stagingAuthEmails.length,
     staging_fixture_principal_count: config.stagingFixturePrincipals.length,
     transportation_adapter_mode: config.adapters.transportation,

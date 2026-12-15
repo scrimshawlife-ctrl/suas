@@ -172,19 +172,15 @@ export const SENSITIVE_AGGREGATE_REPORTING_MODES = ['disabled'] as const;
 export type SensitiveAggregateReporting = (typeof SENSITIVE_AGGREGATE_REPORTING_MODES)[number];
 
 /**
- * Environment classes that must never reach real veteran data or real external
- * side effects. ENVIRONMENT.md §2 table; HANDOFF.md §7.
+ * Environment classes that must never point at a production data resource. Early-access
+ * STAGING (R21.1, SUAS-specs 0.14.0) holds real users' data but is still not PRODUCTION.
  */
-export const SYNTHETIC_ONLY_ENVIRONMENTS: readonly EnvironmentClass[] = [
-  'LOCAL',
-  'TEST',
-  'STAGING',
-];
+const NON_PRODUCTION_ENVIRONMENTS: readonly EnvironmentClass[] = ['LOCAL', 'TEST', 'STAGING'];
 
 /**
  * Substrings that mark a connection target as a probable production data resource.
  *
- * ENVIRONMENT.md §5 requires startup to fail closed when LOCAL/TEST/STAGING points
+ * ENVIRONMENT.md §5 requires startup to fail closed when LOCAL, TEST or STAGING points
  * at known production data resources. The released contract does not name a
  * detection mechanism, so this deny-list is an implementation-owned guard: it is a
  * safety net, not an authority. Environment class itself is always explicit and is
@@ -397,12 +393,13 @@ const rawConfigSchema = z.object({
   SUAS_LICENCE_SYNTHETIC_IIN: optionalRaw,
   // D-052. Public self sign-up stays off unless LOCAL or TEST sets "enabled".
   SUAS_PUBLIC_SIGN_UP: optionalRaw,
-  // R16.1 (released in SUAS-specs 0.11.0): STAGING public demo; refused in PRODUCTION.
-  SUAS_PUBLIC_DEMO: optionalRaw,
-  // R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the demo's abuse bounds.
-  SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP: optionalRaw,
-  SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP: optionalRaw,
-  SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE: optionalRaw,
+  // R21.2 (SUAS-specs 0.14.0): STAGING early access (was SUAS_PUBLIC_DEMO, R16.1); refused in
+  // PRODUCTION.
+  SUAS_EARLY_ACCESS: optionalRaw,
+  // R16.2 (released in SUAS-specs 0.11.0), renamed by R21.2 (SUAS-specs 0.14.0): abuse bounds.
+  SUAS_EARLY_ACCESS_DAILY_SIGNUP_CAP: optionalRaw,
+  SUAS_EARLY_ACCESS_ADDRESS_DAILY_CAP: optionalRaw,
+  SUAS_EARLY_ACCESS_ROUTE_LIMIT_PER_MINUTE: optionalRaw,
   // Addresses the STAGING provision command may create. Not an admission list.
   SUAS_STAGING_AUTH_EMAILS: optionalRaw,
   // Explicit tenant-id:user-id pairs STAGING auth admits. Empty admits nobody.
@@ -577,12 +574,15 @@ export interface SuasConfig {
   /** Public self sign-up. Startup refuses `enabled` outside LOCAL and TEST. */
   readonly publicSignUp: boolean;
   /**
-   * R16.1 (released in SUAS-specs 0.11.0): public demo on STAGING. Opens self sign-up,
-   * the fixture gate and the recipient allowlist there; refused at startup in PRODUCTION.
+   * R21.2 (SUAS-specs 0.14.0): early access on STAGING (R16.1's public demo, renamed). Opens
+   * self sign-up, the fixture gate and the recipient allowlist there; refused in PRODUCTION.
    */
-  readonly publicDemo: boolean;
-  /** R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: used only while the demo is on. */
-  readonly publicDemoLimits: PublicDemoLimits;
+  readonly earlyAccess: boolean;
+  /**
+   * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: used only while early
+   * access is on.
+   */
+  readonly earlyAccessLimits: EarlyAccessLimits;
   /** Normalized emails the STAGING provision command may create. Not admission. */
   readonly stagingAuthEmails: readonly string[];
   /**
@@ -645,10 +645,10 @@ export interface SuasConfig {
 }
 
 /**
- * STAGING public demo abuse bounds (R16.2, released in SUAS-specs 0.11.0 / owner review on
- * #363). Positive integers; an invalid value fails startup rather than falling back.
+ * STAGING early access abuse bounds (R16.2, released in SUAS-specs 0.11.0 / owner review on
+ * #363; renamed by R21.2, SUAS-specs 0.14.0). Positive integers; an invalid value fails startup.
  */
-export interface PublicDemoLimits {
+export interface EarlyAccessLimits {
   /** New addresses (no account yet) that may receive a sign-up code per day, all together. */
   readonly dailySignUpCap: number;
   /** Email challenges per day to one address, known or new (`+tag` variants share it). */
@@ -657,24 +657,65 @@ export interface PublicDemoLimits {
   readonly routeLimitPerMinute: number;
 }
 
-const PUBLIC_DEMO_LIMIT_BOUNDS = { min: 1, max: 1_000_000 } as const;
+const EARLY_ACCESS_LIMIT_BOUNDS = { min: 1, max: 1_000_000 } as const;
 
-function shapePublicDemoLimits(
+function shapeEarlyAccessLimits(
   raw: z.infer<typeof rawConfigSchema>,
   ctx: z.RefinementCtx,
-): PublicDemoLimits {
+): EarlyAccessLimits {
   const limit = (
     name:
-      | 'SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP'
-      | 'SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP'
-      | 'SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE',
+      | 'SUAS_EARLY_ACCESS_DAILY_SIGNUP_CAP'
+      | 'SUAS_EARLY_ACCESS_ADDRESS_DAILY_CAP'
+      | 'SUAS_EARLY_ACCESS_ROUTE_LIMIT_PER_MINUTE',
     fallback: number,
-  ) => parsePositiveInt(name, raw[name], fallback, PUBLIC_DEMO_LIMIT_BOUNDS, ctx);
+  ) => parsePositiveInt(name, raw[name], fallback, EARLY_ACCESS_LIMIT_BOUNDS, ctx);
   return {
-    dailySignUpCap: limit('SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP', 200),
-    addressDailyCap: limit('SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP', 5),
-    routeLimitPerMinute: limit('SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE', 120),
+    dailySignUpCap: limit('SUAS_EARLY_ACCESS_DAILY_SIGNUP_CAP', 200),
+    addressDailyCap: limit('SUAS_EARLY_ACCESS_ADDRESS_DAILY_CAP', 5),
+    routeLimitPerMinute: limit('SUAS_EARLY_ACCESS_ROUTE_LIMIT_PER_MINUTE', 120),
   };
+}
+
+/** R21.2 (SUAS-specs 0.14.0): each retired public demo setting and its replacement. No alias. */
+const RENAMED_EARLY_ACCESS_SETTINGS = [
+  ['SUAS_PUBLIC_DEMO', 'SUAS_EARLY_ACCESS'],
+  ['SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP', 'SUAS_EARLY_ACCESS_DAILY_SIGNUP_CAP'],
+  ['SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP', 'SUAS_EARLY_ACCESS_ADDRESS_DAILY_CAP'],
+  ['SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE', 'SUAS_EARLY_ACCESS_ROUTE_LIMIT_PER_MINUTE'],
+] as const;
+
+/**
+ * Startup issues for retired setting names that are still set (R21.2, SUAS-specs 0.14.0). They
+ * are not configuration the build reads, so they stay out of the schema and are checked here.
+ */
+export function renamedSettingIssues(source: Readonly<Record<string, unknown>>): string[] {
+  return RENAMED_EARLY_ACCESS_SETTINGS.filter(([oldName]) => source[oldName] !== undefined).map(
+    ([oldName, newName]) => `${oldName} was renamed to ${newName} (R21.2); set ${newName} instead.`,
+  );
+}
+
+function validateEarlyAccess(
+  raw: z.infer<typeof rawConfigSchema>,
+  environment: EnvironmentClass,
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    raw.SUAS_EARLY_ACCESS !== undefined &&
+    raw.SUAS_EARLY_ACCESS !== 'enabled' &&
+    raw.SUAS_EARLY_ACCESS !== 'disabled'
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'SUAS_EARLY_ACCESS must be exactly "enabled" or "disabled" when set.',
+    });
+  }
+  if (raw.SUAS_EARLY_ACCESS === 'enabled' && environment === 'PRODUCTION') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'SUAS_EARLY_ACCESS=enabled is refused in PRODUCTION.',
+    });
+  }
 }
 
 function parsePositiveInt(
@@ -1230,22 +1271,7 @@ export const configSchema = rawConfigSchema.superRefine((raw, ctx) => {
         'STAGING and PRODUCTION fail closed.',
     });
   }
-  if (
-    raw.SUAS_PUBLIC_DEMO !== undefined &&
-    raw.SUAS_PUBLIC_DEMO !== 'enabled' &&
-    raw.SUAS_PUBLIC_DEMO !== 'disabled'
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'SUAS_PUBLIC_DEMO must be exactly "enabled" or "disabled" when set.',
-    });
-  }
-  if (raw.SUAS_PUBLIC_DEMO === 'enabled' && environment === 'PRODUCTION') {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'SUAS_PUBLIC_DEMO=enabled is refused in PRODUCTION.',
-    });
-  }
+  validateEarlyAccess(raw, environment, ctx);
 
   const stagingPrincipals = splitCsv(raw.SUAS_STAGING_AUTH_EMAILS).map((email) =>
     email.toLowerCase(),
@@ -1281,20 +1307,6 @@ export const configSchema = rawConfigSchema.superRefine((raw, ctx) => {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: registry.issue,
-    });
-  }
-  // R16.5(b) (contributor's call, D-065): the retention sweep skips while the registry is empty,
-  // so open sign-up on STAGING is refused until fixture principals are configured.
-  if (
-    raw.SUAS_PUBLIC_DEMO === 'enabled' &&
-    environment === 'STAGING' &&
-    registry.issue === undefined &&
-    registry.principals.length === 0
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message:
-        'SUAS_PUBLIC_DEMO=enabled on STAGING needs SUAS_STAGING_FIXTURE_REGISTRY: the retention sweep skips while it is empty.',
     });
   }
 
@@ -1477,16 +1489,15 @@ export const configSchema = rawConfigSchema.superRefine((raw, ctx) => {
       });
     }
 
-    // ENVIRONMENT.md §5 "LOCAL/TEST/STAGING points at known production data resources";
-    // §3 "No application startup may silently point LOCAL/TEST/STAGING at a production database."
-    if (SYNTHETIC_ONLY_ENVIRONMENTS.includes(environment)) {
+    // ENVIRONMENT.md §3, §5: no non-production environment may point at production data.
+    if (NON_PRODUCTION_ENVIRONMENTS.includes(environment)) {
       const markers = productionDataMarkersIn(raw.DATABASE_URL);
       if (markers.length > 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message:
             `DATABASE_URL host/database name contains production marker(s) ${markers.map((m) => `"${m}"`).join(', ')} ` +
-            `while SUAS_ENV=${environment}. LOCAL/TEST/STAGING must not point at production data resources ` +
+            `while SUAS_ENV=${environment}. Non-production environments must not point at production data resources ` +
             `(ENVIRONMENT.md §3 "Data / persistence", §5).`,
         });
       }
@@ -1734,8 +1745,8 @@ export function shapeConfig(
       syntheticIin: raw.SUAS_LICENCE_SYNTHETIC_IIN,
     },
     publicSignUp: raw.SUAS_PUBLIC_SIGN_UP === 'enabled',
-    publicDemo: raw.SUAS_PUBLIC_DEMO === 'enabled',
-    publicDemoLimits: shapePublicDemoLimits(raw, ctx),
+    earlyAccess: raw.SUAS_EARLY_ACCESS === 'enabled',
+    earlyAccessLimits: shapeEarlyAccessLimits(raw, ctx),
     stagingAuthEmails: splitCsv(raw.SUAS_STAGING_AUTH_EMAILS).map((email) => email.toLowerCase()),
     stagingFixturePrincipals: parseStagingFixtureRegistry(raw.SUAS_STAGING_FIXTURE_REGISTRY)
       .principals,
