@@ -45,7 +45,12 @@ import { createFollowUp } from '../../src/settlement/index.js';
 import { ensurePublishedQv001, startCheckIn } from '../../src/signals/index.js';
 import { enqueueNotification } from '../../src/notifications/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
-import { createTestPool, resetKernelTables, syntheticTenantId } from '../helpers/db.js';
+import {
+  createTestPool,
+  resetKernelTables,
+  startInOneWindow,
+  syntheticTenantId,
+} from '../helpers/db.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl } from '../helpers/env.js';
 
 const run = promisify(execFile);
@@ -311,6 +316,8 @@ describe('job-worker --once time-driven sweeps', () => {
     'keeps the daily $bucket cap through a worker sweep',
     async (policy) => {
       const subject = rateLimitSubject(TEST_SESSION_SECRET, policy.bucket, `daily-${randomUUID()}`);
+      // The seeded row is today's window until the consume below; midnight would start a new one.
+      await startInOneWindow(pool, policy.windowSeconds);
       await pool.query(
         `INSERT INTO auth_rate_limits (bucket, subject, window_start, count)
          VALUES ($1, $2, date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', $3),

@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createSession } from '../../src/auth/index.js';
 import { createUser, setUserDisplayName, setUserStatus } from '../../src/identity/index.js';
@@ -16,6 +16,7 @@ import {
 } from '../../src/http/routes/trusted-contacts.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 import { createVerifiedUser } from '../helpers/verified-veteran.js';
 
@@ -292,6 +293,9 @@ describe('invite delivery and the invitee read (R9.4)', () => {
 });
 
 describe('invite abuse controls', () => {
+  // The invite caps share one daily window; each test reaches its cap inside one UTC day.
+  beforeEach(() => startInOneWindow(appPool(app), INVITE_LIMIT_PER_VETERAN.windowSeconds));
+
   async function inviteSends(tenantId: string): Promise<number> {
     const result = await appPool(app).query(
       `SELECT 1 FROM notifications WHERE tenant_id = $1 AND reason = 'trusted_contact_invited'`,
