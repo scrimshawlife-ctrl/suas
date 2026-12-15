@@ -122,7 +122,7 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Removed
 
-- The public demo banner ("Demo site. Everything here is synthetic sample data…") on public web pages (R16.4, retired under R20.1 and D-074, proposed in SUAS-specs and not released; HOLD until released). `VITE_SUAS_PUBLIC_DEMO=enabled` still adds the sign-in acknowledgement (R16.3) and the noindex build.
+- The public demo banner ("Demo site. Everything here is synthetic sample data…") on public web pages (R16.4, retired under R20.1 and D-074, released in SUAS-specs 0.13.0; D-074 decided 2026-12-15 as the contributor's call). `VITE_SUAS_PUBLIC_DEMO=enabled` still adds the sign-in acknowledgement (R16.3) and the noindex build.
 
 ### Added
 

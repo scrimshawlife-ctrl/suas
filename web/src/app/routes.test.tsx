@@ -135,7 +135,7 @@ describe('route table', () => {
   });
 });
 
-// R20.1 (D-074, proposed in SUAS-specs, not released) retires the R16.4 demo banner; the R16.3
+// R20.1 (D-074, released in SUAS-specs 0.13.0) retires the R16.4 demo banner; the R16.3
 // sign-in acknowledgement stays. Rendered signed out through the real PublicLayout.
 describe('public demo build', () => {
   beforeEach(() => {
