@@ -4,6 +4,7 @@ import { useCommandKey } from '../../api/idempotency';
 import { queryKeys } from '../../api/keys';
 import { meQueryOptions } from '../../api/me';
 import { useSignedInQuery } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { Me } from '../../api/types';
 import type { VaConfirmBody } from './verify-form';
@@ -52,7 +53,7 @@ export function useConfirmVeteranStatus() {
     onError: (error, body) => key.settle(body, error),
     onSettled: () => {
       // A VA answer decides whether the R10.1 licence path is offered.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.licence });
+      void refreshAfterWrite(queryClient, queryKeys.licence);
       return queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
