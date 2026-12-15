@@ -86,7 +86,8 @@ renames it early access: `SUAS_EARLY_ACCESS` and the `SUAS_EARLY_ACCESS_*` caps 
 order (SUAS-specs #113) stands; only the owner lifts it.
 
 - Turn it on with `cdk deploy Suas-Staging-Backend -c publicDemo=true`, and build the web app with
-  `VITE_SUAS_PUBLIC_DEMO=enabled`. Deploying without the context turns it off again.
+  `VITE_SUAS_EARLY_ACCESS=enabled` (noindex and `robots.txt` only; a build with the retired
+  `VITE_SUAS_PUBLIC_DEMO` set fails). Deploying without the context turns it off again.
 - Anyone can sign up with their own address and receive a code; the fixture registry and the plus-address rule no
   longer limit who signs in or who receives mail. Registered fixture users and their sessions keep working.
 - `demo_acknowledged` on `POST /api/v0/auth/challenges` is deprecated and ignored for one release (R21.3, SUAS-specs
