@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import {
   CHALLENGE_ISSUE_LIMIT,
@@ -15,6 +15,7 @@ import {
 import { createUser } from '../../src/identity/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -31,6 +32,8 @@ afterAll(async () => {
 });
 
 describe('SECURITY.md §2 — auth challenge abuse controls', () => {
+  beforeEach(() => startInOneWindow(appPool(app), CHALLENGE_ISSUE_WINDOW_SECONDS.value));
+
   it('rate-limits challenge issuance per destination', async () => {
     const pool = appPool(app);
     const tenantId = randomUUID();

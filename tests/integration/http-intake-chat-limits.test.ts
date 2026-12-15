@@ -14,6 +14,7 @@ import { EMPTY_DRAFT_FIELDS, MAX_MODEL_CALLS } from '../../src/intake/assistant.
 import { createDraft } from '../../src/intake/drafts.js';
 import { INTAKE_TURN_RATE_LIMIT } from '../../src/intake/limits.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -43,16 +44,6 @@ function expectRetryAfter(header: unknown, windowSeconds: number): void {
   expect(Number(header)).toBeLessThanOrEqual(windowSeconds);
 }
 
-/** Fixed windows: start well inside one, so a run of sends never straddles a boundary. */
-async function awayFromWindowEnd(windowSeconds: number, marginSeconds = 15): Promise<void> {
-  const { rows } = await pool().query<{ left: number }>(
-    `SELECT ($1::numeric - mod(extract(epoch FROM now()), $1::numeric))::float AS left`,
-    [windowSeconds],
-  );
-  const left = rows[0]?.left ?? windowSeconds;
-  if (left < marginSeconds) await new Promise((resolve) => setTimeout(resolve, left * 1000 + 250));
-}
-
 /** Rows the counter holds for `who` in `bucket`; zero means nothing was spent. */
 async function counted(bucket: string, who: Actor): Promise<number> {
   const subject = rateLimitSubject(TEST_SESSION_SECRET, bucket, `${who.tenantId}:${who.userId}`);
@@ -80,7 +71,7 @@ const { limit: TURNS } = INTAKE_TURN_RATE_LIMIT;
 
 describe('intake turn limit (R19.9)', () => {
   it(`allows ${TURNS} model turns per Veteran per hour, then 429 with Retry-After and no model call`, async () => {
-    await awayFromWindowEnd(INTAKE_TURN_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), INTAKE_TURN_RATE_LIMIT.windowSeconds);
     const vet = await veteran();
     const before = model.requests().length;
     for (let turn = 0; turn < TURNS; turn += 1) {
@@ -102,7 +93,7 @@ describe('intake turn limit (R19.9)', () => {
   });
 
   it('counts follow-up messages in the same budget', async () => {
-    await awayFromWindowEnd(INTAKE_TURN_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), INTAKE_TURN_RATE_LIMIT.windowSeconds);
     const vet = await veteran();
     const draft = await createDraft(pool(), {
       draftId: randomUUID(),
@@ -128,7 +119,7 @@ describe('intake turn limit (R19.9)', () => {
   });
 
   it('still answers crisis language past the limit, without spending the budget', async () => {
-    await awayFromWindowEnd(INTAKE_TURN_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), INTAKE_TURN_RATE_LIMIT.windowSeconds);
     const vet = await veteran();
     for (let turn = 0; turn < TURNS; turn += 1) expect((await firstTurn(vet)).statusCode).toBe(200);
     expect((await firstTurn(vet)).statusCode).toBe(429);
@@ -213,7 +204,7 @@ const { limit: SENDS } = CHAT_SEND_RATE_LIMIT;
 
 describe('chat send limit (R19.9)', () => {
   it(`allows ${SENDS} sends per sender per minute, then 429 with Retry-After and stores nothing`, async () => {
-    await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), CHAT_SEND_RATE_LIMIT.windowSeconds);
     const { requester, helper, id } = await chatScenario();
     for (let i = 0; i < SENDS; i += 1) {
       expect((await say(requester, id, `message ${i}`)).statusCode).toBe(201);
@@ -230,7 +221,7 @@ describe('chat send limit (R19.9)', () => {
   // Review of #388: the count is the upsert's own RETURNING, under the counter row's lock, so
   // parallel sends cannot all read the same total and all pass.
   it(`lets exactly ${SENDS} of ${SENDS + 1} parallel sends through and stores only those`, async () => {
-    await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), CHAT_SEND_RATE_LIMIT.windowSeconds);
     const { requester, id } = await chatScenario();
     const replies = await Promise.all(
       Array.from({ length: SENDS + 1 }, (_, i) => say(requester, id, `parallel ${i}`)),
@@ -244,7 +235,7 @@ describe('chat send limit (R19.9)', () => {
   // Review of #388: fixed windows allow up to 2x the limit across a boundary (CHANGELOG residual).
   // Pins that a spent previous window does not carry over, so a sliding window is a deliberate change.
   it(`allows a fresh ${SENDS} after a window boundary, whatever the previous window spent`, async () => {
-    await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), CHAT_SEND_RATE_LIMIT.windowSeconds);
     const { requester, id } = await chatScenario();
     const subject = rateLimitSubject(
       TEST_SESSION_SECRET,
@@ -267,7 +258,7 @@ describe('chat send limit (R19.9)', () => {
   });
 
   it('replay does not consume: a repeated Idempotency-Key replays even past the limit', async () => {
-    await awayFromWindowEnd(CHAT_SEND_RATE_LIMIT.windowSeconds);
+    await startInOneWindow(pool(), CHAT_SEND_RATE_LIMIT.windowSeconds);
     const { requester, helper, id } = await chatScenario();
     const key = randomUUID();
     expect((await say(requester, id, 'first', key)).statusCode).toBe(201);

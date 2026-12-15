@@ -1,4 +1,8 @@
-import { CHALLENGE_TTL_SECONDS } from '../../../src/auth/constants';
+import {
+  CHALLENGE_ISSUE_WINDOW_SECONDS,
+  CHALLENGE_TTL_SECONDS,
+  CHALLENGE_VERIFY_WINDOW_SECONDS,
+} from '../../../src/auth/constants';
 import { expect, test } from '../fixtures';
 import type { Page, Response } from '@playwright/test';
 import {
@@ -6,6 +10,7 @@ import {
   readSignInChallenge,
   readSignInCode,
   shoot,
+  startInOneWindow,
   uniqueEmail,
   withDb,
 } from '../helpers';
@@ -235,6 +240,8 @@ test('the fourth code request in 15 minutes is a real 429 with a wait time', asy
   allow.push(/status of 429/);
   const page = await newPerson(browser);
   const email = uniqueEmail('issue-limit');
+  // All four requests in one fixed window: across a boundary the fourth is rightly allowed.
+  await startInOneWindow(CHALLENGE_ISSUE_WINDOW_SECONDS.value);
   for (let i = 0; i < 3; i += 1) await askForCode(page, email);
   await page.goto('/sign-in');
   await page.getByLabel('Email address').fill(email);
@@ -254,6 +261,8 @@ test('after the verify budget the right code is refused 429; once the window pas
   allow.push(/status of 401/, /status of 429/);
   const page = await newPerson(browser);
   const email = uniqueEmail('verify-limit');
+  // All six verifies in one fixed window: across a boundary the sixth is rightly allowed.
+  await startInOneWindow(CHALLENGE_VERIFY_WINDOW_SECONDS.value);
   await askForCode(page, email);
   const code = await readSignInCode(request, email);
   const wrong = code === '000000' ? '111111' : '000000';

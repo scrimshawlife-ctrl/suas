@@ -7,10 +7,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
-import { CHALLENGE_VERIFY_LIMIT, type RecordingChallengeDelivery } from '../../src/auth/index.js';
+import {
+  CHALLENGE_VERIFY_LIMIT,
+  CHALLENGE_VERIFY_WINDOW_SECONDS,
+  type RecordingChallengeDelivery,
+} from '../../src/auth/index.js';
 import { createUser } from '../../src/identity/users.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { validEnv } from '../helpers/env.js';
 
 const CHALLENGES = '/api/v0/auth/challenges';
@@ -40,6 +45,9 @@ describe('TEST: live codes and the failed-verify budget', () => {
   afterAll(async () => {
     await app.close();
   });
+
+  // Each test spends the verify budget in one fixed window, so a boundary cannot refill it.
+  beforeEach(() => startInOneWindow(appPool(app), CHALLENGE_VERIFY_WINDOW_SECONDS.value));
 
   async function enrol(): Promise<string> {
     const email = fresh('fx5');

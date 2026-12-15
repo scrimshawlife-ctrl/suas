@@ -6,8 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
+import { CHAT_ASSIST_RATE_LIMIT } from '../../src/chat/index.js';
 import type { ScriptedModelInference } from '../../src/inference/index.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
 let app: StartedApp;
@@ -216,6 +218,7 @@ describe('POST /service-requests/{id}/chat/assist', () => {
 
   it('allows 20 calls per helper per hour, then 429 with Retry-After', async () => {
     const { helper, id } = await scenario();
+    await startInOneWindow(appPool(app), CHAT_ASSIST_RATE_LIMIT.windowSeconds);
     // An empty fake queue answers unavailable (503); every call still counts.
     for (let call = 0; call < 20; call += 1) {
       expect((await assist(helper, id)).statusCode).toBe(503);
@@ -230,6 +233,7 @@ describe('POST /service-requests/{id}/chat/assist', () => {
   // slip past the cap.
   it('lets at most 20 of 21 concurrent calls through and answers the rest 429', async () => {
     const { helper, id } = await scenario();
+    await startInOneWindow(appPool(app), CHAT_ASSIST_RATE_LIMIT.windowSeconds);
     const responses = await Promise.all(Array.from({ length: 21 }, () => assist(helper, id)));
     const limited = responses.filter((response) => response.statusCode === 429);
     expect(responses.length - limited.length).toBeLessThanOrEqual(20);

@@ -7,7 +7,7 @@ import {
   enqueueNotification,
   type EnqueueNotificationInput,
 } from '../../src/notifications/index.js';
-import { createTestPool, resetKernelTables } from '../helpers/db.js';
+import { createTestPool, resetKernelTables, startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET } from '../helpers/env.js';
 
 const pool = createTestPool(8);
@@ -57,6 +57,7 @@ describe('notification recipient admission commits with the intent', () => {
   it('does not expose a sendable row while admission is blocked, including to a concurrent replay', async () => {
     const request = await input();
     const subject = request.recipientLimit!.subject;
+    await startInOneWindow(pool, INVITE_EMAIL_CAP_PER_RECIPIENT.windowSeconds);
     for (let n = 0; n < INVITE_EMAIL_CAP_PER_RECIPIENT.limit; n++) {
       await consumeRateLimit(pool, INVITE_EMAIL_CAP_PER_RECIPIENT, subject);
     }
