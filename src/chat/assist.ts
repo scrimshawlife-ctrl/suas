@@ -24,8 +24,9 @@ export type ChatAssistKind = (typeof CHAT_ASSIST_KINDS)[number];
 /** How many of the newest messages the model sees. */
 export const CHAT_ASSIST_WINDOW = 30;
 /**
- * R19.7 (D-071, proposed): crisis language in the request or these newest messages denies a
- * suggested reply; an older one is withheld from the model. A catch-up is denied for any in the window.
+ * R19.7 (D-071, released in 0.12.0): crisis language in the request or these newest messages
+ * denies a suggested reply; an older one is withheld from the model. A catch-up is denied for any
+ * in the window.
  */
 export const CHAT_ASSIST_CRISIS_SCAN = 10;
 /** Stands in for an older crisis message in a suggested reply's prompt; its text is never sent. */
@@ -133,8 +134,9 @@ export function capOnWord(text: string, max: number): string {
 }
 
 /**
- * R19.8 (D-072, proposed): contact facts may come only from the helper's messages, a street address
- * also from the meeting place or destination, and quantities from any input the model saw.
+ * R19.8 (D-072, released in 0.12.0): contact facts may come only from the helper's messages, a
+ * street address also from the meeting place or destination, and quantities from any input the
+ * model saw.
  */
 export function assistGuardSources(
   request: ChatAssistRequestFields,
@@ -160,7 +162,7 @@ export async function assistChat(
   input: ChatAssistInput,
 ): Promise<ChatAssistResult> {
   // R18.6 (D-066): the helper's messages too, since a helper may quote the Veteran ("Veteran said:
-  // I want to die"). R19.7 (D-071, proposed): see CHAT_ASSIST_CRISIS_SCAN.
+  // I want to die"). R19.7 (D-071, released in 0.12.0): see CHAT_ASSIST_CRISIS_SCAN.
   const { summary, timing, meetingPlace, destination } = input.request;
   const fields = [summary, timing, meetingPlace, destination].filter((text) => text !== null);
   const scanned = input.messages

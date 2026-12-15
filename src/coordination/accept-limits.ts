@@ -1,6 +1,6 @@
 /**
- * How many requests one helper may hold at once. Proposal R19.2 / D-068 (suas-specs Round 19,
- * not released): a helper holds at most three requests they can still move, so one account
+ * How many requests one helper may hold at once. R19.2 / D-068 (released in
+ * SUAS-specs 0.12.0): a helper holds at most three requests they can still move, so one account
  * cannot take every open request in a county and leave Veterans waiting on someone who never comes.
  */
 

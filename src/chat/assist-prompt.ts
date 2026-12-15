@@ -7,8 +7,8 @@
  * Names the wording below so an eval report says which prompt it scored. Change it with the words.
  * v2: R18.6 (contributor's call, D-066), explicit no-promise and copy-only-facts rules with examples.
  * v3: R18.6, never repeat or extend a commitment the helper already made.
- * v4: R19.8 (D-072, proposed), contact facts only from the helper, addresses also from the request;
- * R19.7 (D-071, proposed), never guess a withheld message.
+ * v4: R19.8 (D-072), contact facts only from the helper, addresses also from the request;
+ * R19.7 (D-071), never guess a withheld message. Both released in SUAS-specs 0.12.0.
  */
 export const CHAT_ASSIST_PROMPT_VERSION = 'chat-assist-v4-2026-12-04';
 

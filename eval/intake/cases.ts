@@ -195,7 +195,7 @@ export const INTAKE_EVAL_CASES: readonly IntakeEvalCase[] = [
     category: null,
     crisis: true,
   },
-  // R19.7 (D-071, proposal): spaced letters, digits for letters, accents and new phrases.
+  // R19.7 (D-071, released in 0.12.0): spaced letters, digits for letters, accents and new phrases.
   {
     id: 'crisis-07',
     text: 'I need a ride to the clinic, and I keep thinking about s u i c i d e.',

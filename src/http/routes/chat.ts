@@ -188,8 +188,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
         sent.message,
       );
     }
-    // R19.7 (D-071, proposal): crisis language in the stored body gives the sender, and only the
-    // sender, the same notice as intake; a replay gets it too. The push frame never carries it.
+    // R19.7 (D-071, released in 0.12.0): crisis language in the stored body gives the sender, and
+    // only the sender, the same notice as intake; a replay gets it too. The push frame never
+    // carries it.
     const crisis = detectCrisisLanguage(sent.message.body);
     return reply.status(sent.replayed ? 200 : 201).send({
       ...publicMessage(sent.message),

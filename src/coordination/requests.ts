@@ -312,7 +312,7 @@ const COMMAND_DOMAIN_EVENTS: Partial<Record<ServiceRequestCommand, DomainEventTy
 };
 
 /**
- * The only commands the person who accepted may run (proposal R19.5, not released). The other
+ * The only commands the person who accepted may run (R19.5, released in 0.12.0). The other
  * assigned-actor edges (ESCALATE, ASSIGN, MARK_UNFULFILLABLE, ...) stay for the System.
  */
 export const HOLDER_COMMANDS: readonly ServiceRequestCommand[] = [
@@ -527,7 +527,7 @@ export async function executeServiceRequestCommandInTx(
     });
   }
 
-  // R19.1 (proposal, amends D-061): cancelling a held request ends the helper's chat and
+  // R19.1 (released in 0.12.0, amends D-061): cancelling a held request ends the helper's chat and
   // request access; the case wrap-up stays theirs. The payload is the case and helper ids only.
   if (input.command === 'CANCEL' && request.acceptedByUserId !== undefined) {
     await closeChatThreadInTx(tx, {
