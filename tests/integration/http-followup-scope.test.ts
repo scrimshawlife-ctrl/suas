@@ -1,7 +1,7 @@
 /**
- * R19.4 (proposed, D-070): on a case shared by two helpers, follow-ups and the contact log
- * neither bind nor reveal the other helper or their request. Ported from the DA-1 security
- * leads; synthetic people only, LOCAL test database.
+ * R19.4 (D-070, released in SUAS-specs 0.12.0): on a case shared by two helpers, follow-ups and the
+ * contact log neither bind nor reveal the other helper or their request. Ported from the DA-1
+ * security leads; synthetic people only, LOCAL test database.
  */
 
 import { randomUUID } from 'node:crypto';

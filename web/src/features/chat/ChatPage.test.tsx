@@ -294,7 +294,8 @@ describe('sending', () => {
   });
 });
 
-// R19.7 (proposal): a send answered with the crisis notice brings up the crisis panel.
+// R19.7 (released in SUAS-specs 0.12.0): a send answered with the crisis notice brings
+// up the crisis panel.
 describe('crisis notice on send', () => {
   it('shows the crisis panel above the composer only after a send that returns a notice', async () => {
     mockApi({ messages: () => page2 });

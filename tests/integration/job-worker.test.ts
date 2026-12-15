@@ -344,7 +344,8 @@ describe('job-worker --once time-driven sweeps', () => {
     expect(left.rows).toEqual([{ count: 1 }]);
   });
 
-  // R19.9 (proposed D-073): the intake and chat-send buckets are registered, so they are pruned.
+  // R19.9 (D-073, released in SUAS-specs 0.12.0): the intake and chat-send buckets are registered,
+  // so they are pruned.
   it.each([INTAKE_TURN_RATE_LIMIT, CHAT_SEND_RATE_LIMIT])(
     'prunes elapsed $bucket windows and keeps the current one',
     async (policy) => {

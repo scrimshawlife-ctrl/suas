@@ -234,7 +234,8 @@ describe('idempotent send', () => {
   });
 });
 
-// R19.7 (D-071, proposal): crisis language in a sent message gives the sender the crisis notice.
+// R19.7 (D-071, released in SUAS-specs 0.12.0): crisis language in a sent message gives the sender
+// the crisis notice.
 describe('crisis notice on send', () => {
   // TEST keeps placeholder_test_only, so the notice is the slot's labelled placeholder: a fixed
   // string, read from the slot rather than from crisisNotice, so the exact text is checked.

@@ -1,7 +1,7 @@
 /**
  * A helper's accept limit (R19.2 / D-068) and the commands a peer holder may run (R19.5), both
- * contributor proposals in suas-specs Round 19. Ported from the DA-1 security reproductions,
- * with the weakness assertions flipped to the fixed behaviour. Synthetic people only.
+ * released in SUAS-specs 0.12.0. Ported from the DA-1 security reproductions, with the weakness
+ * assertions flipped to the fixed behaviour. Synthetic people only.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

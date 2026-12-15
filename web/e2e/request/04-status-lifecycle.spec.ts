@@ -146,8 +146,8 @@ test('the requester can cancel after a helper accepted, and the helper sees it c
   await expect(page.getByRole('heading', { name: 'Request cancelled.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Message' })).toHaveCount(0);
 
-  // The helper's case page shows it ended, with nothing left to do. R19.1 (proposal): the
-  // cancel ends the helper's request read, so its 404 on this page is expected.
+  // The helper's case page shows it ended, with nothing left to do. R19.1 (released in SUAS-specs
+  // 0.12.0): the cancel ends the helper's request read, so its 404 on this page is expected.
   allow.push(new RegExp(`/serve/requests/${id} :: Failed to load resource: .*status of 404`));
   await helperPage.goto(`/serve/requests/${id}`);
   await expect(helperPage.getByText(/[Cc]ancelled/).first()).toBeVisible();

@@ -1,7 +1,7 @@
 /**
- * The Veteran approves the helper who accepted (R19.3 / D-069, suas-specs Round 19 proposal, not
- * released): the helper sees no meeting place, destination or Veteran's name until then, cannot
- * START or FULFILL, and a decline works like a release. Synthetic people only.
+ * The Veteran approves the helper who accepted (R19.3 / D-069, released in SUAS-specs 0.12.0): the
+ * helper sees no meeting place, destination or Veteran's name until then, cannot START or FULFILL,
+ * and a decline works like a release. Synthetic people only.
  */
 
 import { randomUUID } from 'node:crypto';

@@ -198,7 +198,8 @@ describe('detectCrisisLanguage', () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
-  // R19.7 (D-071, proposal): the DA-3 evasions the new variants and phrases now catch.
+  // R19.7 (D-071, released in SUAS-specs 0.12.0): the DA-3 evasions the new variants
+  // and phrases now catch.
   it.each([
     ['spaced letters', 's u i c i d e'],
     ['letters split by dots', 's.u.i.c.i.d.e'],
