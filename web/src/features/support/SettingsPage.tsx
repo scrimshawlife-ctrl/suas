@@ -134,8 +134,8 @@ function SettingsForm({ me }: { me: Me }) {
 }
 
 /**
- * /settings: change the display name and county (R12.2, contributor proposal, SUAS-specs #79).
- * It holds nothing else in v1. Reached from the avatar menu in both modes.
+ * /settings: change the display name and county (R12.2, contributor proposal, SUAS-specs #79),
+ * and the way to account deletion (R21.4). Reached from the avatar menu in both modes.
  */
 export default function SettingsPage() {
   const me = useMe();
@@ -147,6 +147,21 @@ export default function SettingsPage() {
       <BackLink to={home}>Back to home</BackLink>
       <h1 className="heading text-40 max-sm:text-30">Settings</h1>
       <SettingsForm me={me.data} />
+      <Card
+        aria-labelledby="account"
+        padding="none"
+        className="flex flex-col gap-4 p-10 max-sm:p-6"
+      >
+        <h2 id="account" className="heading text-32">
+          Your account
+        </h2>
+        <p>Delete your account and the personal details it holds.</p>
+        <div className="flex">
+          <Button variant="secondary" href={paths.deleteAccount}>
+            Delete account
+          </Button>
+        </div>
+      </Card>
     </Page>
   );
 }

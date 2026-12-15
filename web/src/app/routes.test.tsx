@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/keys';
 import type { Me as MeResponse } from '../api/types';
 import { tokenStore } from '../api/token-store';
+import { ContactOr } from '../features/legal/LegalDocument';
 import { routes } from './router';
 
 const admin = {
@@ -54,6 +55,9 @@ const screens: { path: string; title: string }[] = [
   { path: '/chat', title: 'Chat · SUAS' },
   { path: '/chat/abc', title: 'Chat · SUAS' },
   { path: '/settings', title: 'Settings · SUAS' },
+  { path: '/settings/delete-account', title: 'Delete account · SUAS' },
+  { path: '/privacy', title: 'Privacy Notice · SUAS' },
+  { path: '/terms', title: 'Terms of Use · SUAS' },
   { path: '/admin', title: 'Overview · SUAS Admin' },
   { path: '/admin/drafts', title: 'Resource drafts · SUAS Admin' },
   { path: '/admin/drafts/abc', title: 'Resource draft · SUAS Admin' },
@@ -135,38 +139,83 @@ describe('route table', () => {
   });
 });
 
-// R20.1 (D-074, released in SUAS-specs 0.13.0) retires the R16.4 demo banner; the R16.3
-// sign-in acknowledgement stays. Rendered signed out through the real PublicLayout.
-describe('public demo build', () => {
-  beforeEach(() => {
-    vi.stubEnv('VITE_SUAS_PUBLIC_DEMO', 'enabled');
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('shows no demo banner on the landing page', async () => {
-    renderAt('/', { signedIn: false });
-    await waitFor(() => expect(document.title).toBe('SUAS · Veterans helping veterans'));
-    expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
-    expect(screen.queryByText(/Demo site\./)).toBeNull();
-  });
-
-  it('shows no demo banner on sign-in but keeps the acknowledgement', async () => {
+// R21.2 and R21.3 (SUAS-specs 0.14.0): no environment chip and no sign-in acknowledgement.
+// Rendered signed out through the real PublicLayout.
+describe('early access public pages', () => {
+  it('shows no checkbox and no test wording on sign-in', async () => {
     renderAt('/sign-in', { signedIn: false });
-    const ack = await screen.findByRole('checkbox', { name: /I understand this is a demo/ });
-    expect(ack).toHaveAttribute('name', 'demo_acknowledged');
+    expect(await screen.findByRole('heading', { name: 'Join the mission' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
-    expect(screen.queryByText(/Demo site\./)).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/demo|synthetic|fixture/i);
   });
 
-  it('shows no demo banner on the code entry page', async () => {
-    renderAt(
-      { pathname: '/sign-in/code', state: { email: 'marcus@example.invalid' } },
-      { signedIn: false },
-    );
-    expect(await screen.findByLabelText('6-digit code')).toBeInTheDocument();
+  it.each([
+    ['/privacy', 'Privacy Notice'],
+    ['/terms', 'Terms of Use'],
+  ])('serves %s signed out with the draft marker and footer links', async (path, heading) => {
+    renderAt(path, { signedIn: false });
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Crisis support' })).toBeInTheDocument();
-    expect(screen.queryByText(/Demo site\./)).toBeNull();
+    // R21.8: each page is marked with exactly this line.
+    expect(
+      screen.getByText('Draft pending counsel review (D-013). Not legal advice.'),
+    ).toBeInTheDocument();
+    const legal = screen.getByRole('navigation', { name: 'Legal' });
+    expect(within(legal).getByRole('link', { name: 'Privacy Notice' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    expect(within(legal).getByRole('link', { name: 'Terms of Use' })).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+  });
+
+  // No contact address is set yet, so the pages promise no channel that does not exist.
+  it.each([
+    ['/privacy', 'A contact address for privacy questions will be published on this page.'],
+    ['/terms', 'A contact address for questions about these terms will be published on this page.'],
+  ])('points %s to self-serve deletion while no contact address is set', async (path, line) => {
+    renderAt(path, { signedIn: false });
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/through the app/);
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Delete account' })[0]).toHaveAttribute(
+      'href',
+      '/settings/delete-account',
+    );
+  });
+
+  it('tells a person who suspects misuse to delete the account, which signs out every session', async () => {
+    renderAt('/terms', { signedIn: false });
+    await screen.findByRole('heading', { level: 1, name: 'Terms of Use' });
+    expect(document.body.textContent).toMatch(
+      /delete the account from Settings → Delete account; that signs out every session/,
+    );
+  });
+
+  it('links the contact address once the operator sets one', () => {
+    render(
+      <ContactOr email="help@example.invalid" fallback="no address">
+        {(link) => <>Write to {link}.</>}
+      </ContactOr>,
+    );
+    expect(screen.getByRole('link', { name: 'help@example.invalid' })).toHaveAttribute(
+      'href',
+      'mailto:help@example.invalid',
+    );
+    expect(screen.queryByText('no address')).toBeNull();
+  });
+});
+
+// R21.4: Settings is the way to account deletion.
+describe('settings', () => {
+  it('links to the delete account page', async () => {
+    renderAt('/settings');
+    expect(await screen.findByRole('link', { name: 'Delete account' })).toHaveAttribute(
+      'href',
+      '/settings/delete-account',
+    );
   });
 });
