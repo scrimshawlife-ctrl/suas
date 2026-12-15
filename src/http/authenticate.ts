@@ -111,8 +111,9 @@ export async function authenticate(
 
 /**
  * `authenticate` for the VA confirmation routes. On STAGING a session that is not a registered
- * fixture principal gets 503 ID_VERIFICATION_UNAVAILABLE, even in public demo mode (R16.1,
- * released in SUAS-specs 0.11.0 / owner review on #363); self-attestation is unaffected.
+ * fixture principal gets 503 ID_VERIFICATION_UNAVAILABLE, even with early access on (R16.1,
+ * released in SUAS-specs 0.11.0 / owner review on #363; R21.2, SUAS-specs 0.14.0);
+ * self-attestation is unaffected.
  */
 export async function authenticateForVaConfirmation(
   pool: Pool,

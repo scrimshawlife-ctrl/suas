@@ -2,8 +2,9 @@
  * The Veteran's licence review routes (suas-specs R10.1, released in 0.10.0; L1, L2, L6, L7.3).
  *
  * Any signed-in person may call them; whether the path is offered is decided by the VA
- * answer. On STAGING only a registered fixture principal may, even in public demo mode (R16.1,
- * released in SUAS-specs 0.11.0); anyone else gets 503 ID_VERIFICATION_UNAVAILABLE.
+ * answer. On STAGING only a registered fixture principal may, even with early access on (R16.1,
+ * released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0); anyone else gets
+ * 503 ID_VERIFICATION_UNAVAILABLE.
  * Responses carry states, reasons and times only, never a licence field, and a validation
  * error names the field, never its content. The session and that gate are checked before the
  * upload body is read.

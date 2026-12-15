@@ -6,14 +6,15 @@
  * TEST. Server authentication on STAGING checks the principal behind an
  * existing account or session, not only a new sign-up.
  *
- * R16.1 (released in SUAS-specs 0.11.0, D-065): STAGING public demo mode
- * lifts that gate and permits self sign-up there. Startup refuses it in PRODUCTION.
+ * R16.1 (released in SUAS-specs 0.11.0, D-065), renamed early access by R21.2 (SUAS-specs
+ * 0.14.0): STAGING early access lifts that gate and permits self sign-up there. Startup
+ * refuses it in PRODUCTION.
  */
 
 import type { SuasConfig } from '../config/index.js';
 import type {
+  EarlyAccessLimits,
   EnvironmentClass,
-  PublicDemoLimits,
   StagingFixturePrincipal,
 } from '../config/schema.js';
 import { isSyntheticEmail } from '../testing/fixture-boundary.js';
@@ -51,18 +52,18 @@ export interface StagingAccess {
    * The demo account is not inserted when this list is empty or the flag is on.
    */
   readonly fixturePrincipals: readonly StagingFixturePrincipal[];
-  /** R16.1 (released in SUAS-specs 0.11.0): SUAS_PUBLIC_DEMO=enabled. Absent means off. */
-  readonly publicDemo?: boolean;
-  /** R16.2 (released in SUAS-specs 0.11.0): the demo caps; read only while the demo is active. */
-  readonly publicDemoLimits?: PublicDemoLimits;
+  /** R21.2 (SUAS-specs 0.14.0): SUAS_EARLY_ACCESS=enabled. Absent means off. */
+  readonly earlyAccess?: boolean;
+  /** R16.2 (released in SUAS-specs 0.11.0): the caps; read only while early access is active. */
+  readonly earlyAccessLimits?: EarlyAccessLimits;
 }
 
 export function stagingAccessFromConfig(config: SuasConfig): StagingAccess {
   return {
     environment: config.environment,
     publicSignUp: config.publicSignUp,
-    publicDemo: config.publicDemo,
-    publicDemoLimits: config.publicDemoLimits,
+    earlyAccess: config.earlyAccess,
+    earlyAccessLimits: config.earlyAccessLimits,
     fixturePrincipals: Object.freeze(
       config.stagingFixturePrincipals.map((principal) => Object.freeze({ ...principal })),
     ),
@@ -70,30 +71,30 @@ export function stagingAccessFromConfig(config: SuasConfig): StagingAccess {
 }
 
 /**
- * Is STAGING running the public demo (R16.1, released in SUAS-specs 0.11.0)? Only STAGING
- * changes: in LOCAL and TEST the flag affects nothing but the banner and the acknowledgement.
+ * Is STAGING running early access (R21.2, SUAS-specs 0.14.0)? Only STAGING changes: in LOCAL
+ * and TEST the flag affects nothing here.
  */
-export function publicDemoActive(access: StagingAccess | undefined): boolean {
-  return access?.environment === 'STAGING' && access.publicDemo === true;
+export function earlyAccessActive(access: StagingAccess | undefined): boolean {
+  return access?.environment === 'STAGING' && access.earlyAccess === true;
 }
 
 /**
- * The demo caps while the STAGING public demo is active, else undefined. A server always has
- * them (stagingAccessFromConfig); an active demo without them is a wiring fault and fails closed.
+ * The caps while STAGING early access is active, else undefined. A server always has them
+ * (stagingAccessFromConfig); active early access without them is a wiring fault and fails closed.
  */
-export function activePublicDemoLimits(
+export function activeEarlyAccessLimits(
   access: StagingAccess | undefined,
-): PublicDemoLimits | undefined {
-  if (!publicDemoActive(access)) return undefined;
-  if (access?.publicDemoLimits === undefined) {
-    throw new Error('STAGING public demo is on without its limits.');
+): EarlyAccessLimits | undefined {
+  if (!earlyAccessActive(access)) return undefined;
+  if (access?.earlyAccessLimits === undefined) {
+    throw new Error('STAGING early access is on without its limits.');
   }
-  return access.publicDemoLimits;
+  return access.earlyAccessLimits;
 }
 
 /**
- * Public self sign-up is permitted only in LOCAL and TEST, and on STAGING in public demo mode
- * (R16.1, released in SUAS-specs 0.11.0). A refusal is silent: the caller
+ * Public self sign-up is permitted only in LOCAL and TEST, and on STAGING with early access
+ * (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). A refusal is silent: the caller
  * treats the address like any unenrolled one (the same 202), so a refusal never reveals whether
  * an address is enrolled. Released basis: AUTH.md §9.3 at 0.7.0 ("Challenge issuance remains
  * non-enumerating"), and AUTH.md §9.4 with ENVIRONMENT.md §3 / D-052, released in 0.8.0 and
@@ -101,7 +102,7 @@ export function activePublicDemoLimits(
  * flag is owned by startup config, which refuses it outside LOCAL and TEST.
  */
 export function publicSignUpPermitted(access: StagingAccess | undefined): boolean {
-  if (publicDemoActive(access)) return true;
+  if (earlyAccessActive(access)) return true;
   return access !== undefined && (access.environment === 'LOCAL' || access.environment === 'TEST');
 }
 
@@ -109,8 +110,8 @@ export function publicSignUpPermitted(access: StagingAccess | undefined): boolea
  * True when STAGING must refuse this account. Other environment classes are
  * not gated here. Admission is the (tenant id, user id) pair. The same email
  * in another tenant, or the same tenant with a different user id, is refused.
- * An empty or missing registry admits nobody. Public demo mode (R16.1, released in SUAS-specs
- * 0.11.0) admits all.
+ * An empty or missing registry admits nobody. Early access (R16.1, released in SUAS-specs
+ * 0.11.0; R21.2, SUAS-specs 0.14.0) admits all.
  * Missing access fails closed (R16.5, contributor's call, D-065): the environment is unknown.
  */
 export function stagingFixturePrincipalRefused(
@@ -118,13 +119,13 @@ export function stagingFixturePrincipalRefused(
   principal: StagingPrincipal | undefined,
 ): boolean {
   if (access === undefined) return true;
-  if (access.publicDemo === true) return false;
+  if (access.earlyAccess === true) return false;
   return vaConfirmationFixtureRefused(access, principal);
 }
 
 /**
  * The fixture gate for VA confirmation (the API confirm route and the VA sandbox OAuth routes).
- * R16.1 (released in SUAS-specs 0.11.0) / owner review on #363: public demo mode does not
+ * R16.1 (released in SUAS-specs 0.11.0) / owner review on #363: early access does not
  * lift it, so on STAGING only a registered fixture principal reaches the VA sandbox. Missing
  * access refuses (R16.5, contributor's call, D-065), since STAGING cannot then be ruled out.
  */

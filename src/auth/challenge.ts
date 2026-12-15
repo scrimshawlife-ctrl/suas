@@ -53,7 +53,7 @@ import {
 } from './secrets.js';
 import type { FixedOtpCodeFor } from './demo-fixed-code.js';
 import {
-  activePublicDemoLimits,
+  activeEarlyAccessLimits,
   publicSignUpPermitted,
   stagingFixturePrincipalRefused,
   type StagingAccess,
@@ -158,14 +158,14 @@ export async function issueChallenge(
     publicSignUpPermitted(deps.stagingAccess) &&
     input.method === 'EMAIL_OTP' &&
     SIGN_UP_EMAIL_PATTERN.test(destination);
-  const demoCap = await publicDemoCapReached(
+  const earlyAccessCap = await earlyAccessCapReached(
     deps,
     input.tenantId,
     channel,
     destination,
     user === undefined,
   );
-  const signUp = signUpEligible && demoCap === undefined;
+  const signUp = signUpEligible && earlyAccessCap === undefined;
   // A sign-up the environment policy refused (D-052) is answered like any unenrolled address,
   // but the audit marks it so operators can tell a refused sign-up from an unknown address.
   // The flag carries no destination.
@@ -201,7 +201,7 @@ export async function issueChallenge(
   // only an ACTIVE user may act, so INVITED is answered the same way as SUSPENDED.
   const deliverable =
     !fixtureRefused &&
-    demoCap === undefined &&
+    earlyAccessCap === undefined &&
     (signUp || (user !== undefined && user.status === 'ACTIVE'));
   const secret =
     !deliverable || input.method === 'MAGIC_LINK'
@@ -248,8 +248,8 @@ export async function issueChallenge(
             method: input.method,
             outcome: fixtureRefused
               ? 'NOT_STAGING_FIXTURE'
-              : demoCap !== undefined
-                ? demoCap
+              : earlyAccessCap !== undefined
+                ? earlyAccessCap
                 : user === undefined
                   ? 'NO_ENROLLED_USER'
                   : `USER_${user.status}`,
@@ -304,21 +304,21 @@ export async function issueChallenge(
 }
 
 /**
- * STAGING public demo caps on any email method (R16.2 follow-up and contributor's call 2,
- * released in SUAS-specs 0.11.0). Over a cap: the same 202 and no send. Each counter is its own
- * atomic upsert; the per-address one is checked first, so a spent daily cap still uses one unit.
+ * STAGING early access caps on any email method (R16.2 follow-up and contributor's call 2,
+ * released in SUAS-specs 0.11.0; renamed by R21.2, SUAS-specs 0.14.0). Over a cap: the same 202
+ * and no send. Each counter is its own atomic upsert; the per-address one is checked first, so a spent daily cap still uses one unit.
  */
-async function publicDemoCapReached(
+async function earlyAccessCapReached(
   deps: ChallengeServiceDeps,
   tenantId: string,
   channel: ChallengeChannel,
   destination: string,
   newAddress: boolean,
 ): Promise<'ADDRESS_DAILY_CAP_REACHED' | 'SIGN_UP_CAP_REACHED' | undefined> {
-  const limits = activePublicDemoLimits(deps.stagingAccess);
+  const limits = activeEarlyAccessLimits(deps.stagingAccess);
   if (limits === undefined || channel !== 'EMAIL') return undefined;
   // The per-address cap counts every address, known or not, so anonymous requests can block a
-  // known demo account's sign-in until the next UTC day (accepted residual, D-065). Only the
+  // known account's sign-in until the next UTC day (accepted residual, D-065). Only the
   // shared sign-up cap skips known addresses, so a caller near it can tell one has an account.
   const windowSeconds = SIGN_UP_DAILY_WINDOW_SECONDS.value;
   // R16.5 (released in SUAS-specs 0.11.0): the day-long counter keeps a keyed digest of the
@@ -533,12 +533,8 @@ export async function verifyChallenge(
       tenantId: input.tenantId,
       actorType: 'SYSTEM',
       actorId: 'auth',
-      // R16.3 (released in SUAS-specs 0.11.0): with the demo flag on, issuance required the
-      // acknowledgement.
-      payload: {
-        method: 'EMAIL_OTP',
-        ...(deps.stagingAccess?.publicDemo === true ? { demo_acknowledged: true } : {}),
-      },
+      // R21.3 (SUAS-specs 0.14.0): the demo acknowledgement is ignored, so it is not recorded.
+      payload: { method: 'EMAIL_OTP' },
       ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
     });
     return { userId: created.userId };

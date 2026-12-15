@@ -7,7 +7,7 @@
 
 import type { Pool, PoolClient } from 'pg';
 import { revokeAllUserSessions } from '../auth/index.js';
-import { publicDemoActive, type StagingAccess } from '../auth/staging-access.js';
+import { earlyAccessActive, type StagingAccess } from '../auth/staging-access.js';
 import { withTransaction } from '../db/transaction.js';
 import { appendAuditEvent } from '../events/index.js';
 import { softDeleteUser } from '../identity/users.js';
@@ -52,10 +52,10 @@ export async function scrubDemoAccounts(
   }
   const now = options.now ?? new Date();
   const retentionDays = options.retentionDays ?? DEMO_RETENTION_DAYS;
-  const demoActive = publicDemoActive(access);
+  const demoActive = earlyAccessActive(access);
 
   // R16.5(b) (contributor's call, D-065): with no registry every account looks non-fixture, so
-  // the account scrub is skipped (startup refuses the demo then); the cleanup below still runs.
+  // the account scrub is skipped; the cleanup below still runs.
   const params = [
     access.fixturePrincipals.map((entry) => entry.tenantId.toLowerCase()),
     access.fixturePrincipals.map((entry) => entry.userId.toLowerCase()),
