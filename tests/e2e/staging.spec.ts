@@ -15,6 +15,8 @@
  */
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { CHALLENGE_ISSUE_WINDOW_SECONDS } from '../../src/auth/constants.js';
+import { waitForBurstWindow } from '../helpers/rate-window.js';
 
 function optionalCredential(name: string): string | undefined {
   const value = process.env[name]?.trim();
@@ -69,6 +71,9 @@ test.describe('deployed public boundary', () => {
   test('@public auth rate limits advertise a retry window', async ({ request }) => {
     const destination = `unknown-rate-${Date.now()}@invalid.example`;
     let limited: Awaited<ReturnType<typeof request.post>> | undefined;
+    // All attempts in one issue window: across a boundary the budget rightly refills. The
+    // deployed database clock cannot be read here, so this runner's NTP clock stands in for it.
+    await waitForBurstWindow(Date.now(), CHALLENGE_ISSUE_WINDOW_SECONDS.value, 15_000);
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const response = await request.post('/api/v0/auth/challenges', {

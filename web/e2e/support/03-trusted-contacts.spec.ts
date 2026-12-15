@@ -1,5 +1,6 @@
+import { INVITE_LIMIT_PER_VETERAN } from '../../../src/consent/invite-limits';
 import { expect, test } from '../fixtures';
-import { uniqueEmail } from '../helpers';
+import { startInOneWindow, uniqueEmail } from '../helpers';
 import { closePeople, contactRow, invite, serverError } from './support';
 import { newVeteran } from '../people';
 
@@ -64,6 +65,8 @@ test('a second invite to the same address returns the first one, and the 11th ne
   allow.push(/status of 429/);
   const { page } = await newVeteran(browser, request, { name: 'Gus A.', county: 'Santa Clara' });
   await page.goto('/trusted-contacts');
+  // All eleven invites in one fixed UTC day: across midnight the 11th is rightly allowed.
+  await startInOneWindow(INVITE_LIMIT_PER_VETERAN.windowSeconds);
 
   // R9.4: the API answers 200 with the open invite; the list still has one row.
   const buddy = uniqueEmail('buddy');

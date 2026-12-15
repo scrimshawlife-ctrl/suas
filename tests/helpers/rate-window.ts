@@ -7,7 +7,7 @@
  */
 
 /** Margin each side of a boundary, for the time between reading the clock and the first attempt. */
-export const BOUNDARY_SLACK_MS = 1_000;
+const BOUNDARY_SLACK_MS = 1_000;
 
 /**
  * Milliseconds to wait from `nowMs` so a burst lasting up to `burstMs` runs inside one window of

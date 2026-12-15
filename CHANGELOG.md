@@ -34,6 +34,8 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- Tests: the web e2e check "the fourth code request in 15 minutes is a real 429" failed when its requests crossed a 15-minute boundary (PR #396 CI, 21:45:00 UTC). Rate limits count in fixed windows aligned to the epoch, so the fourth request rightly got a new budget. Every test that bursts toward a fixed-window limit now waits, when needed, until the burst fits inside one window on the database clock (`tests/helpers/rate-window.ts`, `startInOneWindow`): web e2e sign-in issue and verify and the trusted-contact invite cap; the integration sign-in, public demo, chat assist, chat send, intake turn, invite and worker tests; and the deployed STAGING rate-limit check, which reads the runner's clock instead. Server rate-limit behaviour is unchanged.
+
 - Two people who accept each other's requests at the same moment no longer deadlock (one accept answered `500`). The accept's lock on the helper's `users` row, which serializes their accepts for the R19.2 limit, is now `FOR NO KEY UPDATE`, so the new chat thread's foreign-key checks on the other person's row are not blocked. Two accepts by the same helper still run one after the other.
 
 - Web: a trusted contact added while the page's first list read is still loading now appears in the list. The invite cancels that read, whose answer can predate the insert, before it refreshes the list (flaky e2e `cross/history.spec.ts` "after removing a trusted contact").
