@@ -208,10 +208,11 @@ export function createChannelRegistry(
   const registry = new Map<NotificationChannel, NotificationChannelPort>();
 
   if (config.notifications.email === 'resend') {
-    // R16.1 (released in SUAS-specs 0.11.0): only the STAGING public demo opens the allowlist.
+    // R16.1 (released in SUAS-specs 0.11.0), R21.2 (SUAS-specs 0.14.0): only STAGING early
+    // access opens the allowlist.
     const allowRecipient = stagingRecipientAllowed(
       config.stagingFixtureMailbox,
-      config.environment === 'STAGING' && config.publicDemo,
+      config.environment === 'STAGING' && config.earlyAccess,
     );
     const relayFunction = config.notifications.relayFunction;
     registry.set(

@@ -916,7 +916,8 @@ const PUBLIC_DEMO_CHALLENGE_PATHS = ['/api/v0/auth/challenges', '/app/auth/chall
 
 /**
  * `-c publicDemo=true` (R16.1, R16.2; released in SUAS-specs 0.11.0). Every given function
- * gets SUAS_PUBLIC_DEMO=enabled, the relay included, since it re-checks recipients on its own.
+ * gets SUAS_EARLY_ACCESS=enabled (R21.2, SUAS-specs 0.14.0), the relay included, since it
+ * re-checks recipients on its own.
  * The API has only `$default`, so each challenge route is added explicitly to carry a throttle.
  */
 function publicDemo(
@@ -927,7 +928,7 @@ function publicDemo(
   relay: lambda.Function,
   throttle: EnvironmentConfig['publicDemoThrottle'],
 ): void {
-  for (const fn of functions) fn.addEnvironment('SUAS_PUBLIC_DEMO', 'enabled');
+  for (const fn of functions) fn.addEnvironment('SUAS_EARLY_ACCESS', 'enabled');
   // The relay opens its allowlist only with SUAS_ENV=STAGING too (owner review on #363).
   relay.addEnvironment('SUAS_ENV', 'STAGING');
   // Best-effort defence in depth: the app answers 404 to percent-encoded auth paths that could

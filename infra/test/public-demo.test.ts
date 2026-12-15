@@ -1,6 +1,6 @@
 /**
- * R16.1, R16.2 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_PUBLIC_DEMO on
- * the API, worker, migrate and relay functions and throttles the sign-in challenge routes. Off,
+ * R16.1, R16.2 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_EARLY_ACCESS
+ * (R21.2, SUAS-specs 0.14.0) on the API, worker, migrate and relay functions and throttles the sign-in challenge routes. Off,
  * the template carries none of it. Offline, against the in-memory templates.
  */
 
@@ -11,9 +11,9 @@ type Resource = { Type: string; Properties?: Record<string, any> };
 type Template = Synthesized['backend'];
 const ofType = (t: Template, type: string): Resource[] =>
   Object.values(t.toJSON().Resources as Record<string, Resource>).filter((r) => r.Type === type);
-const demoHandlers = (t: Template): string[] =>
+const earlyAccessHandlers = (t: Template): string[] =>
   ofType(t, 'AWS::Lambda::Function')
-    .filter((fn) => fn.Properties?.Environment?.Variables?.SUAS_PUBLIC_DEMO === 'enabled')
+    .filter((fn) => fn.Properties?.Environment?.Variables?.SUAS_EARLY_ACCESS === 'enabled')
     .map((fn) => String(fn.Properties?.Handler))
     .sort();
 const stage = (t: Template) => ofType(t, 'AWS::ApiGatewayV2::Stage')[0]?.Properties;
@@ -27,20 +27,20 @@ beforeAll(() => {
   on = synthesize({ publicDemo: 'true' });
 });
 
-describe('public demo deploy switch', () => {
-  it('adds nothing by default: no SUAS_PUBLIC_DEMO, no route settings, only $default', () => {
-    expect(demoHandlers(off.backend)).toEqual([]);
+describe('early access deploy switch', () => {
+  it('adds nothing by default: no SUAS_EARLY_ACCESS, no route settings, only $default', () => {
+    expect(earlyAccessHandlers(off.backend)).toEqual([]);
     for (const fn of ofType(off.backend, 'AWS::Lambda::Function')) {
       expect(Object.keys(fn.Properties?.Environment?.Variables ?? {})).not.toContain(
-        'SUAS_PUBLIC_DEMO',
+        'SUAS_EARLY_ACCESS',
       );
     }
     expect(stage(off.backend)).not.toHaveProperty('RouteSettings');
     expect(routeKeys(off.backend)).toEqual(['$default']);
   });
 
-  it('sets SUAS_PUBLIC_DEMO=enabled on the api, worker, migrate and relay functions', () => {
-    expect(demoHandlers(on.backend)).toEqual([
+  it('sets SUAS_EARLY_ACCESS=enabled on the api, worker, migrate and relay functions', () => {
+    expect(earlyAccessHandlers(on.backend)).toEqual([
       'email-relay.handler',
       'job-worker.handler',
       'migrate.handler',
@@ -51,6 +51,12 @@ describe('public demo deploy switch', () => {
       (fn) => fn.Properties?.Handler === 'email-relay.handler',
     );
     expect(relay?.Properties?.Environment?.Variables?.SUAS_ENV).toBe('STAGING');
+    // R21.2 (SUAS-specs 0.14.0): the app refuses the old name at startup, so it is never emitted.
+    for (const fn of ofType(on.backend, 'AWS::Lambda::Function')) {
+      expect(Object.keys(fn.Properties?.Environment?.Variables ?? {})).not.toContain(
+        'SUAS_PUBLIC_DEMO',
+      );
+    }
   });
 
   // Every route that issues a sign-in challenge (src/http/routes/auth.ts and ui.ts).
