@@ -1,4 +1,4 @@
-# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14 and to 0.13.0 on 2026-12-15)
+# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14 and to 0.13.0 on 2026-12-14)
 
 Live runtime pin from `src/release/pins.ts`:
 
@@ -20,7 +20,7 @@ These no longer advertise `0.2.0` as the current pin:
 
 `suas-specs` STATUS “Next stage” no longer says pin `0.4.0`.
 
-## Living docs re-pinned to 0.13.0 on 2026-12-15
+## Living docs re-pinned to 0.13.0 on 2026-12-14
 
 The same pin lines as the 0.12.0 re-pin below. `SPECS_COMMIT` is the suas-specs #134 merge commit that carries tag `v0.13.0` (Round 20, D-074: the public demo banner is retired; suas #393). Citations that name the release a feature came from ("released in 0.12.0", "released in 0.11.0") are history and stay as written.
 
