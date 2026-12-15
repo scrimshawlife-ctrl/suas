@@ -11,11 +11,6 @@ export const DEMO_ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 
 const NOINDEX_META = '<meta name="robots" content="noindex, nofollow" />';
 
-/** Only `enabled` marks a public demo build; `isPublicDemo()` (lib/public-demo.ts) reuses this. */
-export function isPublicDemoBuild(flag: string | undefined): boolean {
-  return flag === 'enabled';
-}
-
 /** index.html with one robots noindex meta just before `</head>`; throws if there is none. */
 export function withNoindexMeta(html: string): string {
   if (html.includes(NOINDEX_META)) return html;
