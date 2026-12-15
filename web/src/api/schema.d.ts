@@ -1741,7 +1741,10 @@ export interface components {
             destination: string;
             /** @enum {string} */
             method: "MAGIC_LINK" | "EMAIL_OTP" | "PHONE_OTP";
-            /** @description R16.3 (released in SUAS-specs 0.11.0). Required and true for every address when the deployment runs the public demo (SUAS_PUBLIC_DEMO=enabled), else 400 VALIDATION_FAILED before any lookup. Optional and ignored otherwise. */
+            /**
+             * @deprecated
+             * @description Deprecated (R21.3, SUAS-specs 0.14.0): optional and ignored in every environment for one release, then removed. true, false or absent never changes the response. Was R16.3's public demo acknowledgement.
+             */
             demo_acknowledged?: boolean;
         };
         AuthChallengeAccepted: {
@@ -4957,7 +4960,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). Not an outage; self-attestation stays available. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5669,7 +5672,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
-            /** @description ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). */
+            /** @description ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5748,7 +5751,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). That last check runs before the body is read. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5838,7 +5841,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, public demo included (R16.1, released in SUAS-specs 0.11.0). That last check runs before the body is read. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
             503: {
                 headers: {
                     [name: string]: unknown;

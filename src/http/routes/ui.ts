@@ -114,7 +114,7 @@ import {
   demoFixedCodeFor,
   type FixedOtpCodeFor,
 } from '../../auth/demo-fixed-code.js';
-import { publicDemoActive, stagingAccessFromConfig } from '../../auth/staging-access.js';
+import { earlyAccessActive, stagingAccessFromConfig } from '../../auth/staging-access.js';
 import { normalizeDestination } from '../../auth/secrets.js';
 
 export interface UiRouteDependencies extends RouteContext {
@@ -327,11 +327,11 @@ export function registerUiRoutes(app: FastifyInstance, deps: UiRouteDependencies
     databaseUrl: config.database.url,
   });
   const demoSignIn = demoSignInFrom(fixedOtpCodeFor);
-  // R16.1 (released in SUAS-specs 0.11.0): /app sign-in is off during the STAGING public
-  // demo, so a demo sign-up only goes through the web app's acknowledgement and caps.
-  const demoActive = publicDemoActive(stagingAccess);
-  const signInUnavailableCopy = demoActive
-    ? 'Sign in on the web app during the demo.'
+  // R16.1 (released in SUAS-specs 0.11.0), R21.2 (SUAS-specs 0.14.0): /app sign-in is off
+  // while STAGING early access is on, so an early-access sign-up only goes through the web app.
+  const earlyAccessOn = earlyAccessActive(stagingAccess);
+  const signInUnavailableCopy = earlyAccessOn
+    ? 'Sign in on the web app.'
     : 'Email sign-in is not available in this environment.';
   registerHtmlFormParser(app);
 
@@ -379,7 +379,7 @@ export function registerUiRoutes(app: FastifyInstance, deps: UiRouteDependencies
     const body = browserChallengeBody.parse(request.body);
     const tenantId = config.browserAuth.tenantId;
     if (
-      demoActive ||
+      earlyAccessOn ||
       config.browserAuth.mode !== 'email_otp' ||
       tenantId === undefined ||
       deps.challengeDelivery === undefined
@@ -430,7 +430,7 @@ export function registerUiRoutes(app: FastifyInstance, deps: UiRouteDependencies
     const body = browserVerifyBody.parse(request.body);
     const tenantId = config.browserAuth.tenantId;
     if (
-      demoActive ||
+      earlyAccessOn ||
       config.browserAuth.mode !== 'email_otp' ||
       tenantId === undefined ||
       deps.challengeDelivery === undefined

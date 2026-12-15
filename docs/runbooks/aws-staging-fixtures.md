@@ -78,17 +78,19 @@ Synthetic addresses still work for fixtures that never need to sign in.
 
    A refusal fails the invocation (`FunctionError` in the CLI output, the message in `out.json`) and writes nothing.
 
-## Public demo mode (R16, released in SUAS-specs 0.11.0)
+## Early access mode (R16, released in SUAS-specs 0.11.0; R21, SUAS-specs 0.14.0)
 
-Round 16 (R16.1–R16.5) is released in SUAS-specs 0.11.0 as D-065. Do not deploy it while the STAGING maintenance
+Round 16 (R16.1–R16.5) is released in SUAS-specs 0.11.0 as D-065 as the public demo. R21.2 (SUAS-specs 0.14.0)
+renames it early access: `SUAS_EARLY_ACCESS` and the `SUAS_EARLY_ACCESS_*` caps replace `SUAS_PUBLIC_DEMO` and
+`SUAS_PUBLIC_DEMO_*`, and startup refuses any of the old names. Do not deploy it while the STAGING maintenance
 order (SUAS-specs #113) stands; only the owner lifts it.
 
 - Turn it on with `cdk deploy Suas-Staging-Backend -c publicDemo=true`, and build the web app with
   `VITE_SUAS_PUBLIC_DEMO=enabled`. Deploying without the context turns it off again.
 - Anyone can sign up with their own address and receive a code; the fixture registry and the plus-address rule no
   longer limit who signs in or who receives mail. Registered fixture users and their sessions keep working.
-- Every `POST /api/v0/auth/challenges` must carry `demo_acknowledged: true`, or the API answers `400` for every
-  address alike.
+- `demo_acknowledged` on `POST /api/v0/auth/challenges` is deprecated and ignored for one release (R21.3, SUAS-specs
+  0.14.0): `true`, `false` or absent all get the usual `202`, and it is no longer recorded in the sign-up audit.
 - The `/app` HTML sign-in is off: `POST /app/auth/challenges` and `POST /app/auth/verify` answer `503` with a page
   that points to the web app, and create no challenge. Sign-in and sign-up go through the web app only.
 - Abuse bounds (owner review on #363). API Gateway throttles `POST /api/v0/auth/challenges` and
@@ -96,11 +98,11 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   (default 5) each, as best-effort defence in depth. The app then enforces its own settings, each a positive integer
   (an invalid value stops startup):
 
-  | Setting                                   | Default | Bound                                                                                                                                                               |
-  | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP`       | `200`   | New addresses (no account yet) sent a sign-up code per day, all together. Existing users are never blocked by it. Audit `SIGN_UP_CAP_REACHED`.                      |
-  | `SUAS_PUBLIC_DEMO_ADDRESS_DAILY_CAP`      | `5`     | Email challenges (EMAIL_OTP or MAGIC_LINK) per day to one address, with or without an account; `+tag` variants share one budget. Audit `ADDRESS_DAILY_CAP_REACHED`. |
-  | `SUAS_PUBLIC_DEMO_ROUTE_LIMIT_PER_MINUTE` | `120`   | Challenge requests per minute over both challenge routes. Over it: `429 RATE_LIMITED` with `Retry-After`.                                                           |
+  | Setting                                    | Default | Bound                                                                                                                                                               |
+  | ------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `SUAS_EARLY_ACCESS_DAILY_SIGNUP_CAP`       | `200`   | New addresses (no account yet) sent a sign-up code per day, all together. Existing users are never blocked by it. Audit `SIGN_UP_CAP_REACHED`.                      |
+  | `SUAS_EARLY_ACCESS_ADDRESS_DAILY_CAP`      | `5`     | Email challenges (EMAIL_OTP or MAGIC_LINK) per day to one address, with or without an account; `+tag` variants share one budget. Audit `ADDRESS_DAILY_CAP_REACHED`. |
+  | `SUAS_EARLY_ACCESS_ROUTE_LIMIT_PER_MINUTE` | `120`   | Challenge requests per minute over both challenge routes. Over it: `429 RATE_LIMITED` with `Retry-After`.                                                           |
 
   Over either daily cap the answer is still `202` and nothing is sent, for a known and a new address alike. Accepted
   residuals under D-065: anonymous requests can block a known demo account's sign-in until the next UTC day (the
@@ -117,7 +119,7 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   `503 ID_VERIFICATION_UNAVAILABLE` from `POST /api/v0/veterans/me/verification/va/confirm`, the VA sandbox OAuth
   routes, and `GET`/`POST /api/v0/veterans/me/verification/licence` and its `commands/dispute`. On the licence
   uploads the refusal comes before the body is read. Self-attestation still works.
-- The email relay opens its allowlist only with both `SUAS_PUBLIC_DEMO=enabled` and `SUAS_ENV=STAGING`; the
+- The email relay opens its allowlist only with both `SUAS_EARLY_ACCESS=enabled` and `SUAS_ENV=STAGING`; the
   `publicDemo` context sets both on it.
 - Real email addresses are then stored in the STAGING database. Retention (R16.5(b), released in SUAS-specs
   0.11.0): the job worker's `staging_demo_retention` sweep runs on every STAGING pass (each minute) and scrubs every
@@ -134,7 +136,7 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   (`msg: staging_demo_retention`, `scrubbed`, `challenges_deleted`), never an address. A scrubbed account is never
   selected again, so repeated runs do nothing. The fixture seed's SUSPENDED publisher account is kept, although it is
   not in the registry. A wrong registry would scrub every other account, so check the registry first.
-  With an empty registry the sweep scrubs no account and logs `msg: staging_demo_retention_skipped` each pass; it still deletes old orphan sign-in codes and rate-limit windows. Startup refuses `SUAS_PUBLIC_DEMO=enabled` on STAGING while the registry is empty.
+  With an empty registry the sweep scrubs no account and logs `msg: staging_demo_retention_skipped` each pass; it still deletes old orphan sign-in codes and rate-limit windows. Since R21.2 (SUAS-specs 0.14.0) startup accepts `SUAS_EARLY_ACCESS=enabled` on STAGING with an empty registry.
   Known gap: consent grants owned by a scrubbed account stay `ACTIVE` (the account cannot sign in). Rate-limit
   counters hold only keyed `hmac1:` subjects (AUTH.md §3); a plaintext counter left from before that change is
   deleted once its window is 2 days old.
