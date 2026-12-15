@@ -17,9 +17,13 @@ import { createIdVerificationPort } from '../../src/identity/id-verification.js'
 import { createUser } from '../../src/identity/users.js';
 import { API_PREFIX } from '../../src/release/pins.js';
 import { DEMO_FIXED_CODE_DESTINATION } from '../../src/auth/demo-fixed-code.js';
-import { CHALLENGE_VERIFY_LIMIT } from '../../src/auth/constants.js';
+import {
+  CHALLENGE_VERIFY_LIMIT,
+  CHALLENGE_VERIFY_WINDOW_SECONDS,
+} from '../../src/auth/constants.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET, validEnv } from '../helpers/env.js';
 
 interface EffectCounts {
@@ -470,6 +474,7 @@ describe('D-052 STAGING fixture registry', () => {
     try {
       const pool = appPool(app);
       await createUser(pool, { tenantId, email, status: 'ACTIVE' });
+      await startInOneWindow(pool, CHALLENGE_VERIFY_WINDOW_SECONDS.value);
       const statuses: number[] = [];
       for (let attempt = 0; attempt <= CHALLENGE_VERIFY_LIMIT.value; attempt += 1) {
         const response = await app.server.inject({

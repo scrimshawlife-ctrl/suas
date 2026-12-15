@@ -1,6 +1,8 @@
 /**
- * In-app notices to a request's requester about its lifecycle (DISPATCH.md §14.6, §14.7,
- * released in 0.9.0): the request expired, or the helper released it.
+ * In-app notices about a request's lifecycle (DISPATCH.md §14.6, §14.7, released in 0.9.0): the
+ * request expired, or the helper released it. R19.3 (D-069, released in 0.12.0) adds three: to
+ * the requester when someone offers to help, and to that helper when the requester declines them or
+ * leaves the offer unanswered until it is released.
  *
  * The notice goes only to the requester, so it discloses nothing outside SUAS: the basis
  * is the system's internal processing, as for the other in-app notices. The text lives in
@@ -12,6 +14,10 @@ import { ChannelPreferenceDisabledError, enqueueNotification } from '../notifica
 
 export const REQUEST_EXPIRED_REASON = 'service_request_expired';
 export const REQUEST_RELEASED_REASON = 'service_request_released';
+export const HELPER_OFFERED_REASON = 'service_request_helper_offered';
+export const HELPER_DECLINED_REASON = 'service_request_helper_declined';
+/** The requester did not answer the helper's offer in time, so it was released (R19.3). */
+export const HELPER_APPROVAL_EXPIRED_REASON = 'service_request_helper_approval_expired';
 /** In-app notices render client-side, so no EMAIL catalog entry backs this version. */
 export const REQUEST_NOTICE_TEMPLATE_VERSION = 'request-lifecycle@1';
 
@@ -19,7 +25,8 @@ export interface RequestNoticeInput {
   readonly tenantId: string;
   readonly requesterUserId: string;
   readonly serviceRequestId: string;
-  readonly reason: typeof REQUEST_EXPIRED_REASON | typeof REQUEST_RELEASED_REASON;
+  readonly reason:
+    typeof REQUEST_EXPIRED_REASON | typeof REQUEST_RELEASED_REASON | typeof HELPER_OFFERED_REASON;
   /** One logical notice, so a replay or a retry never sends it twice. */
   readonly dedupeKey: string;
 }
@@ -27,13 +34,54 @@ export interface RequestNoticeInput {
 /**
  * Write one IN_APP notice; it is delivered as it is created. A requester who turned in-app
  * notices off is respected and is not an error; any other failure is thrown for the caller
- * to log, and `repairMissedRequestNotices` writes it on a later pass.
+ * to log, and `repairMissedRequestNotices` writes the expiry and release ones on a later pass.
  */
-export async function notifyRequester(pool: Pool, input: RequestNoticeInput): Promise<void> {
+export function notifyRequester(pool: Pool, input: RequestNoticeInput): Promise<void> {
+  return writeRequestNotice(
+    pool,
+    input.requesterUserId,
+    input,
+    'Tell the requester what happened to their own request',
+  );
+}
+
+/**
+ * Tells a declined helper, or one whose offer went unanswered, the request is no longer theirs;
+ * ids and the reason only.
+ */
+export function notifyHelper(
+  pool: Pool,
+  input: Omit<RequestNoticeInput, 'reason'> & {
+    readonly helperUserId: string;
+    readonly reason: typeof HELPER_DECLINED_REASON | typeof HELPER_APPROVAL_EXPIRED_REASON;
+  },
+): Promise<void> {
+  return writeRequestNotice(
+    pool,
+    input.helperUserId,
+    input,
+    input.reason === HELPER_DECLINED_REASON
+      ? 'Tell the helper the requester declined their offer'
+      : 'Tell the helper their offer was not approved in time',
+  );
+}
+
+async function writeRequestNotice(
+  pool: Pool,
+  recipientUserId: string,
+  input: {
+    readonly tenantId: string;
+    readonly requesterUserId: string;
+    readonly serviceRequestId: string;
+    readonly reason: string;
+    readonly dedupeKey: string;
+  },
+  purpose: string,
+): Promise<void> {
   try {
     await enqueueNotification(pool, {
       tenantId: input.tenantId,
-      recipientUserId: input.requesterUserId,
+      recipientUserId,
       reason: input.reason,
       channel: 'IN_APP',
       templateVersion: REQUEST_NOTICE_TEMPLATE_VERSION,
@@ -47,7 +95,7 @@ export async function notifyRequester(pool: Pool, input: RequestNoticeInput): Pr
         scope: 'current_requests',
         granteeType: 'SYSTEM',
         granteeId: 'notifications',
-        purpose: 'Tell the requester what happened to their own request',
+        purpose,
         systemBasis: 'SYSTEM_INTERNAL_PROCESSING',
       },
     });
@@ -62,16 +110,19 @@ const RELEASE_NOTICE_GRACE_MINUTES = 5;
 const REPAIR_LOOKBACK_HOURS = 24;
 const REPAIR_BATCH_SIZE = 100;
 
-/** A requester who turned IN_APP off gets no notice, so the repair does not retry them. */
-const IN_APP_NOT_DISABLED = `NOT EXISTS (
+/** A recipient who turned IN_APP off gets no notice, so the repair does not retry them. */
+const inAppNotDisabled = (userColumn: string) => `NOT EXISTS (
   SELECT 1 FROM notification_preferences p
-   WHERE p.tenant_id = c.tenant_id AND p.user_id = c.veteran_user_id
+   WHERE p.tenant_id = c.tenant_id AND p.user_id = ${userColumn}
      AND p.channel = 'IN_APP' AND NOT p.enabled)`;
 
 interface MissedNoticeRow {
   tenant_id: string;
   service_request_id: string;
   veteran_user_id: string;
+  /** Set for a released helper's notice; the requester's notices leave it null. */
+  helper_user_id: string | null;
+  reason: string;
   dedupe_key: string;
 }
 
@@ -80,7 +131,8 @@ interface MissedNoticeRow {
  * §14.7: the requester is told; a failure is lag, not loss). Expiry notices share the
  * expiry job's dedupe key. A release notice counts as sent when one exists for that
  * request within the grace window after the event was recorded (both database clock); a
- * repaired one is keyed by the release event.
+ * repaired one is keyed by the release event. A declined or timed-out helper's notice is
+ * repaired the same way (R19.3), to that helper only.
  * `now` is an injectable clock, as in the expiry job.
  */
 export async function repairMissedRequestNotices(
@@ -89,8 +141,8 @@ export async function repairMissedRequestNotices(
 ): Promise<{ repaired: number; failed: number }> {
   const now = (options.now ?? new Date()).toISOString();
   const missed = await pool.query<MissedNoticeRow>(
-    `SELECT r.tenant_id, r.service_request_id, c.veteran_user_id,
-            'request-expired:' || r.service_request_id AS dedupe_key
+    `SELECT r.tenant_id, r.service_request_id, c.veteran_user_id, NULL::uuid AS helper_user_id,
+            $6::text AS reason, 'request-expired:' || r.service_request_id AS dedupe_key
        FROM service_requests r
        JOIN support_cases c ON c.tenant_id = r.tenant_id AND c.case_id = r.case_id
       WHERE r.status = 'EXPIRED'
@@ -99,14 +151,16 @@ export async function repairMissedRequestNotices(
           SELECT 1 FROM notifications n
            WHERE n.tenant_id = r.tenant_id
              AND n.dedupe_key = 'request-expired:' || r.service_request_id)
-        AND ${IN_APP_NOT_DISABLED}
+        AND ${inAppNotDisabled('c.veteran_user_id')}
      UNION ALL
-     SELECT e.tenant_id, e.aggregate_id, c.veteran_user_id,
+     SELECT e.tenant_id, e.aggregate_id, c.veteran_user_id, NULL, $4,
             'request-released:' || e.aggregate_id || ':event:' || e.event_id
        FROM domain_events e
        JOIN service_requests r ON r.tenant_id = e.tenant_id AND r.service_request_id = e.aggregate_id
        JOIN support_cases c ON c.tenant_id = r.tenant_id AND c.case_id = r.case_id
       WHERE e.event_type = 'SERVICE_REQUEST_RELEASED'
+        -- Only a helper's own release: not a requester's decline nor an approval timeout (R19.3).
+        AND e.actor_type = 'USER'
         AND e.recorded_at > $5::timestamptz - make_interval(hours => $1)
         AND e.recorded_at <= $5::timestamptz - make_interval(mins => $2)
         AND NOT EXISTS (
@@ -117,7 +171,31 @@ export async function repairMissedRequestNotices(
              AND (n.dedupe_key = 'request-released:' || e.aggregate_id || ':event:' || e.event_id
                   OR n.created_at BETWEEN e.recorded_at
                                       AND e.recorded_at + make_interval(mins => $2)))
-        AND ${IN_APP_NOT_DISABLED}
+        AND ${inAppNotDisabled('c.veteran_user_id')}
+     UNION ALL
+     -- The helper of a requester's decline (VETERAN) or an approval timeout (SYSTEM, the only
+     -- System release). The release closed their thread in its own transaction, so
+     -- released_at = recorded_at names them; any later notice of that reason counts as sent.
+     SELECT e.tenant_id, e.aggregate_id, c.veteran_user_id, t.accepted_by_user_id, k.reason,
+            k.reason || ':' || e.aggregate_id || ':event:' || e.event_id
+       FROM domain_events e
+       CROSS JOIN LATERAL (
+         SELECT CASE WHEN e.actor_type = 'SYSTEM' THEN $7 ELSE $8 END AS reason) k
+       JOIN chat_threads t ON t.tenant_id = e.tenant_id AND t.service_request_id = e.aggregate_id
+                          AND t.released_at = e.recorded_at
+       JOIN service_requests r ON r.tenant_id = e.tenant_id AND r.service_request_id = e.aggregate_id
+       JOIN support_cases c ON c.tenant_id = r.tenant_id AND c.case_id = r.case_id
+      WHERE e.event_type = 'SERVICE_REQUEST_RELEASED'
+        AND e.actor_type IN ('SYSTEM', 'VETERAN')
+        AND e.recorded_at > $5::timestamptz - make_interval(hours => $1)
+        AND e.recorded_at <= $5::timestamptz - make_interval(mins => $2)
+        AND NOT EXISTS (
+          SELECT 1 FROM notifications n
+           WHERE n.tenant_id = e.tenant_id
+             AND n.subject_type = 'ServiceRequest' AND n.subject_id = e.aggregate_id
+             AND n.recipient_user_id = t.accepted_by_user_id AND n.reason = k.reason
+             AND n.created_at >= e.recorded_at)
+        AND ${inAppNotDisabled('t.accepted_by_user_id')}
      LIMIT $3`,
     [
       REPAIR_LOOKBACK_HOURS,
@@ -125,22 +203,30 @@ export async function repairMissedRequestNotices(
       REPAIR_BATCH_SIZE,
       REQUEST_RELEASED_REASON,
       now,
+      REQUEST_EXPIRED_REASON,
+      HELPER_APPROVAL_EXPIRED_REASON,
+      HELPER_DECLINED_REASON,
     ],
   );
 
   let repaired = 0;
   let failed = 0;
   for (const row of missed.rows) {
+    const notice = {
+      tenantId: row.tenant_id,
+      requesterUserId: row.veteran_user_id,
+      serviceRequestId: row.service_request_id,
+      dedupeKey: row.dedupe_key,
+    };
     try {
-      await notifyRequester(pool, {
-        tenantId: row.tenant_id,
-        requesterUserId: row.veteran_user_id,
-        serviceRequestId: row.service_request_id,
-        reason: row.dedupe_key.startsWith('request-expired:')
-          ? REQUEST_EXPIRED_REASON
-          : REQUEST_RELEASED_REASON,
-        dedupeKey: row.dedupe_key,
-      });
+      await (row.helper_user_id === null
+        ? notifyRequester(pool, { ...notice, reason: row.reason as RequestNoticeInput['reason'] })
+        : notifyHelper(pool, {
+            ...notice,
+            helperUserId: row.helper_user_id,
+            reason: row.reason as
+              typeof HELPER_DECLINED_REASON | typeof HELPER_APPROVAL_EXPIRED_REASON,
+          }));
       repaired += 1;
     } catch {
       // One bad row must not block the rest; it is picked up again next pass.

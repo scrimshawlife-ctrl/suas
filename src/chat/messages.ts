@@ -47,7 +47,12 @@ function toMessage(row: MessageRow, serviceRequestId: string): ChatMessage {
   };
 }
 
-/** Stores a message on a live thread; a thread closed by a release refuses it. */
+/**
+ * Stores a message on a live thread; a thread closed by a release or cancel refuses it.
+ * Call inside the send's transaction: FOR SHARE waits for an uncommitted close and then
+ * rechecks the committed row, so a send cannot land beside a cancel (R19.1). Sends still
+ * run side by side, since share locks do not block each other.
+ */
 export async function insertChatMessage(
   db: Queryable,
   input: {
@@ -57,15 +62,20 @@ export async function insertChatMessage(
     readonly body: string;
   },
 ): Promise<string> {
+  const live = await db.query(
+    `SELECT 1 FROM chat_threads
+      WHERE tenant_id = $1 AND chat_thread_id = $2 AND released_at IS NULL
+      FOR SHARE`,
+    [input.tenantId, input.chatThreadId],
+  );
+  if ((live.rowCount ?? 0) === 0) throw new ChatClosedError();
+
   const chatMessageId = randomUUID();
-  const inserted = await db.query(
+  await db.query(
     `INSERT INTO chat_messages (chat_message_id, tenant_id, chat_thread_id, sender_user_id, body)
-     SELECT $1, t.tenant_id, t.chat_thread_id, $4, $5
-       FROM chat_threads t
-      WHERE t.tenant_id = $2 AND t.chat_thread_id = $3 AND t.released_at IS NULL`,
+     VALUES ($1, $2, $3, $4, $5)`,
     [chatMessageId, input.tenantId, input.chatThreadId, input.senderUserId, input.body],
   );
-  if ((inserted.rowCount ?? 0) === 0) throw new ChatClosedError();
   return chatMessageId;
 }
 

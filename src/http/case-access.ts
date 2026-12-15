@@ -9,9 +9,9 @@
  *   existence leakage to anyone outside the relationship.
  *
  * Two levels. A Service Request is touched by its requester, and by the helper who
- * accepted it only while that request is in the case's current cycle
- * (`resolveRequestAccess`). Closing the case, or reopening it, ends that helper's
- * standing. A case-level action (contact log, follow-ups, case commands, resolve) uses
+ * accepted it only while that request is in the case's current cycle and not cancelled
+ * (`resolveRequestAccess`, R19.1, released in 0.12.0). Closing the case, or reopening it, ends that
+ * helper's standing. A case-level action (contact log, follow-ups, case commands, resolve) uses
  * the same cycle (`resolveCaseAccess`). Anyone else gets a 404, the same as a case
  * that does not exist; there is no tenant-wide role that reads other people's cases.
  */
@@ -19,6 +19,7 @@
 import type { Queryable } from '../db/index.js';
 import { ForbiddenError, ResourceNotVisibleError, type AuthContext } from '../authz/index.js';
 import {
+  CASE_REFUSED_MESSAGE,
   findCase,
   holdsRequestInCase,
   requestHeldInCurrentCycle,
@@ -50,10 +51,8 @@ export async function resolveCaseAccess(
 }
 
 /** Deny unless the caller holds a request of the case. */
-export function assertAccepter(access: CaseAccess, action: string): void {
-  if (!access.accepter) {
-    throw new ForbiddenError(`${action} is reserved for a person who accepted a request here.`);
-  }
+export function assertAccepter(access: CaseAccess): void {
+  if (!access.accepter) throw new ForbiddenError(CASE_REFUSED_MESSAGE);
 }
 
 export interface RequestAccess {
@@ -80,6 +79,7 @@ export async function resolveRequestAccess(
       context.tenantId,
       serviceRequest.serviceRequestId,
       context.userId,
+      { excludeCancelled: true },
     ));
   if (!owner && !holder) throw new ResourceNotVisibleError();
   return { supportCase, owner, holder };

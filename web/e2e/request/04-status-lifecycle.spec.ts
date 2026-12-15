@@ -45,9 +45,26 @@ test('the requester follows a request from open to accepted, in progress, done, 
 
   // Accepted by a second person, through Serve.
   const { page: helperPage } = await newHelper(browser, request, { name: 'Dee R.' });
-  await take(helperPage, summary, id);
+  await take(helperPage, summary, id, { approve: false });
+  // R19.3: the helper waits for approval and does not see where to meet yet.
+  await expect(helperPage.getByRole('region', { name: 'Progress' })).toContainText(
+    'Waiting for the Veteran to approve you.',
+  );
+  await expect(helperPage.getByRole('button', { name: "I've started helping" })).toHaveCount(0);
+  await expect(helperPage.getByText('Front entrance of the library')).toHaveCount(0);
+  // No chat until approval (R19.3, answer 3b): neither side gets a chat link.
+  await expect(helperPage.getByRole('link', { name: /Open chat/ })).toHaveCount(0);
   await page.goto(detail);
   await expect(page.getByRole('heading', { name: 'Dee R. accepted your request.' })).toBeVisible();
+  await expect(page.getByText('Dee R. offered to help. Do you want them to?')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Message' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await helperPage.reload();
+  await expect(helperPage.getByRole('link', { name: /Open chat/ })).toBeVisible();
+  await expect(helperPage.getByRole('region', { name: "What's needed" })).toContainText(
+    'Front entrance of the library',
+  );
   await expect(page.getByRole('status').filter({ hasText: 'A veteran accepted' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit request' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Message' })).toHaveAttribute('href', `/chat/${id}`);
@@ -111,6 +128,7 @@ test('the requester follows a request from open to accepted, in progress, done, 
 test('the requester can cancel after a helper accepted, and the helper sees it cancelled', async ({
   browser,
   request,
+  allow,
 }) => {
   const { page } = await newVeteran(browser, request, { name: 'Marcus T.' });
   const summary = `Someone to talk to ${tag()}`;
@@ -128,7 +146,9 @@ test('the requester can cancel after a helper accepted, and the helper sees it c
   await expect(page.getByRole('heading', { name: 'Request cancelled.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Message' })).toHaveCount(0);
 
-  // The helper's case page shows it ended, with nothing left to do.
+  // The helper's case page shows it ended, with nothing left to do. R19.1 (released in SUAS-specs
+  // 0.12.0): the cancel ends the helper's request read, so its 404 on this page is expected.
+  allow.push(new RegExp(`/serve/requests/${id} :: Failed to load resource: .*status of 404`));
   await helperPage.goto(`/serve/requests/${id}`);
   await expect(helperPage.getByText(/[Cc]ancelled/).first()).toBeVisible();
   await expect(helperPage.getByRole('button', { name: "I've started helping" })).toHaveCount(0);

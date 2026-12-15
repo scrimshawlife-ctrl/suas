@@ -172,9 +172,9 @@ async function assertFollowUpReferences(tx: Queryable, input: CreateFollowUpInpu
 }
 
 /**
- * R19.4 (proposed, D-070): a helper binds only a request they hold, names only themselves as
- * the responsible USER, and cannot make SYSTEM responsible, so one holder cannot assign work
- * to, or reach the request of, another person on the same case.
+ * R19.4 (D-070, released in 0.12.0): a helper binds only a request they hold, names only themselves
+ * as the responsible USER, and cannot make SYSTEM responsible, so one holder cannot assign work to,
+ * or reach the request of, another person on the same case.
  */
 async function assertHelperBindings(tx: Queryable, input: CreateFollowUpInput): Promise<void> {
   if (input.responsibleType === 'SYSTEM') {

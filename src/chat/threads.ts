@@ -4,11 +4,14 @@
  * Plan citations: V1_PROJECT_PLAN.md §2.1 "Peer flow" (a thread exists only between the
  * requester and the person who accepted), §4.3 F7. A person sees only threads they are
  * a participant of. A released thread stays listed for the requester, with `releasedAt`; the
- * released helper no longer sees it. The last message body is sensitive free text: it is shortened here,
- * returned to the participant, and never logged.
+ * released helper, or the helper of a cancelled request (R19.1, released in 0.12.0), no longer
+ * sees it.
+ * The last message body is sensitive free text: it is shortened here, returned to the
+ * participant, and never logged.
  */
 
 import type { Queryable } from '../db/index.js';
+import { HOLDER_MAY_READ_REQUEST } from '../coordination/cases.js';
 import { TERMINAL_REQUEST_STATUSES } from '../coordination/request-transitions.js';
 import {
   decodeTimeIdCursor,
@@ -82,7 +85,8 @@ export async function listChatThreads(
   const result = await db.query<ThreadRow>(
     `SELECT t.chat_thread_id, t.service_request_id, r.category, r.status, CASE WHEN jsonb_typeof(r.details->'summary') = 'string'
                  THEN left(r.details->>'summary', 280) END AS summary,
-            cp.display_name AS counterpart_display_name,
+            CASE WHEN t.requester_user_id = $2::uuid OR r.helper_approved_at IS NOT NULL
+                 THEN cp.display_name END AS counterpart_display_name,
             m.preview AS last_message_body, m.created_at AS last_message_at, t.created_at AS accepted_at, t.released_at,
             CASE WHEN t.requester_user_id = $2::uuid THEN 'REQUESTER' ELSE 'ACCEPTER' END AS role,
             m.sender_user_id = $2::uuid AS last_message_from_me,
@@ -109,6 +113,7 @@ export async function listChatThreads(
           OR (
             t.accepted_by_user_id = $2::uuid
             AND t.released_at IS NULL
+            AND ${HOLDER_MAY_READ_REQUEST}
             AND c.status <> 'CLOSED'
             AND (c.closed_at IS NULL OR r.created_at > c.closed_at)
           )

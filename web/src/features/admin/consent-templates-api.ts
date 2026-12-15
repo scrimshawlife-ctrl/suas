@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { useCommandKey } from '../../api/idempotency';
 import { queryKeys } from '../../api/keys';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { Schemas } from '../../api/types';
 
@@ -32,7 +33,7 @@ export function useCreateConsentTemplate() {
     },
     onSuccess: (_template, body) => {
       key.settle(body);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.adminConsentTemplates.all });
+      void refreshAfterWrite(queryClient, queryKeys.adminConsentTemplates.all);
     },
     onError: (error, body) => key.settle(body, error),
   });
@@ -54,7 +55,6 @@ export function usePublishConsentTemplate() {
       );
       return requireData(data, 'published template');
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.adminConsentTemplates.all }),
+    onSettled: () => refreshAfterWrite(queryClient, queryKeys.adminConsentTemplates.all),
   });
 }

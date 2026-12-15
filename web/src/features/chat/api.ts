@@ -3,6 +3,7 @@ import type { ChatThreadPages } from '../../api/chat';
 import { api } from '../../api/client';
 import { queryKeys } from '../../api/keys';
 import { cursorPages, useSignedInInfiniteQuery } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { ChatThread, Schemas } from '../../api/types';
 import { isReadOnly } from './threads';
@@ -38,12 +39,18 @@ export function useChatMessages(serviceRequestId: string | undefined, threadId?:
   });
 }
 
+/**
+ * A stored message, with `notice` when its text had crisis language (R19.7, released in
+ * SUAS-specs 0.12.0).
+ */
+export type SentChatMessage = ChatMessage & { notice?: string | undefined };
+
 /** POST …/chat/messages. The caller owns the key so a retry of the same send reuses it. */
 export async function postChatMessage(
   serviceRequestId: string,
   body: string,
   idempotencyKey: string,
-): Promise<ChatMessage> {
+): Promise<SentChatMessage> {
   const { data } = await api.POST('/api/v0/service-requests/{id}/chat/messages', {
     params: { path: { id: serviceRequestId }, header: { 'Idempotency-Key': idempotencyKey } },
     body: { body },
@@ -92,7 +99,7 @@ export function applyMessageToCaches(
   // A fetch that started before this message was committed may land without it and wipe the
   // insert. Restart it, so data read after the commit wins.
   if (queryClient.isFetching({ queryKey: messagesKey }) > 0) {
-    void queryClient.invalidateQueries({ queryKey: messagesKey });
+    void refreshAfterWrite(queryClient, messagesKey);
   }
 
   const threads = queryClient.getQueryData<ChatThreadPages>(queryKeys.chatThreads);
@@ -101,7 +108,7 @@ export function applyMessageToCaches(
     .flatMap((page) => page.threads)
     .find((t) => t.service_request_id === id && !isReadOnly(t));
   if (threads === undefined || thread === undefined) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.chatThreads });
+    void refreshAfterWrite(queryClient, queryKeys.chatThreads);
     return;
   }
   // Thread timestamps are millisecond ISO text and message ones have microseconds, so compare as times.
@@ -126,6 +133,6 @@ export function applyMessageToCaches(
     })),
   });
   if (queryClient.isFetching({ queryKey: queryKeys.chatThreads }) > 0) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.chatThreads });
+    void refreshAfterWrite(queryClient, queryKeys.chatThreads);
   }
 }

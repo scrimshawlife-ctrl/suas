@@ -34,6 +34,7 @@ export {
 } from './request-transitions.js';
 export {
   BlockingWorkError,
+  CASE_REFUSED_MESSAGE,
   CaseNotFoundError,
   caseHasAcceptedRequest,
   createAssignmentVerifier,
@@ -79,6 +80,7 @@ export {
 export {
   assertDestinationAllowed,
   ClosedCaseError,
+  COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
   DESTINATION_MAX,
   DestinationNotAllowedError,
@@ -87,6 +89,9 @@ export {
   executeServiceRequestCommandInTx,
   findServiceRequest,
   findRequesterConfirmation,
+  HelperNotApprovedError,
+  HOLDER_COMMANDS,
+  HolderCommandRefusedError,
   listCaseServiceRequestPage,
   listCaseServiceRequests,
   MEETING_PLACE_MAX,
@@ -122,12 +127,26 @@ export {
   type AcceptServiceRequestInput,
   type AcceptServiceRequestResult,
 } from './accept.js';
+export {
+  HELPER_SLOT_STATUSES,
+  HelperAcceptLimitError,
+  MAX_ACTIVE_HELPER_ACCEPTS,
+} from './accept-limits.js';
 export { createChatThreadInTx, type ChatThread } from './chat-threads.js';
 export {
+  HELPER_APPROVAL_EXPIRED_REASON,
+  HELPER_DECLINED_REASON,
+  HELPER_OFFERED_REASON,
+  notifyHelper,
   notifyRequester,
   REQUEST_EXPIRED_REASON,
   REQUEST_RELEASED_REASON,
 } from './request-notices.js';
+export {
+  decideHelperInTx,
+  HELPER_APPROVAL_DECISIONS,
+  type HelperApprovalDecision,
+} from './helper-approval.js';
 export {
   findDisplayName,
   readServiceRequestDetail,

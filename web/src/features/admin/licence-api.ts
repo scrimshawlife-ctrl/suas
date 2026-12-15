@@ -4,6 +4,7 @@ import { isApiError } from '../../api/errors';
 import { useCommandKey } from '../../api/idempotency';
 import { queryKeys } from '../../api/keys';
 import { cursorPages, useSignedInInfiniteQuery } from '../../api/queries';
+import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { Schemas } from '../../api/types';
 
@@ -135,7 +136,7 @@ export function useLicenceCommand(id: string) {
         }
         queryClient.setQueryData(licenceKeys.detail(id), review);
       }
-      void queryClient.invalidateQueries({ queryKey: licenceKeys.lists() });
+      void refreshAfterWrite(queryClient, licenceKeys.lists());
     },
     onError: (error, command) => {
       key.settle(command, error);

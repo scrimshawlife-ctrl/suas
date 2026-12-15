@@ -3,6 +3,7 @@ import { api } from './client';
 import { queryKeys } from './keys';
 import { cursorPages, useSignedInInfiniteQuery, useSignedInQuery } from './queries';
 import { requireData } from './require-data';
+import type { ServiceRequestDetail } from './types';
 
 /**
  * `open`: requests the caller can accept (their county, plus bordering once widened).
@@ -49,10 +50,23 @@ export function serviceRequestQueryOptions(id: string) {
   });
 }
 
-export function useServiceRequest(id: string | undefined) {
+/**
+ * One request's detail. `refetchInterval` lets a screen poll while the request waits on
+ * someone else, since the app does not refetch on window focus. A failed read stops the poll:
+ * the last good answer stays cached, so it would otherwise keep asking (a declined helper's 404).
+ */
+export function useServiceRequest(
+  id: string | undefined,
+  options: {
+    refetchInterval?: (request: ServiceRequestDetail | undefined) => number | false;
+  } = {},
+) {
+  const { refetchInterval } = options;
   return useSignedInQuery({
     ...serviceRequestQueryOptions(id ?? ''),
     enabled: id !== undefined && id !== '',
+    refetchInterval: (query) =>
+      query.state.status === 'error' ? false : (refetchInterval?.(query.state.data) ?? false),
   });
 }
 
@@ -63,10 +77,16 @@ export function infiniteServiceRequestsKey(ownership: Ownership) {
   return queryKeys.serviceRequests.list({ ownership, limit: PAGE_SIZE, paged: true });
 }
 
-/** The same list as `useServiceRequests`, paged by `next_cursor` for a "Show more" button. */
-export function useInfiniteServiceRequests(ownership: Ownership) {
-  return useSignedInInfiniteQuery(
-    cursorPages({
+/**
+ * The same list as `useServiceRequests`, paged by `next_cursor` for a "Show more" button.
+ * `refetchOnMount: 'always'` is for a reader that must not trust a cached, still-fresh copy.
+ */
+export function useInfiniteServiceRequests(
+  ownership: Ownership,
+  options: { readonly refetchOnMount?: 'always' } = {},
+) {
+  return useSignedInInfiniteQuery({
+    ...cursorPages({
       queryKey: infiniteServiceRequestsKey(ownership),
       fetchPage: async (page) => {
         const { data } = await api.GET('/api/v0/service-requests', {
@@ -75,5 +95,6 @@ export function useInfiniteServiceRequests(ownership: Ownership) {
         return requireData(data, 'requests');
       },
     }),
-  );
+    ...options,
+  });
 }

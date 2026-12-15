@@ -9,14 +9,24 @@ export function gateRedirect(error: unknown): string | undefined {
   return undefined;
 }
 
+/** A requester-only write refused in the browser because the viewer did not ask for help. */
+export class NotRequesterError extends Error {
+  constructor() {
+    super('Only the person who asked for help can approve or decline.');
+    this.name = 'NotRequesterError';
+  }
+}
+
 /** Plain words for a failed write. Never the raw server message, never red. */
 export function requestErrorMessage(error: unknown): string {
+  if (error instanceof NotRequesterError) return error.message;
   if (!isApiError(error) || isConnectionError(error)) {
     return 'That did not go through. Check your connection and try again.';
   }
   if (error.status === 403) {
+    // The same words for every role: the reader may be the requester or the helper.
     return error.code === GATE_CODES.forbidden
-      ? 'Only the person who asked for help can do that.'
+      ? "You can't do that on this request."
       : 'You do not have access to that.';
   }
   if (error.status === 404) return 'We could not find that request.';

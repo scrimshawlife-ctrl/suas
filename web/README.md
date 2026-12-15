@@ -94,5 +94,5 @@ A write that creates something must make one user action map to one key. The mut
 - Build every key with the factories in `src/api/keys.ts`. Never write a key array inline in a component.
 - The first element is the resource name (`'me'`, `'service-requests'`). Lists are `[resource, 'list', filters]`, details `[resource, 'detail', id]`; nested resources put the parent id first (`['chat', serviceRequestId, 'messages']`).
 - Use `resourceKeys('name')` for a new resource and add it to `queryKeys`.
-- Invalidate by prefix: after creating a request, `invalidateQueries({ queryKey: queryKeys.serviceRequests.all })`; after a profile change, `queryKeys.me`.
+- Refresh by prefix after a write with `refreshAfterWrite(queryClient, ...keys)` from `src/api/refresh-after-write.ts`: after creating a request, `queryKeys.serviceRequests.all`. A bare `invalidateQueries` joins a first read still in flight, whose answer may predate the write; it is enough only for a key that always has data when the write lands (`queryKeys.me` behind the route guards).
 - A mutation that changes who the person is (sign in, sign out) resets or invalidates `me`; sign out calls `queryClient.clear()`.

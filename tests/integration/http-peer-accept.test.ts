@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { type ServiceCounty } from '../../src/identity/index.js';
-import { appPool, createPerson, keyed } from '../helpers/actors.js';
+import { appPool, approveHelper, createPerson, keyed } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 import { markVerifiedVeteran } from '../helpers/verified-veteran.js';
 
@@ -224,6 +224,7 @@ describe('accept: first wins', () => {
     // Moving the request past ACCEPTED does not turn the holder's retry into a 404.
     // peerAcceptRequestInTx refuses an already-accepted row, but the HTTP accept
     // returns the same answer first and writes nothing.
+    await approveHelper(app, requester, serviceRequestId);
     const started = await app.server.inject({
       method: 'POST',
       url: `/api/v0/service-requests/${serviceRequestId}/commands/START`,
@@ -324,6 +325,7 @@ describe('accepter-only commands', () => {
     expect((await triage(bystander)).statusCode).toBe(404);
     // The requester has only the requester's commands.
     expect((await triage(requester)).statusCode).toBe(403);
+    await approveHelper(app, requester, serviceRequestId);
     const done = await triage(accepter);
     expect(done.statusCode).toBe(200);
     expect(done.json().status).toBe('IN_PROGRESS');
@@ -517,6 +519,8 @@ describe('accepting is per request, not per case', () => {
     expect(await mine(helperA)).toEqual([firstId]);
     expect(await mine(helperB)).toEqual([secondId]);
 
+    // The meeting place reaches the helper once the requester approves them (R19.3).
+    await approveHelper(app, requester, firstId);
     const ownDetail = await get(helperA, `/service-requests/${firstId}`);
     expect(ownDetail.statusCode).toBe(200);
     expect(ownDetail.json()).toMatchObject({
@@ -556,9 +560,11 @@ describe('accepting is per request, not per case', () => {
   });
 
   it("runs a request command only for that request's holder", async () => {
-    const { helperA, helperB, firstId, secondId } = await twoRequests();
+    const { requester, helperA, helperB, firstId, secondId } = await twoRequests();
     await accept(helperA, firstId);
     await accept(helperB, secondId);
+    await approveHelper(app, requester, firstId);
+    await approveHelper(app, requester, secondId);
 
     const start = (who: Person, id: string) =>
       app.server.inject({
@@ -577,6 +583,9 @@ describe('accepting is per request, not per case', () => {
     const { requester, helperA, helperB, bystander, firstId, secondId } = await twoRequests();
     await accept(helperA, firstId);
     await accept(helperB, secondId);
+    // Chat waits for the requester's approval of each helper (R19.3).
+    await approveHelper(app, requester, firstId);
+    await approveHelper(app, requester, secondId);
 
     const send = (who: Person, id: string, body: string) =>
       app.server.inject({
@@ -668,9 +677,13 @@ describe('GET /api/v0/service-requests?ownership=mine counts', () => {
     const old = await request(await person(tenantId, 'SANTA_CLARA', 'requester-c'));
     const cancelled = await request(await person(tenantId, 'SANTA_CLARA', 'requester-e'));
     const others = await request(await person(tenantId, 'SANTA_CLARA', 'requester-d'));
-    for (const { serviceRequestId } of [active, recent, old, cancelled]) {
+    for (const { serviceRequestId } of [active, recent, old]) {
       expect((await accept(helper, serviceRequestId)).statusCode).toBe(200);
     }
+    // A helper holds at most 3 unfinished requests (R19.2, D-068), so the 4th waits.
+    expect((await accept(helper, cancelled.serviceRequestId)).json().error.code).toBe(
+      'HELPER_ACCEPT_LIMIT',
+    );
     expect((await accept(other, others.serviceRequestId)).statusCode).toBe(200);
     const setTerminal = (id: string, status: string, ago: string) =>
       appPool(app).query(
@@ -681,6 +694,7 @@ describe('GET /api/v0/service-requests?ownership=mine counts', () => {
       );
     await setTerminal(recent.serviceRequestId, 'CLOSED', '1 day');
     await setTerminal(old.serviceRequestId, 'CLOSED', '45 days');
+    expect((await accept(helper, cancelled.serviceRequestId)).statusCode).toBe(200);
     // Cancelled is not counted as closed (suas-specs #69 R7.3, D-057).
     await setTerminal(cancelled.serviceRequestId, 'CANCELLED', '1 day');
     await setTerminal(others.serviceRequestId, 'CLOSED', '0 seconds');
@@ -753,6 +767,7 @@ describe('GET /api/v0/service-requests?ownership=mine counts', () => {
     expect(cancel.statusCode, cancel.body).toBe(200);
     expect(await counts()).toEqual({ helping_now: 1, closed_last_30_days: 0 });
 
+    await approveHelper(app, requesterB, toClose.serviceRequestId);
     for (const [who, name] of [
       [helper, 'START'],
       [helper, 'FULFILL'],

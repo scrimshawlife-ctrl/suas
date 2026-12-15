@@ -8,6 +8,7 @@ import { expect, test } from '../fixtures';
 import { runJobWorkerOnce, shoot } from '../helpers';
 import {
   PHONE,
+  approveHelper,
   cancelOwnRequest,
   openList,
   progress,
@@ -169,6 +170,9 @@ test('double-clicking Take accepts once, and Back, Forward and refresh after it 
   await expect(page.getByRole('heading', { level: 1, name: summary })).toBeVisible();
   await expect(page.getByLabel('History').getByText('You accepted')).toHaveCount(1);
   expect(accepts, 'one accept request for a double click').toBe(1);
+  // The board names the Veteran once they approve the helper (R19.3).
+  await approveHelper(request, requester, id);
+  await page.reload();
 
   // Back: the board, with the request under "You're helping" and off the open list.
   await page.goBack();

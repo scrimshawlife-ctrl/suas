@@ -6,13 +6,17 @@
 import type { Pool, PoolClient } from 'pg';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumeRateLimit, rateLimitSubject } from '../../src/auth/rate-limit.js';
-import { createTestPool, resetKernelTables } from '../helpers/db.js';
+import { createTestPool, resetKernelTables, startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET } from '../helpers/env.js';
 
 const pool: Pool = createTestPool(10);
 const POLICY = { bucket: 'auth.challenge.issue', limit: 2, windowSeconds: 900 };
 
-beforeEach(() => resetKernelTables(pool));
+beforeEach(async () => {
+  await resetKernelTables(pool);
+  // Day boundaries are 15-minute boundaries too, so this also holds the daily tests in one window.
+  await startInOneWindow(pool, POLICY.windowSeconds);
+});
 afterAll(async () => {
   await resetKernelTables(pool);
   await pool.end();

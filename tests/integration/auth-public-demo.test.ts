@@ -9,6 +9,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { issueChallenge } from '../../src/auth/challenge.js';
+import {
+  PUBLIC_DEMO_ROUTE_WINDOW_SECONDS,
+  SIGN_UP_DAILY_WINDOW_SECONDS,
+} from '../../src/auth/constants.js';
 import { rateLimitSubject } from '../../src/auth/rate-limit.js';
 import { RecordingChallengeDelivery } from '../../src/auth/delivery.js';
 import { stagingAccessFromConfig } from '../../src/auth/staging-access.js';
@@ -23,6 +27,7 @@ import { API_PREFIX } from '../../src/release/pins.js';
 import { InMemoryObjectStorage } from '../../src/storage/memory-object-storage.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool } from '../helpers/actors.js';
+import { startInOneWindow } from '../helpers/db.js';
 import { TEST_SESSION_SECRET, validEnv } from '../helpers/env.js';
 
 const SIGN_UP_TENANT = randomUUID();
@@ -110,6 +115,9 @@ const auditOutcomes = async (destination: string) =>
   ).rows.map((row) => row.payload.outcome);
 
 describe('STAGING public demo sign-up', () => {
+  // The daily caps count in one UTC-day window; each test reaches its cap inside one day.
+  beforeEach(() => startInOneWindow(appPool(app), SIGN_UP_DAILY_WINDOW_SECONDS.value));
+
   it('sends a code to a new address and verifying it creates an ACTIVE user', async () => {
     const email = newAddress();
     const issued = await issue(email, { demo_acknowledged: true });
@@ -287,7 +295,7 @@ describe('STAGING public demo sign-up', () => {
       'SELECT auth_challenge_id, status FROM auth_challenges WHERE destination = $1',
       [over],
     );
-    // A live placeholder whose secret is never sent (R19.6 parity, proposed).
+    // A live placeholder whose secret is never sent (R19.6 parity, released in SUAS-specs 0.12.0).
     expect(row.rows.map((r) => r.status)).toEqual(['ISSUED']);
     const audit = await appPool(app).query<{ payload: Record<string, unknown> }>(
       'SELECT payload FROM audit_events WHERE target_id = $1',
@@ -362,6 +370,7 @@ describe('STAGING public demo auth route guards', () => {
         url: `${API_PREFIX}/auth/challenges`,
         payload: { destination: newAddress(), method: 'EMAIL_OTP', demo_acknowledged: true },
       });
+    await startInOneWindow(appPool(app), PUBLIC_DEMO_ROUTE_WINDOW_SECONDS.value);
     expect((await post()).statusCode).toBe(202);
     const over = await post();
     expect(over.statusCode).toBe(429);

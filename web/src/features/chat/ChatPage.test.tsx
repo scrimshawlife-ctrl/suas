@@ -228,6 +228,15 @@ describe('conversation', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('explains a chat that waits for the requester to approve the helper (R19.3)', async () => {
+    mockApi({
+      messages: () => new ApiError(409, 'HELPER_NOT_APPROVED', 'Chat opens once approved.'),
+    });
+    renderChat(`/chat/${REQ}`);
+    expect(await screen.findByText('Chat opens once the helper is approved.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('explains a conversation that does not exist', async () => {
     mockApi({ messages: () => new ApiError(404, 'NOT_FOUND', 'Not found.') });
     renderChat(`/chat/${REQ}`);
@@ -282,6 +291,42 @@ describe('sending', () => {
     expect(
       within(screen.getByRole('list', { name: 'Messages' })).getAllByText('See you at 9:30'),
     ).toHaveLength(1);
+  });
+});
+
+// R19.7 (released in SUAS-specs 0.12.0): a send answered with the crisis notice brings
+// up the crisis panel.
+describe('crisis notice on send', () => {
+  it('shows the crisis panel above the composer only after a send that returns a notice', async () => {
+    mockApi({ messages: () => page2 });
+    const user = userEvent.setup();
+    renderChat(`/chat/${REQ}`);
+    const box = await screen.findByLabelText('Message Marcus T.');
+    client.POST.mockImplementation((path: string, init?: { body?: { body: string } }) => {
+      if (path === '/api/v0/chat/connect-tickets') {
+        return Promise.reject(new ApiError(503, 'CHAT_REALTIME_UNAVAILABLE', 'No push.'));
+      }
+      const body = init?.body?.body ?? '';
+      return Promise.resolve({
+        data: {
+          ...message(5, ME, body),
+          replayed: false,
+          ...(body === 'I want to die' ? { notice: 'Placeholder notice' } : {}),
+        },
+      });
+    });
+
+    await user.type(box, 'Running late');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    // The thread preview updates only once the server has answered the send.
+    const nav = screen.getByRole('navigation', { name: 'Conversations' });
+    await within(nav).findByText('Running late');
+    expect(screen.queryByRole('heading', { name: 'Need help right now?' })).toBeNull();
+
+    await user.type(box, 'I want to die');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('heading', { name: 'Need help right now?' })).toBeVisible();
+    expect(screen.getByLabelText('Message Marcus T.')).toBeInTheDocument();
   });
 });
 

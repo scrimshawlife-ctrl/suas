@@ -22,7 +22,10 @@ import { resolveCaseAccess, resolveRequestAccess, type RequestAccess } from '../
 import { requireDisclosure } from '../../consent/index.js';
 import {
   acceptServiceRequest,
+  CASE_REFUSED_MESSAGE,
+  COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
+  decideHelperInTx,
   DEFAULT_PAGE_SIZE,
   DESTINATION_MAX,
   editServiceRequestInTx,
@@ -30,9 +33,14 @@ import {
   findCase,
   findDisplayName,
   findServiceRequest,
+  HELPER_APPROVAL_DECISIONS,
+  HELPER_DECLINED_REASON,
+  HELPER_OFFERED_REASON,
+  HOLDER_COMMANDS,
   listCaseServiceRequestPage,
   MAX_PAGE_SIZE,
   MEETING_PLACE_MAX,
+  notifyHelper,
   notifyRequester,
   readHelperRequestCounts,
   readRequestList,
@@ -80,6 +88,8 @@ const createBody = z.object({
   details: draftDetailsInput.partial().optional(),
 });
 
+const helperApprovalBody = z.object({ decision: z.enum(HELPER_APPROVAL_DECISIONS) }).strict();
+
 const listQuery = z.object({
   ownership: z.enum(['open', 'mine', 'requested']).default('open'),
   // API.md §5: cursor + limit, default 20, maximum 100.
@@ -110,9 +120,8 @@ const editBody = z
   });
 
 /**
- * Commands only the requester may issue on their own request. The accepter runs every
- * other command and never these three: submitting is asking for help, cancelling
- * withdraws the ask, and confirming is the requester saying the need was met.
+ * Commands only the requester may issue on their own request: submitting is asking for
+ * help, cancelling withdraws the ask, and confirming is the requester saying the need was met.
  */
 const VETERAN_COMMANDS: readonly ServiceRequestCommand[] = ['SUBMIT', 'CANCEL', 'CONFIRM'];
 
@@ -136,9 +145,7 @@ async function assertRequestHolder(db: Queryable, context: AuthContext, requestI
   if (await requestHeldInCurrentCycle(db, context.tenantId, requestId, context.userId)) {
     return;
   }
-  throw new ForbiddenError(
-    'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).',
-  );
+  throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
 }
 
 function actorTypeFor(owner: boolean): 'VETERAN' | 'USER' {
@@ -200,7 +207,8 @@ async function readCompletedReplay(
 
 /**
  * The whole request for its requester or accepter. Callers pass an access already resolved
- * by `resolveRequestAccess`; the counterpart name is the other person's.
+ * by `resolveRequestAccess`; the counterpart name is the other person's. Until the requester
+ * approves the accepter (R19.3), the accepter gets no meeting place, destination or name.
  */
 async function buildRequestDetail(
   pool: Pool,
@@ -213,8 +221,9 @@ async function buildRequestDetail(
   const counterpartUserId = access.owner
     ? serviceRequest.acceptedByUserId
     : access.supportCase.veteranUserId;
+  const hidden = !access.owner && !serviceRequest.helperApproved;
   const counterpartDisplayName =
-    counterpartUserId === undefined
+    counterpartUserId === undefined || hidden
       ? null
       : await findDisplayName(pool, tenantId, counterpartUserId);
   return {
@@ -222,13 +231,14 @@ async function buildRequestDetail(
     viewer_role: access.owner ? 'REQUESTER' : 'ACCEPTER',
     summary: detail.summary,
     timing: detail.timing,
-    meeting_place: detail.meetingPlace,
-    destination: detail.destination,
+    meeting_place: hidden ? null : detail.meetingPlace,
+    destination: hidden ? null : detail.destination,
     created_at: detail.createdAt.toISOString(),
     accepted_at: detail.acceptedAt?.toISOString() ?? null,
     widened: detail.widened,
     county: detail.county,
     counterpart_display_name: counterpartDisplayName,
+    helper_approved: serviceRequest.helperApproved,
   };
 }
 
@@ -256,9 +266,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     const access = await resolveCaseAccess(deps.pool, context, caseId);
     // R8.3: only the requester adds needs; a helper on the case is refused.
     if (!access.owner) {
-      throw new ForbiddenError(
-        'Only the person who asked for help may add a request to this case.',
-      );
+      throw new ForbiddenError(CASE_REFUSED_MESSAGE);
     }
     await requireVerifiedVeteran(deps.pool, context);
     await requireCounty(deps.pool, context);
@@ -371,7 +379,11 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     };
   });
 
-  /** First accept wins (plan F4). The loser gets 409 ALREADY_CLAIMED and writes nothing. */
+  /**
+   * First accept wins (plan F4). The loser gets 409 ALREADY_CLAIMED and writes nothing. After
+   * the commit the requester is told someone offered (R19.3); one notice per accept, so a
+   * replay by the holder sends nothing new. A failed notice never undoes the accept.
+   */
   app.post(`${API_PREFIX}/service-requests/:id/accept`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { id } = idParams.parse(request.params);
@@ -381,6 +393,18 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
       acceptedByUserId: context.userId,
       correlationId: String(request.id),
     });
+    const acceptedAt = result.serviceRequest.acceptedAt?.toISOString() ?? 'unknown';
+    try {
+      await notifyRequester(deps.pool, {
+        tenantId: context.tenantId,
+        requesterUserId: result.supportCase.veteranUserId,
+        serviceRequestId: id,
+        reason: HELPER_OFFERED_REASON,
+        dedupeKey: `helper-offered:${id}:${context.userId}:${acceptedAt}`,
+      });
+    } catch {
+      request.log.warn({ service_request_id: id }, 'helper offered notice could not be queued');
+    }
     return {
       service_request_id: id,
       case_id: result.supportCase.caseId,
@@ -417,9 +441,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     if (serviceRequest === undefined) throw new ResourceNotVisibleError();
     const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
     if (!access.owner) {
-      throw new ForbiddenError(
-        'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).',
-      );
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
     }
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     const scope = commandScope({
@@ -472,6 +494,77 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
     };
   });
 
+  /**
+   * R19.3: the requester approves or declines the person who accepted. Approve shows them the
+   * meeting place, destination and name and lets them START; decline is a release run by the
+   * requester, and that helper gets an in-app notice. Strangers get 404 and the helper 403.
+   */
+  app.post(`${API_PREFIX}/service-requests/:id/helper-approval`, async (request) => {
+    const context = await authenticate(deps.pool, deps.sessionSecret, request);
+    const { id } = idParams.parse(request.params);
+    const { decision } = helperApprovalBody.parse(request.body);
+    const serviceRequest = await findServiceRequest(deps.pool, context.tenantId, id);
+    if (serviceRequest === undefined) throw new ResourceNotVisibleError();
+    const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
+    if (!access.owner) {
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
+    }
+    const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
+    let declinedHelper: string | undefined;
+    const run = await runIdempotentCommand(
+      deps.pool,
+      {
+        tenantId: context.tenantId,
+        commandScope: commandScope({
+          command: 'POST /service-requests/{id}/helper-approval',
+          aggregateType: 'ServiceRequest',
+          aggregateId: id,
+          actorId: context.userId,
+        }),
+        idempotencyKey,
+        requestFingerprint: fingerprintRequest({
+          service_request_id: id,
+          decision,
+          actor_id: context.userId,
+        }),
+      },
+      async (tx) => {
+        const decided = await decideHelperInTx(tx, {
+          tenantId: context.tenantId,
+          serviceRequestId: id,
+          veteranUserId: context.userId,
+          decision,
+          correlationId: String(request.id),
+        });
+        if (decision === 'DECLINE') declinedHelper = decided.helperUserId;
+        return {
+          result: {
+            ...publicServiceRequest(decided.serviceRequest),
+            helper_approved: decided.serviceRequest.helperApproved,
+          },
+          aggregateType: 'ServiceRequest',
+          aggregateId: id,
+        };
+      },
+    );
+
+    if (declinedHelper !== undefined) {
+      try {
+        await notifyHelper(deps.pool, {
+          tenantId: context.tenantId,
+          helperUserId: declinedHelper,
+          requesterUserId: context.userId,
+          serviceRequestId: id,
+          reason: HELPER_DECLINED_REASON,
+          dedupeKey: `helper-declined:${id}:${idempotencyKey}`,
+        });
+      } catch {
+        request.log.warn({ service_request_id: id }, 'helper declined notice could not be queued');
+      }
+    }
+    return { ...run.result, replayed: run.replayed };
+  });
+
   app.post(`${API_PREFIX}/service-requests/:id/commands/:command`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const { id, command } = commandParams.parse(request.params);
@@ -491,15 +584,10 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
       if (replay !== undefined) return { ...replay, replayed: true };
     }
     const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
-    // CONFIRM, CANCEL and SUBMIT belong to the requester alone; every other command
-    // belongs to this request's accepter alone (resolveRequestAccess never makes one
-    // person both).
-    if (access.owner !== VETERAN_COMMANDS.includes(command)) {
-      throw new ForbiddenError(
-        access.owner
-          ? 'Only the person who accepted this request may run this command (SUAS-specs DISPATCH.md §4).'
-          : 'Only the person who asked for help may run this command (SUAS-specs DISPATCH.md §4).',
-      );
+    // The requester runs VETERAN_COMMANDS and the accepter HOLDER_COMMANDS; nobody runs the
+    // rest over HTTP (resolveRequestAccess never makes one person both).
+    if (!(access.owner ? VETERAN_COMMANDS : HOLDER_COMMANDS).includes(command)) {
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
     }
     // Submitting is the act of requesting help; cancelling or confirming is not.
     if (access.owner && command === 'SUBMIT') await requireVerifiedVeteran(deps.pool, context);
@@ -528,6 +616,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
             actorType,
             // The holder check above can go stale before the row lock; it is repeated under it.
             requireHolder: actorType === 'USER',
+            // R19.3: with requireHolder, START and FULFILL also need the requester's approval.
             ...(body.reason !== undefined ? { reason: body.reason } : {}),
             ...(body.to !== undefined ? { to: body.to } : {}),
             ...(body.expected_status !== undefined ? { expectedStatus: body.expected_status } : {}),

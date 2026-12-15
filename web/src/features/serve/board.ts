@@ -93,11 +93,17 @@ export type AcceptFailure =
 
 export const TAKEN_MESSAGE = 'Someone else took this one.';
 export const GONE_MESSAGE = 'That request is no longer open.';
+export const LIMIT_MESSAGE =
+  "You're already helping with as many requests as one person can hold. Mark one done or release it first.";
 const TRY_AGAIN_MESSAGE = 'That did not go through. Try again.';
 
-/** Maps a failed POST /service-requests/{id}/accept to what the board does next. */
+/**
+ * Maps a failed POST /service-requests/{id}/accept to what the board does next. At the helper's
+ * accept limit the request is still open, so its card stays ('other').
+ */
 export function classifyAcceptError(error: unknown): AcceptFailure {
   if (hasApiCode(error, 'ALREADY_CLAIMED')) return { kind: 'taken', message: TAKEN_MESSAGE };
+  if (hasApiCode(error, 'HELPER_ACCEPT_LIMIT')) return { kind: 'other', message: LIMIT_MESSAGE };
   if (hasApiCode(error, 'COUNTY_REQUIRED')) return { kind: 'county' };
   if (isApiError(error) && error.status === 409) return { kind: 'taken', message: TAKEN_MESSAGE };
   if (isApiError(error) && error.status === 404) return { kind: 'gone', message: GONE_MESSAGE };

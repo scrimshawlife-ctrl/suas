@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { newPerson, requestHelp, signUp, uniqueEmail } from '../helpers';
 import { newVeteran } from '../people';
+import { approveHelper } from '../serve/serve';
 
 /** WCAG 2.0, 2.1 and 2.2 at levels A and AA. */
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -76,6 +77,8 @@ test('the main screens have no serious or critical WCAG A/AA violations', async 
   await helper.getByRole('button', { name: new RegExp(`Take this request: .*${summary}`) }).click();
   await expect(helper).toHaveURL(new RegExp(`/serve/requests/${requestId}$`));
   await check(helper, 'case', helper.getByRole('region', { name: "What's needed" }));
+  // The chat names the Veteran once they approve the helper (R19.3).
+  await approveHelper(request, veteran.page, requestId);
   await helper.goto(`/chat/${requestId}`);
   await check(helper, 'chat', helper.getByRole('heading', { name: 'Marcus T.' }));
 

@@ -1,10 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
+import { infiniteServiceRequestsKey } from '../../api/service-requests';
 import { tokenStore } from '../../api/token-store';
+import { REQUEST_POLL_MS } from '../../app/poll-intervals';
+import { AWAITING_APPROVAL_MESSAGE } from './case-logic';
 import CasePage from './CasePage';
 
 const client = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
@@ -26,17 +29,25 @@ const detail = (status = 'ACCEPTED') => ({
   widened: false,
   county: 'SANTA_CLARA',
   counterpart_display_name: 'Marcus T.',
+  helper_approved: true,
 });
 
 type Reply = { data: unknown } | Error;
-let replies: { detail: Reply; attempts: Reply; supportCase: Reply; caseRequests: Reply };
+let replies: {
+  detail: Reply;
+  attempts: Reply;
+  supportCase: Reply;
+  caseRequests: Reply;
+  mine: Reply;
+};
 
 function reply(value: Reply) {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
 }
 
-function renderCase() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderCase(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/serve/requests/r1']}>
@@ -63,11 +74,13 @@ beforeEach(() => {
     attempts: { data: { contact_attempts: [] } },
     supportCase: { data: { case_id: 'c1', status: 'ASSIGNED', priority_signal_level: null } },
     caseRequests: { data: { service_requests: [] } },
+    mine: { data: { service_requests: [], next_cursor: null } },
   };
   client.GET.mockImplementation((path: string) => {
     if (path === '/api/v0/service-requests/{id}') return reply(replies.detail);
     if (path === '/api/v0/cases/{caseId}/contact-attempts') return reply(replies.attempts);
     if (path === '/api/v0/cases/{id}') return reply(replies.supportCase);
+    if (path === '/api/v0/service-requests') return reply(replies.mine);
     return reply(replies.caseRequests);
   });
 });
@@ -277,6 +290,82 @@ describe('Progress step', () => {
     expect(screen.queryByText("That didn't save. Try again.")).toBeNull();
   });
 
+  it('waits for the requester to approve: no start, and says why', async () => {
+    replies.detail = {
+      data: {
+        ...detail(),
+        helper_approved: false,
+        meeting_place: null,
+        counterpart_display_name: null,
+      },
+    };
+    renderCase();
+    expect(
+      await screen.findByText(
+        "Waiting for the Veteran to approve you. You'll see where to meet once they do.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "I've started helping" })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Release this request' })).toBeInTheDocument();
+    expect(screen.queryByText('Where to meet')).toBeNull();
+    // No chat until approval (R19.3, answer 3b).
+    expect(screen.queryByRole('link', { name: /Open chat/ })).toBeNull();
+  });
+
+  it('leaves the waiting state on the next poll once the Veteran approves', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies.detail = {
+        data: {
+          ...detail(),
+          helper_approved: false,
+          meeting_place: null,
+          accepted_at: new Date().toISOString(),
+        },
+      };
+      renderCase();
+      await screen.findByText(AWAITING_APPROVAL_MESSAGE);
+
+      // The app does not refetch on focus, so only the poll can bring the approval in.
+      replies.detail = { data: detail() };
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS));
+      expect(await screen.findByRole('button', { name: "I've started helping" })).toBeVisible();
+      expect(screen.getByRole('link', { name: /Open chat/ })).toBeInTheDocument();
+      expect(screen.queryByText(AWAITING_APPROVAL_MESSAGE)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A decline or the 24-hour release ends the helper's access; the last good answer still says
+  // "waiting", so the poll must stop on the error rather than read that 404 every 15 seconds.
+  it('stops polling once a decline turns the request into not found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies.detail = {
+        data: {
+          ...detail(),
+          helper_approved: false,
+          meeting_place: null,
+          accepted_at: new Date().toISOString(),
+        },
+      };
+      renderCase();
+      await screen.findByText(AWAITING_APPROVAL_MESSAGE);
+
+      replies.detail = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS));
+      await screen.findByRole('heading', { name: "We couldn't find that request." });
+      const detailReads = () =>
+        client.GET.mock.calls.filter(([path]) => path === '/api/v0/service-requests/{id}').length;
+      const afterDecline = detailReads();
+      await act(() => vi.advanceTimersByTimeAsync(REQUEST_POLL_MS * 3));
+      expect(detailReads()).toBe(afterDecline);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows no step before the request is accepted', async () => {
     replies.detail = { data: detail('SUBMITTED') };
     renderCase();
@@ -449,12 +538,12 @@ describe('Wrap up', () => {
     }
   });
 
-  it('tells a person who is not on this case that only a helper who accepted can wrap it up', async () => {
+  it('refuses a wrap-up with words that do not name who may do it', async () => {
     client.POST.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No.'));
     renderCase();
     await fillAndSubmit();
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Only a helper who accepted a request on this case can do that.',
+      "You can't do that on this request.",
     );
   });
 
@@ -494,5 +583,145 @@ describe('Wrap up', () => {
       '/api/v0/cases/{id}/commands/close',
       expect.objectContaining({ params: { path: { id: 'c1' } }, body: {} }),
     );
+  });
+});
+
+describe('Cancelled request (R19.1)', () => {
+  const mineItem = (status: string) => ({
+    data: {
+      service_requests: [
+        { service_request_id: 'r1', case_id: 'c1', category: 'FOOD', status, summary: null },
+      ],
+      next_cursor: null,
+    },
+  });
+
+  beforeEach(() => {
+    replies.detail = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+    replies.mine = mineItem('CANCELLED');
+    replies.caseRequests = {
+      data: {
+        service_requests: [{ service_request_id: 'r1', category: 'FOOD', status: 'CANCELLED' }],
+        next_cursor: null,
+      },
+    };
+  });
+
+  it('keeps the wrap-up, with no request details or chat, and activates then resolves', async () => {
+    client.POST.mockResolvedValue({ data: {} });
+    const view = renderCase();
+    expect(
+      await screen.findByRole('heading', { name: 'This request was cancelled' }),
+    ).toBeInTheDocument();
+    const card = await screen.findByRole('region', { name: 'Wrap up this case' });
+    for (const secret of SECRETS) expect(view.container).not.toHaveTextContent(secret);
+    expect(screen.queryByRole('link', { name: /chat/i })).toBeNull();
+
+    for (const label of [
+      /What they asked for/,
+      /What happened/,
+      /What was done/,
+      /Anything still open/,
+    ]) {
+      await userEvent.type(within(card).getByRole('textbox', { name: label }), 'Synthetic');
+    }
+    await userEvent.click(within(card).getByRole('button', { name: 'Wrap up' }));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
+    expect(client.POST.mock.calls.map((call): unknown => call[0])).toEqual([
+      '/api/v0/cases/{id}/commands/activate',
+      '/api/v0/cases/{id}/commands/resolve',
+    ]);
+  });
+
+  it('shows not found when the case is no longer readable either', async () => {
+    replies.supportCase = new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+    renderCase();
+    expect(
+      await screen.findByRole('heading', { name: "We couldn't find that request." }),
+    ).toBeInTheDocument();
+  });
+
+  it('refetches a still-fresh cached mine list that predates the cancel', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 15_000 } },
+    });
+    queryClient.setQueryData(infiniteServiceRequestsKey('mine'), {
+      pages: [mineItem('ACCEPTED').data],
+      pageParams: [undefined],
+    });
+    renderCase(queryClient);
+    expect(
+      await screen.findByRole('heading', { name: 'This request was cancelled' }),
+    ).toBeInTheDocument();
+  });
+
+  describe('across mine-list pages', () => {
+    const other = { service_request_id: 'r9', case_id: 'c9', category: 'FOOD', status: 'ACCEPTED' };
+    let pages: Record<string, Reply>;
+
+    beforeEach(() => {
+      const fallback = client.GET.getMockImplementation()!;
+      client.GET.mockImplementation((path: string, init?: { params?: { query?: object } }) => {
+        if (path !== '/api/v0/service-requests') return fallback(path) as Promise<unknown>;
+        const { cursor } = (init?.params?.query ?? {}) as { cursor?: string };
+        return reply(pages[cursor ?? 'first']!);
+      });
+    });
+
+    const mineCalls = () =>
+      client.GET.mock.calls.filter(([path]) => path === '/api/v0/service-requests');
+
+    it('follows empty and later pages to the cancelled request', async () => {
+      pages = {
+        first: { data: { service_requests: [], next_cursor: 'p2' } },
+        p2: { data: { service_requests: [other], next_cursor: 'p3' } },
+        p3: mineItem('CANCELLED'),
+      };
+      renderCase();
+      expect(
+        await screen.findByRole('heading', { name: 'This request was cancelled' }),
+      ).toBeInTheDocument();
+      expect(mineCalls()).toHaveLength(3);
+    });
+
+    it('stops after ten pages when the request is not among them', async () => {
+      // Every cursor leads to one more page, so only the bound ends the search.
+      pages = new Proxy<Record<string, Reply>>(
+        {},
+        {
+          get: (_target, cursor: string) => ({
+            data: { service_requests: [other], next_cursor: `${cursor}+` },
+          }),
+        },
+      );
+      renderCase();
+      expect(
+        await screen.findByRole('heading', { name: "We couldn't find that request." }),
+      ).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mineCalls()).toHaveLength(10);
+    });
+
+    it('shows not found, and stops paging, when a later page fails', async () => {
+      pages = {
+        first: { data: { service_requests: [other], next_cursor: 'p2' } },
+        p2: new ApiError(500, 'INTERNAL', 'Server error.'),
+      };
+      renderCase();
+      expect(
+        await screen.findByRole('heading', { name: "We couldn't find that request." }),
+      ).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mineCalls()).toHaveLength(2);
+    });
+  });
+
+  it('shows not found for a 404 request that is not a cancelled one of the helper', async () => {
+    replies.mine = mineItem('CLOSED');
+    renderCase();
+    expect(
+      await screen.findByRole('heading', { name: "We couldn't find that request." }),
+    ).toBeInTheDocument();
+    expect(client.GET).not.toHaveBeenCalledWith('/api/v0/cases/{id}', expect.anything());
   });
 });

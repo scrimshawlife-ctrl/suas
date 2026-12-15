@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
-import { hasApiCode } from '../../api/errors';
-import { useServiceRequest } from '../../api/service-requests';
+import { hasApiCode, isMissingRecord } from '../../api/errors';
+import { useInfiniteServiceRequests, useServiceRequest } from '../../api/service-requests';
 import type { ServiceRequestDetail } from '../../api/types';
 import { paths } from '../../app/paths';
 import { BackLink } from '../../components/BackLink';
@@ -14,18 +14,21 @@ import { ShowMoreButton, type PagedList } from '../../components/ShowMoreButton'
 import { StatusChip } from '../../components/StatusChip';
 import { firstName } from '../../lib/people';
 import { useSingleFlight } from '../../lib/single-flight';
-import { useCaseServiceRequests, useContactAttempts, useRunStep } from './api';
+import { useCaseServiceRequests, useContactAttempts, useRunStep, useSupportCase } from './api';
 import { summaryOrCategory } from './board';
 import {
+  AWAITING_APPROVAL_MESSAGE,
   NOT_FOUND_MESSAGE,
   attemptLabel,
   attemptsOldestFirst,
+  awaitingApproval,
   type ContactAttempt,
   canRelease,
   commandErrorMessage,
   formatWhen,
   isNotHelperError,
   nextStep,
+  pollWhileAwaitingApproval,
   statusKind,
   statusLabel,
 } from './case-logic';
@@ -36,11 +39,12 @@ import { uniqueBy } from '../../lib/unique-by';
 
 export default function CasePage() {
   const { id } = useParams();
-  const request = useServiceRequest(id);
+  const request = useServiceRequest(id, { refetchInterval: pollWhileAwaitingApproval });
   const caseId = request.data?.case_id;
   const attempts = useContactAttempts(caseId);
 
   if (hasApiCode(request.error, 'COUNTY_REQUIRED')) return <Navigate to={paths.welcome} replace />;
+  if (id !== undefined && isMissingRecord(request.error)) return <CancelledOrNotFound id={id} />;
   // Only the accepter may read the contact log, so a 403 there means this is not their case.
   if (isNotHelperError(request.error) || isNotHelperError(attempts.error)) return <NotFound />;
   // A failed "Show more" keeps the attempts already loaded.
@@ -103,6 +107,62 @@ function NotFound() {
   );
 }
 
+/** The most `mine` pages a not-found lookup reads; a URL that is not the helper's stops here. */
+const CANCELLED_SEARCH_PAGES = 10;
+
+/**
+ * R19.1 (released in SUAS-specs 0.12.0): a cancel ends the helper's read of the request (404) but
+ * not their case standing. Its case id comes from the helper's own `mine` list, refetched because a
+ * cached copy can predate the cancel; anything else, a failed page, or one past the search bound,
+ * is not found.
+ */
+function CancelledOrNotFound({ id }: { id: string }) {
+  const mine = useInfiniteServiceRequests('mine', { refetchOnMount: 'always' });
+  const cancelled = mine.data?.pages
+    .flatMap((page) => page.service_requests)
+    .find((item) => item.service_request_id === id && item.status === 'CANCELLED');
+  const { isFetching, isError, fetchNextPage } = mine;
+  // Keyed on the page count too: a fast page can land without a visible isFetching change.
+  const loadedPages = mine.data?.pages.length ?? 0;
+  const hasNextPage = mine.hasNextPage && loadedPages < CANCELLED_SEARCH_PAGES;
+  const searching = cancelled === undefined && !isError && (isFetching || hasNextPage);
+  useEffect(() => {
+    if (cancelled === undefined && hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [cancelled, hasNextPage, isFetching, isError, fetchNextPage, loadedPages]);
+
+  if (cancelled?.case_id) return <CancelledCase caseId={cancelled.case_id} />;
+  if (searching) {
+    return (
+      <Shell>
+        <p className="text-slate">Loading the request…</p>
+      </Shell>
+    );
+  }
+  return <NotFound />;
+}
+
+/** The wrap-up of a case whose request the Veteran cancelled; no request details remain. */
+function CancelledCase({ caseId }: { caseId: string }) {
+  const supportCase = useSupportCase(caseId);
+  if (supportCase.isError) return <NotFound />;
+  if (!supportCase.data) {
+    return (
+      <Shell>
+        <p className="text-slate">Loading the request…</p>
+      </Shell>
+    );
+  }
+  return (
+    <Shell>
+      <h1 className="heading text-32">This request was cancelled</h1>
+      <p className="text-slate">
+        The person you were helping cancelled it, so its details and chat are closed.
+      </p>
+      <WrapUpCard caseId={caseId} />
+    </Shell>
+  );
+}
+
 function CaseView({
   request,
   attempts,
@@ -135,9 +195,12 @@ function CaseView({
           </div>
           <h1 className="heading text-48 [overflow-wrap:anywhere] max-sm:text-32">{title}</h1>
         </div>
-        <Button href={paths.chatThread(request.service_request_id)} icon={<ChatIcon />}>
-          {requester ? `Open chat with ${requester}` : 'Open chat'}
-        </Button>
+        {/* R19.3: chat opens once the requester approves this helper. */}
+        {request.helper_approved ? (
+          <Button href={paths.chatThread(request.service_request_id)} icon={<ChatIcon />}>
+            {requester ? `Open chat with ${requester}` : 'Open chat'}
+          </Button>
+        ) : null}
       </div>
 
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -194,7 +257,7 @@ function WhatsNeeded({ request }: { request: ServiceRequestDetail }) {
 }
 
 function Progress({ request }: { request: ServiceRequestDetail }) {
-  const step = nextStep(request.status);
+  const step = nextStep(request.status, request.helper_approved);
   const run = useRunStep(request.service_request_id);
   const flight = useSingleFlight();
   const navigate = useNavigate();
@@ -238,6 +301,7 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
           onReleased={() => void navigate(paths.serve, { flushSync: true })}
         />
       ) : null}
+      {awaitingApproval(request) ? <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p> : null}
       {request.status === 'FULFILLED' ? (
         <p className="text-slate">
           Waiting for {request.counterpart_display_name ?? 'the person you helped'} to confirm it's

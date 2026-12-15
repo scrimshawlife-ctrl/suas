@@ -10,6 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import pg from 'pg';
+import { DB_CLOCK_MS_SQL, waitForBurstWindow } from '../../tests/helpers/rate-window';
 import { API_URL, DATABASE_URL, stackEnv } from './config';
 
 export type CountyLabel =
@@ -146,6 +147,14 @@ export function draftTurns(draft: {
   ];
 }
 
+/** Who asked for each request sent through `requestHelp`, so `take` can approve the helper. */
+const requesters = new Map<string, Page>();
+
+/** The page of the person who sent request `id` through `requestHelp`, if any. */
+export function requesterOf(id: string): Page | undefined {
+  return requesters.get(id);
+}
+
 /**
  * Asks for help through the Intake Assistant and the draft card, ending on /requests/:id.
  * Returns the request id from the address.
@@ -167,7 +176,9 @@ export async function requestHelp(
   await card.getByLabel('Where should the helper meet you?').fill(meetingPlace);
   await card.getByRole('button', { name: 'Send request' }).click();
   await expect(page).toHaveURL(/\/requests\/[0-9a-f-]{36}$/);
-  return page.url().split('/').pop() ?? '';
+  const id = page.url().split('/').pop() ?? '';
+  requesters.set(id, page);
+  return id;
 }
 
 /** Runs a query on the e2e database. Used only to move time and to read recorded rows. */
@@ -179,6 +190,16 @@ export async function withDb<T>(work: (client: pg.Client) => Promise<T>): Promis
   } finally {
     await client.end();
   }
+}
+
+/**
+ * Before a burst that must end in a 429: waits, if needed, so the burst (up to `burstMs`) runs
+ * inside one fixed rate-limit window of `windowSeconds` on the API's database clock. Pass the
+ * server's own window constant.
+ */
+export async function startInOneWindow(windowSeconds: number, burstMs = 30_000): Promise<void> {
+  const { rows } = await withDb((db) => db.query<{ now_ms: number }>(DB_CLOCK_MS_SQL));
+  await waitForBurstWindow(Number(rows[0]?.now_ms), windowSeconds, burstMs);
 }
 
 /**
