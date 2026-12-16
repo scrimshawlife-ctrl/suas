@@ -5,7 +5,8 @@
  * startup schema would already have refused (D035 §5 "environment mismatch fails closed").
  * The sandbox also needs the approved projection (A27) and refuses to start without it. With
  * a relay function set (STAGING, W9 item 4) the sandbox goes through the outside-VPC verify
- * function; without one (LOCAL) it calls VA directly.
+ * function; without one (LOCAL) it calls VA directly. `production` (R21.6) is early-access
+ * STAGING only and always goes through the verify function.
  */
 
 import type { SuasConfig } from '../config/index.js';
@@ -45,6 +46,23 @@ export function createVeteranConfirmationPort(
     }
     return new FixtureVeteranConfirmation();
   }
+  if (mode === 'production') {
+    // R21.6 (SUAS-specs 0.14.0): early-access STAGING only, through the verify function.
+    if (config.environment !== 'STAGING' || !config.earlyAccess || relayFunction === undefined) {
+      throw new Error(
+        'VA confirmation production mode is allowed only on STAGING with early access, through the verify function.',
+      );
+    }
+    const { projection = VENDORED_VA_PROJECTION, lambdaClient, logger } = options;
+    assertVaProjectionApproved(projection, 'PRODUCTION');
+    return createVaConfirmationLambdaRelay({
+      functionName: relayFunction,
+      region: config.aws.region,
+      providerEnvironment: 'PRODUCTION',
+      ...(lambdaClient !== undefined ? { client: lambdaClient } : {}),
+      ...(logger !== undefined ? { logger } : {}),
+    });
+  }
   if (mode === 'sandbox') {
     if (config.environment !== 'STAGING' && config.environment !== 'LOCAL') {
       throw new Error(
@@ -52,11 +70,12 @@ export function createVeteranConfirmationPort(
       );
     }
     const { projection = VENDORED_VA_PROJECTION, transport, lambdaClient, logger } = options;
-    assertVaProjectionApproved(projection);
+    assertVaProjectionApproved(projection, 'SANDBOX');
     if (relayFunction !== undefined) {
       return createVaConfirmationLambdaRelay({
         functionName: relayFunction,
         region: config.aws.region,
+        providerEnvironment: 'SANDBOX',
         ...(lambdaClient !== undefined ? { client: lambdaClient } : {}),
         ...(logger !== undefined ? { logger } : {}),
       });

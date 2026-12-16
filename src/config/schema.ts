@@ -20,6 +20,7 @@ import { parseAllowedOrigins } from './cors-origins.js';
 import {
   VA_CONFIRMATION_PROJECTION_ID,
   VA_CONFIRMATION_API_KEY_PATTERN,
+  VA_CONFIRMATION_PRODUCTION_BASE_URL,
   VA_CONFIRMATION_SANDBOX_BASE_URL,
 } from '../identity/va-confirmation.js';
 import type { FingerprintKeyring } from '../identity/fingerprint-keys.js';
@@ -86,9 +87,10 @@ export type ChatAssistMode = (typeof CHAT_ASSIST_MODES)[number];
 export type IdVerificationMode = (typeof ID_VERIFICATION_MODES)[number];
 /**
  * VA Veteran Confirmation (suas-specs #72 R9.1, released in 0.10.0): `fixture` is LOCAL and TEST
- * only; `sandbox` is the VA sandbox, refused in PRODUCTION until D-035 settles.
+ * only; `sandbox` is the VA sandbox, refused in PRODUCTION until D-035 settles. `production`
+ * (R21.6, SUAS-specs 0.14.0) is VA production on early-access STAGING only.
  */
-export const VA_CONFIRMATION_MODES = ['disabled', 'fixture', 'sandbox'] as const;
+export const VA_CONFIRMATION_MODES = ['disabled', 'fixture', 'sandbox', 'production'] as const;
 export type VaConfirmationMode = (typeof VA_CONFIRMATION_MODES)[number];
 /**
  * Licence reader (suas-specs R10.1, released in 0.10.0; L9.1): `fixture` is LOCAL and TEST only,
@@ -103,6 +105,9 @@ export interface StagingFixturePrincipal {
   readonly userId: string;
 }
 
+/** An account VA production may serve (`SUAS_VA_PRODUCTION_ALLOWLIST`), same pair shape. */
+export type VaProductionPrincipal = StagingFixturePrincipal;
+
 /** One plain address: no whitespace, no `+` in the local part, a dotted domain. */
 const FIXTURE_MAILBOX_PATTERN = /^[^\s@+]+@[^\s@]+\.[^\s@]+$/;
 
@@ -112,12 +117,24 @@ export function parseStagingFixtureRegistry(value: string | undefined): {
   readonly principals: readonly StagingFixturePrincipal[];
   readonly issue: string | undefined;
 } {
+  return parsePrincipalPairs('SUAS_STAGING_FIXTURE_REGISTRY', value, 10);
+}
+
+/** `tenant-id:user-id` pairs, comma separated, at most `max` (the fixture registry's format). */
+function parsePrincipalPairs(
+  name: string,
+  value: string | undefined,
+  max: number,
+): {
+  readonly principals: readonly StagingFixturePrincipal[];
+  readonly issue: string | undefined;
+} {
   if (value === undefined) return { principals: [], issue: undefined };
   const entries = splitCsv(value);
-  if (entries.length > 10) {
+  if (entries.length > max) {
     return {
       principals: [],
-      issue: 'SUAS_STAGING_FIXTURE_REGISTRY must contain at most 10 principals.',
+      issue: `${name} must contain at most ${String(max)} principals.`,
     };
   }
   const principals: StagingFixturePrincipal[] = [];
@@ -132,7 +149,7 @@ export function parseStagingFixtureRegistry(value: string | undefined): {
     ) {
       return {
         principals: [],
-        issue: 'SUAS_STAGING_FIXTURE_REGISTRY entries must be tenant-id:user-id pairs.',
+        issue: `${name} entries must be tenant-id:user-id pairs.`,
       };
     }
     principals.push({ tenantId: tenantId.toLowerCase(), userId: userId.toLowerCase() });
@@ -374,6 +391,11 @@ const rawConfigSchema = z.object({
   // `sandbox` from inside the VPC (VA_CONFIRMATION_FLOW W9 item 4; name: R14.5 proposal,
   // SUAS-specs #100): the outside-VPC verify function holds the key and base URL.
   SUAS_VA_CONFIRMATION_RELAY_FUNCTION: optionalRaw,
+  // Security review of R21.6: VA production attempts per tenant and per account per rolling 24 h.
+  SUAS_VA_CONFIRMATION_DAILY_CAP: optionalRaw,
+  SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP: optionalRaw,
+  // The coordinator's ruling on the R21.6 review: the accounts VA production may serve.
+  SUAS_VA_PRODUCTION_ALLOWLIST: optionalRaw,
   // Server-side secret keying the HMAC fingerprints of personal data (owner review of #72:
   // not the session secret). Never echoed by config output.
   SUAS_FINGERPRINT_KEY: optionalRaw,
@@ -561,8 +583,14 @@ export interface SuasConfig {
     readonly mode: VaConfirmationMode;
     readonly baseUrl: string | undefined;
     readonly apiKey: string | undefined;
-    /** When set, `sandbox` calls VA through this outside-VPC verify function. */
+    /** When set, `sandbox` or `production` calls VA through this outside-VPC verify function. */
     readonly relayFunction: string | undefined;
+    /** VA production calls per tenant per rolling 24 hours (default 200); over it, 503. */
+    readonly dailyCap: number;
+    /** VA production calls per account per rolling 24 hours, any status (default 5); over it, 429. */
+    readonly accountDailyCap: number;
+    /** The only accounts `production` mode serves, until a possession factor exists. */
+    readonly productionAllowlist: readonly VaProductionPrincipal[];
   };
   readonly licenceReader: {
     readonly mode: LicenceReaderMode;
@@ -1031,16 +1059,27 @@ function validateVaConfirmation(
   }
   const relay = raw.SUAS_VA_CONFIRMATION_RELAY_FUNCTION;
   if (relay !== undefined) {
-    if (mode !== 'sandbox') {
+    if (mode !== 'sandbox' && mode !== 'production') {
       issue(
-        'SUAS_VA_CONFIRMATION_RELAY_FUNCTION is allowed only with SUAS_VA_CONFIRMATION_MODE=sandbox.',
+        'SUAS_VA_CONFIRMATION_RELAY_FUNCTION is allowed only with SUAS_VA_CONFIRMATION_MODE=sandbox or production.',
       );
     }
     if (!LAMBDA_FUNCTION_PATTERN.test(relay)) {
       issue('SUAS_VA_CONFIRMATION_RELAY_FUNCTION must be a Lambda function name or ARN.');
     }
   }
+  if (mode === 'production') {
+    validateVaProduction(raw, environment, issue);
+    return;
+  }
   if (mode !== 'sandbox') return;
+
+  // R21.6: early-access STAGING holds real people, so the synthetic-only sandbox is refused there.
+  if (environment === 'STAGING' && raw.SUAS_EARLY_ACCESS === 'enabled') {
+    issue(
+      'SUAS_VA_CONFIRMATION_MODE=sandbox is refused with SUAS_EARLY_ACCESS=enabled (R21.6); use disabled or production.',
+    );
+  }
 
   if (environment === 'PRODUCTION') {
     issue(
@@ -1080,6 +1119,52 @@ function validateVaConfirmation(
     issue('SUAS_VA_CONFIRMATION_API_KEY is required when SUAS_VA_CONFIRMATION_MODE=sandbox.');
   } else if (!VA_CONFIRMATION_API_KEY_PATTERN.test(key)) {
     issue('SUAS_VA_CONFIRMATION_API_KEY is malformed: printable characters only, no spaces.');
+  }
+}
+
+const parseVaProductionAllowlist = (value: string | undefined) =>
+  parsePrincipalPairs('SUAS_VA_PRODUCTION_ALLOWLIST', value, 50);
+
+/**
+ * `production` (R21.6, SUAS-specs 0.14.0): early-access STAGING only, and only through the verify
+ * function, which alone holds the production key. The API names the exact production base URL.
+ */
+function validateVaProduction(
+  raw: z.output<typeof rawConfigSchema>,
+  environment: EnvironmentClass,
+  issue: (message: string) => void,
+): void {
+  if (environment === 'PRODUCTION') {
+    issue(
+      'SUAS_VA_CONFIRMATION_MODE=production is forbidden in PRODUCTION; PRODUCTION allows disabled only.',
+    );
+  } else if (environment !== 'STAGING' || raw.SUAS_EARLY_ACCESS !== 'enabled') {
+    issue(
+      'SUAS_VA_CONFIRMATION_MODE=production is allowed only on STAGING with SUAS_EARLY_ACCESS=enabled (R21.6).',
+    );
+  }
+  // Until a possession factor exists, a knowledge-based lookup is open only to listed accounts.
+  const allowlist = parseVaProductionAllowlist(raw.SUAS_VA_PRODUCTION_ALLOWLIST);
+  if (allowlist.issue !== undefined) {
+    issue(allowlist.issue);
+  } else if (allowlist.principals.length === 0) {
+    issue(
+      'VA production needs SUAS_VA_PRODUCTION_ALLOWLIST until a possession factor exists (R21.6).',
+    );
+  }
+  if (raw.SUAS_VA_CONFIRMATION_BASE_URL !== VA_CONFIRMATION_PRODUCTION_BASE_URL) {
+    issue(
+      `SUAS_VA_CONFIRMATION_BASE_URL must be exactly ${VA_CONFIRMATION_PRODUCTION_BASE_URL} when SUAS_VA_CONFIRMATION_MODE=production.`,
+    );
+  }
+  if (raw.SUAS_VA_CONFIRMATION_RELAY_FUNCTION === undefined) {
+    issue(
+      'SUAS_VA_CONFIRMATION_MODE=production requires SUAS_VA_CONFIRMATION_RELAY_FUNCTION; only the verify function holds the production key.',
+    );
+  } else if (raw.SUAS_VA_CONFIRMATION_API_KEY !== undefined) {
+    issue(
+      'SUAS_VA_CONFIRMATION_API_KEY must not be set with SUAS_VA_CONFIRMATION_RELAY_FUNCTION; the verify function holds it.',
+    );
   }
 }
 
@@ -1127,6 +1212,10 @@ function validateLicenceReader(
     issue(
       `SUAS_LICENCE_READER_MODE=scry is allowed only in LOCAL and STAGING, not ${environment}.`,
     );
+  }
+  // R21.6: early-access STAGING keeps the reader disabled; synthetic licences are LOCAL/TEST only.
+  if (mode === 'scry' && environment === 'STAGING' && raw.SUAS_EARLY_ACCESS === 'enabled') {
+    issue('SUAS_LICENCE_READER_MODE=scry is refused with SUAS_EARLY_ACCESS=enabled (R21.6).');
   }
   if (mode === 'scry' && environment === 'STAGING' && iin === undefined) {
     issue('SUAS_LICENCE_SYNTHETIC_IIN is required when SUAS_LICENCE_READER_MODE=scry in STAGING.');
@@ -1339,6 +1428,11 @@ export const configSchema = rawConfigSchema.superRefine((raw, ctx) => {
     });
   }
   if (vaSandboxEnabled) {
+    if (environment === 'STAGING' && raw.SUAS_EARLY_ACCESS === 'enabled')
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'SUAS_VA_SANDBOX_OAUTH_ENABLED is refused with SUAS_EARLY_ACCESS=enabled (R21.6).',
+      });
     if (environment === 'PRODUCTION')
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -1737,6 +1831,21 @@ export function shapeConfig(
       baseUrl: raw.SUAS_VA_CONFIRMATION_BASE_URL,
       apiKey: raw.SUAS_VA_CONFIRMATION_API_KEY,
       relayFunction: raw.SUAS_VA_CONFIRMATION_RELAY_FUNCTION,
+      dailyCap: parsePositiveInt(
+        'SUAS_VA_CONFIRMATION_DAILY_CAP',
+        raw.SUAS_VA_CONFIRMATION_DAILY_CAP,
+        200,
+        EARLY_ACCESS_LIMIT_BOUNDS,
+        ctx,
+      ),
+      productionAllowlist: parseVaProductionAllowlist(raw.SUAS_VA_PRODUCTION_ALLOWLIST).principals,
+      accountDailyCap: parsePositiveInt(
+        'SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP',
+        raw.SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP,
+        5,
+        EARLY_ACCESS_LIMIT_BOUNDS,
+        ctx,
+      ),
     },
     licenceReader: {
       mode: raw.SUAS_LICENCE_READER_MODE,

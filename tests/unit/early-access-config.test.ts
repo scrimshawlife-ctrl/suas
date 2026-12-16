@@ -100,6 +100,35 @@ describe('SUAS_EARLY_ACCESS startup validation', () => {
     ).rejects.toThrow('SUAS_PUBLIC_DEMO was renamed to SUAS_EARLY_ACCESS (R21.2)');
   });
 
+  // R21.6 (SUAS-specs 0.14.0): early-access STAGING runs no VA sandbox and no licence reader.
+  it('refuses the VA sandbox, the VA sandbox OAuth and the Scry reader, naming R21.6', () => {
+    const early = { SUAS_ENV: 'STAGING', SUAS_EARLY_ACCESS: 'enabled' };
+    const sandbox = {
+      SUAS_VA_CONFIRMATION_MODE: 'sandbox',
+      SUAS_VA_CONFIRMATION_RELAY_FUNCTION: 'suas-va-verify',
+      SUAS_AWS_REGION: 'us-west-2',
+    };
+    const scry = {
+      SUAS_LICENCE_READER_MODE: 'scry',
+      SUAS_OBJECT_STORAGE_MODE: 'fake',
+      SUAS_LICENCE_SYNTHETIC_IIN: '999999',
+    };
+    expect(issuesFor(validEnv({ ...early, ...sandbox }))).toContain(
+      'SUAS_VA_CONFIRMATION_MODE=sandbox is refused with SUAS_EARLY_ACCESS=enabled (R21.6)',
+    );
+    expect(issuesFor(validEnv({ ...early, ...scry }))).toContain(
+      'SUAS_LICENCE_READER_MODE=scry is refused with SUAS_EARLY_ACCESS=enabled (R21.6)',
+    );
+    expect(issuesFor(validEnv({ ...early, SUAS_VA_SANDBOX_OAUTH_ENABLED: 'true' }))).toContain(
+      'SUAS_VA_SANDBOX_OAUTH_ENABLED is refused with SUAS_EARLY_ACCESS=enabled (R21.6)',
+    );
+    // Synthetic STAGING without early access keeps the sandbox and the reader.
+    expect(loadConfig(validEnv({ SUAS_ENV: 'STAGING', ...sandbox })).vaConfirmation.mode).toBe(
+      'sandbox',
+    );
+    expect(loadConfig(validEnv({ SUAS_ENV: 'STAGING', ...scry })).licenceReader.mode).toBe('scry');
+  });
+
   it('refuses a value other than enabled or disabled', () => {
     expect(issuesFor(validEnv({ SUAS_ENV: 'STAGING', SUAS_EARLY_ACCESS: 'true' }))).toContain(
       'SUAS_EARLY_ACCESS must be exactly "enabled" or "disabled" when set.',

@@ -21,6 +21,13 @@ export const VA_CONFIRMATION_CONTRACT_VERSION = 'va-veteran-confirmation-v1' as 
 export const VA_CONFIRMATION_SANDBOX_BASE_URL =
   'https://sandbox-api.va.gov/services/veteran-confirmation/v1';
 
+/**
+ * The only base URL `production` mode accepts (R21.6, SUAS-specs 0.14.0; VA's published OpenAPI,
+ * read 2026-12-15). Same `POST /status`, `apikey` header and shapes as the sandbox.
+ */
+export const VA_CONFIRMATION_PRODUCTION_BASE_URL =
+  'https://api.va.gov/services/veteran-confirmation/v1';
+
 /** A well-formed sandbox key (W9 item 1): printable ASCII, no spaces. */
 export const VA_CONFIRMATION_API_KEY_PATTERN = /^[\x21-\x7E]+$/;
 
@@ -38,8 +45,11 @@ export const VA_CONFIRMATION_FAILURE_CLASSES = [
 ] as const;
 export type VaConfirmationFailureClass = (typeof VA_CONFIRMATION_FAILURE_CLASSES)[number];
 
-/** `NONE` is the no-network fixture. PRODUCTION stays refused until D-035 settles. */
-export type VaProviderEnvironment = 'NONE' | 'SANDBOX' | 'PRODUCTION';
+/** A VA environment SUAS calls; PRODUCTION is early-access STAGING only (R21.6). */
+export type VaEnvironment = 'SANDBOX' | 'PRODUCTION';
+
+/** `NONE` is the no-network fixture. */
+export type VaProviderEnvironment = 'NONE' | VaEnvironment;
 
 // VA's request patterns (OpenAPI read 2026-11-10). The length bound is SUAS-side input
 // hygiene, not a VA rule.
