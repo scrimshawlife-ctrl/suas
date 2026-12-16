@@ -208,6 +208,30 @@ export async function setUserStatus(
   return toUser(row);
 }
 
+/** The fields of a live account that a locked VA attempt reads. */
+export interface ActiveUser {
+  readonly display_name: string | null;
+  readonly email: string | null;
+}
+
+/**
+ * Share-locks the account row unless it is deleted, so a delete waits for the caller's transaction
+ * and an insert that waited behind a delete sees it gone (deletion review). Undefined if deleted.
+ */
+export async function lockActiveUser(
+  db: Queryable,
+  tenantId: string,
+  userId: string,
+): Promise<ActiveUser | undefined> {
+  const result = await db.query<ActiveUser>(
+    `SELECT display_name, email FROM users
+      WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL
+      FOR SHARE`,
+    [tenantId, userId],
+  );
+  return result.rows[0];
+}
+
 export async function softDeleteUser(
   db: Queryable,
   tenantId: string,

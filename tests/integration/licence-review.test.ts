@@ -9,7 +9,13 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config/index.js';
-import { createUser, identityHash, type FingerprintKeyring } from '../../src/identity/index.js';
+import { UnauthenticatedError } from '../../src/authz/policy.js';
+import {
+  createUser,
+  identityHash,
+  softDeleteUser,
+  type FingerprintKeyring,
+} from '../../src/identity/index.js';
 import {
   LICENCE_FIXTURE_IDENTITY,
   LICENCE_FIXTURE_WIDTHS,
@@ -271,6 +277,19 @@ describe('licence path offer (L1)', () => {
         images: () => images(),
       }),
     ).rejects.toBeInstanceOf(VeteranConfirmationUnavailableError);
+  });
+});
+
+// Account-deletion review: a send that waited behind a delete's row lock writes no review.
+describe('a deleted account', () => {
+  it('stores no review and answers UNAUTHENTICATED', async () => {
+    const person = await veteran();
+    await softDeleteUser(pool, tenantId, person.userId);
+    await expect(submit(person.userId)).rejects.toBeInstanceOf(UnauthenticatedError);
+    const reviews = await pool.query(`SELECT 1 FROM veteran_licence_reviews WHERE user_id = $1`, [
+      person.userId,
+    ]);
+    expect(reviews.rowCount).toBe(0);
   });
 });
 

@@ -1,8 +1,9 @@
 /**
  * R16.1, R16.2 (released in SUAS-specs 0.11.0; owner review on #363), R21.2–R21.3 (SUAS-specs
  * 0.14.0): STAGING early access sign-up. Anyone may sign up, with no acknowledgement, daily caps
- * bound sends without changing the answer (D-056), registered fixture users keep working, and only they reach VA confirmation
- * and the licence review.
+ * bound sends without changing the answer (D-056), registered fixture users keep working, and only
+ * they reach the licence review, the VA sandbox OAuth and non-production VA confirmation. R21.6:
+ * production VA confirmation serves its allowlist instead.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,11 @@ import { stagingAccessFromConfig } from '../../src/auth/staging-access.js';
 import type { EarlyAccessLimits } from '../../src/config/index.js';
 import { LICENCE_BODY_LIMIT_BYTES } from '../../src/http/routes/licence-reviews.js';
 import { createServer } from '../../src/http/server.js';
-import { FixtureVeteranConfirmation, VA_NOTICE_V1 } from '../../src/identity/index.js';
+import {
+  FixtureVeteranConfirmation,
+  VA_NOTICE_V1,
+  type VeteranConfirmationPort,
+} from '../../src/identity/index.js';
 import { FixtureLicenceReader } from '../../src/identity/licence-reader-fixture.js';
 import { createSession } from '../../src/auth/index.js';
 import { createUser } from '../../src/identity/users.js';
@@ -385,22 +390,45 @@ describe('STAGING early access auth route guards', () => {
 
 // Owner review on #363: the VA sandbox stays fixture-only with early access; self-attestation does not.
 describe('STAGING early access VA confirmation', () => {
-  const confirm = async (userId: string, dropAccess = false) => {
+  // The port's label picks the gate: production uses its allowlist, every other mode the fixtures.
+  const labelled = (providerEnvironment: 'SANDBOX' | 'PRODUCTION') => {
+    const fixture = new FixtureVeteranConfirmation();
+    return {
+      implementation: 'test',
+      providerEnvironment,
+      confirm: fixture.confirm.bind(fixture),
+    };
+  };
+  const confirm = async (
+    userId: string,
+    options: {
+      dropAccess?: boolean;
+      port?: VeteranConfirmationPort | null;
+      allowlist?: Array<{ tenantId: string; userId: string }>;
+    } = {},
+  ) => {
     const session = await createSession(appPool(app), TEST_SESSION_SECRET, {
       tenantId: SIGN_UP_TENANT,
       userId,
     });
+    const port = options.port === undefined ? new FixtureVeteranConfirmation() : options.port;
     const server = createServer({
-      config: app.config,
+      config: {
+        ...app.config,
+        vaConfirmation: {
+          ...app.config.vaConfirmation,
+          productionAllowlist: options.allowlist ?? [],
+        },
+      },
       buildInfo: () => app.buildInfo,
       pool: appPool(app),
       challengeDelivery: app.challengeDelivery,
       mfa: app.mfa,
-      veteranConfirmation: new FixtureVeteranConfirmation(),
+      ...(port === null ? {} : { veteranConfirmation: port }),
       logger: false,
     });
     // Runs after the server's own hook, so the route sees a request without staging access.
-    if (dropAccess) {
+    if (options.dropAccess === true) {
       server.addHook('onRequest', (request, _reply, done) => {
         delete request.stagingAccess;
         done();
@@ -425,24 +453,40 @@ describe('STAGING early access VA confirmation', () => {
     await server.close();
     return response;
   };
+  const newPublicUser = () =>
+    createUser(appPool(app), { tenantId: SIGN_UP_TENANT, email: newAddress(), status: 'ACTIVE' });
 
-  it('refuses a demo account with 503 and lets a registered fixture user through', async () => {
-    const demoUser = await createUser(appPool(app), {
-      tenantId: SIGN_UP_TENANT,
-      email: newAddress(),
-      status: 'ACTIVE',
-    });
-    const refused = await confirm(demoUser.userId);
-    expect(refused.statusCode).toBe(503);
-    expect(refused.json().error.code).toBe('ID_VERIFICATION_UNAVAILABLE');
-    const fixture = await confirm(FIXTURE_USER);
+  // R16.5(a) stays for every mode but production: with VA off or a sandbox port, a public account
+  // gets 503 and a registered fixture user passes the gate.
+  it('keeps the fixture gate outside production mode', async () => {
+    const publicUser = await newPublicUser();
+    for (const port of [null, labelled('SANDBOX')]) {
+      const refused = await confirm(publicUser.userId, { port });
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json().error.code).toBe('ID_VERIFICATION_UNAVAILABLE');
+    }
+    const fixture = await confirm(FIXTURE_USER, { port: labelled('SANDBOX') });
     expect(fixture.statusCode).toBe(409);
     expect(fixture.json().error.code).toBe('VA_NAME_MISMATCH');
   });
 
+  // R21.6 and the coordinator's ruling: production replaces the fixture gate with its allowlist.
+  it('in production mode, lets an allowlisted account through and answers any other 503', async () => {
+    const listed = await newPublicUser();
+    const allowlist = [{ tenantId: SIGN_UP_TENANT.toLowerCase(), userId: listed.userId }];
+    const allowed = await confirm(listed.userId, { port: labelled('PRODUCTION'), allowlist });
+    expect(allowed.statusCode).toBe(409);
+    expect(allowed.json().error.code).toBe('VA_NAME_MISMATCH');
+    for (const userId of [(await newPublicUser()).userId, FIXTURE_USER]) {
+      const refused = await confirm(userId, { port: labelled('PRODUCTION'), allowlist });
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json().error.code).toBe('ID_VERIFICATION_UNAVAILABLE');
+    }
+  });
+
   // R16.5 (contributor's call, D-065): a request the server did not mark fails closed.
   it('refuses even a fixture user when the request carries no staging access', async () => {
-    const refused = await confirm(FIXTURE_USER, true);
+    const refused = await confirm(FIXTURE_USER, { dropAccess: true });
     expect(refused.statusCode).toBe(401);
     expect(refused.json().error.code).toBe('UNAUTHENTICATED');
   });
