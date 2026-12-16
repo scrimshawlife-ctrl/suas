@@ -485,6 +485,11 @@ function registerVeteranArea(app: FastifyInstance, { deps, pool }: SignedInArea)
     pool,
     sessionSecret: deps.config.sessionSecret,
     fingerprintKeys: deps.config.fingerprintKeys,
+    vaProductionLimits: {
+      tenantDailyCap: deps.config.vaConfirmation.dailyCap,
+      accountDailyCap: deps.config.vaConfirmation.accountDailyCap,
+    },
+    vaProductionAllowlist: deps.config.vaConfirmation.productionAllowlist,
     ...(deps.veteranConfirmation !== undefined
       ? { veteranConfirmation: deps.veteranConfirmation }
       : {}),

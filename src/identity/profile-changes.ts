@@ -14,6 +14,8 @@ interface ProfileChangeInput {
   readonly tenantId: string;
   readonly userId: string;
   readonly correlationId?: string;
+  /** Runs first in the change's transaction; throwing refuses the change (a lock, a guard). */
+  readonly before?: (tx: Queryable) => Promise<void>;
 }
 
 const AUDIT = {
@@ -28,6 +30,7 @@ async function changeProfileField(
   write: (tx: Queryable) => Promise<User | undefined>,
 ): Promise<User | undefined> {
   return withTransaction(pool, async (tx) => {
+    await input.before?.(tx);
     // Locks the row so the before/after comparison sees no concurrent write.
     const before = await tx.query<{ value: string | null }>(
       `SELECT ${field} AS value FROM users

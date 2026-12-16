@@ -349,7 +349,7 @@ async function earlyAccessCapReached(
 /** Domains whose mailbox ignores dots in the local part and share one namespace. */
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
 
-function canonicalAddressSubject(address: string): string {
+export function canonicalAddressSubject(address: string): string {
   const normalized = address.trim().toLowerCase();
   const at = normalized.lastIndexOf('@');
   if (at < 0) return normalized;
