@@ -56,16 +56,17 @@ describe('network', () => {
     const byService = Object.fromEntries(
       endpoints.map((p) => [
         JSON.stringify(p?.ServiceName).replace(
-          /.*(bedrock-runtime|email|execute-api|lambda|s3).*/,
+          /.*(bedrock-runtime|email|execute-api|lambda|secretsmanager|s3).*/,
           '$1',
         ),
         p,
       ]),
     );
-    // Lambda, to invoke the email relay (suas #305). No SES endpoint.
-    expect(Object.keys(byService).sort()).toEqual(['lambda', 's3']);
+    // Lambda, to invoke the email relay (suas #305); Secrets Manager, for the runtime secrets
+    // (R21.9). No SES endpoint.
+    expect(Object.keys(byService).sort()).toEqual(['lambda', 's3', 'secretsmanager']);
     expect(byService.s3?.VpcEndpointType).toBe('Gateway');
-    for (const name of ['lambda']) {
+    for (const name of ['lambda', 'secretsmanager']) {
       expect(byService[name]?.VpcEndpointType).toBe('Interface');
       expect(byService[name]?.PrivateDnsEnabled).toBe(true);
       // R14.1 proposal: one zone, the first isolated subnet; private DNS serves both zones.
@@ -73,6 +74,64 @@ describe('network', () => {
         { Ref: expect.stringMatching(/^VpcisolatedSubnet1Subnet/) },
       ]);
     }
+  });
+
+  // Security review of R21.9: without a policy the endpoint would serve any Secrets Manager call,
+  // including on another account's secrets. It serves only reads of the stack's own five secrets.
+  it('limits the Secrets Manager endpoint to reading the functions own secrets in this account', () => {
+    const [endpoint] = ofType(s.backend, 'AWS::EC2::VPCEndpoint').filter(([, r]) =>
+      JSON.stringify(r.Properties?.ServiceName).includes('secretsmanager'),
+    );
+    const statements = endpoint?.[1].Properties?.PolicyDocument?.Statement as Array<
+      Record<string, any>
+    >;
+    expect(statements).toHaveLength(1);
+    const [statement] = statements;
+    expect(statement).toMatchObject({
+      Effect: 'Allow',
+      Principal: { AWS: '*' },
+      Action: 'secretsmanager:GetSecretValue',
+      Condition: {
+        StringEquals: {
+          'aws:PrincipalAccount': { Ref: 'AWS::AccountId' },
+          'aws:ResourceAccount': { Ref: 'AWS::AccountId' },
+        },
+      },
+    });
+    const secretIds = ofType(s.backend, 'AWS::SecretsManager::Secret')
+      .map(([id]) => id)
+      .filter((id) => !id.startsWith('EmailRelayApiKey'));
+    const attachment = ofType(s.backend, 'AWS::SecretsManager::SecretTargetAttachment')[0]?.[0];
+    const expected = secretIds
+      .map((id) => (id.startsWith('SuasStagingBackendDatabaseSecret') ? String(attachment) : id))
+      .sort();
+    const refs = [statement?.Resource].flat().map((r: { Ref: string }) => r.Ref);
+    expect(refs.sort()).toEqual(expected);
+    expect(refs).toHaveLength(5);
+    // Only the three in-VPC function roles may use it.
+    const roles = ofType(s.backend, 'AWS::Lambda::Function')
+      .filter(([, fn]) => fn.Properties?.VpcConfig !== undefined)
+      .map(([, fn]) => fn.Properties?.Role)
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    const principals = [statement?.Condition?.ArnEquals?.['aws:PrincipalArn']]
+      .flat()
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    expect(principals).toEqual(roles);
+    expect(roles).toHaveLength(3);
+    // The Lambda endpoint keeps its default policy.
+    const lambdaEndpoint = ofType(s.backend, 'AWS::EC2::VPCEndpoint').find(([, r]) =>
+      JSON.stringify(r.Properties?.ServiceName).includes('lambda'),
+    );
+    expect(lambdaEndpoint?.[1].Properties?.PolicyDocument).toBeUndefined();
+    // Only the two in-VPC function groups may reach the endpoints.
+    const endpointIngress = ofType(s.backend, 'AWS::EC2::SecurityGroupIngress')
+      .map(([, r]) => r.Properties)
+      .filter((rule) => JSON.stringify(rule?.GroupId).includes('EndpointSg'))
+      .map((rule) =>
+        JSON.stringify(rule?.SourceSecurityGroupId).replace(/.*"(\w+Sg)[0-9A-F]{8}".*/, '$1'),
+      )
+      .sort();
+    expect(endpointIngress).toEqual(['LambdaSg', 'MigrateSg']);
   });
 
   it('allows only Lambda and migrate to RDS on 5432, and HTTPS to endpoints', () => {
@@ -379,12 +438,91 @@ describe('functions', () => {
     });
   });
 
-  it('keeps secrets out of the template as dynamic references', () => {
+  // R21.9(a) (SUAS-specs 0.14.0): secrets are read at run time, so no function environment holds
+  // a value or a dynamic reference CloudFormation would resolve into one.
+  it('puts only secret ARNs in every Lambda environment, never a value or dynamic reference', () => {
+    // The default layout, and early access with the inference relay (the launch layout).
+    const launch = synthesize({ earlyAccess: 'true', ...BEDROCK_CONTEXT }).backend;
+    for (const backend of [s.backend, launch]) {
+      for (const [id, fn] of ofType(backend, 'AWS::Lambda::Function')) {
+        const variables = (fn.Properties?.Environment?.Variables ?? {}) as Record<string, unknown>;
+        expect(JSON.stringify(variables), id).not.toContain('{{resolve:');
+        for (const name of ['SUAS_SESSION_SECRET', 'SUAS_FINGERPRINT_KEY', 'SUAS_SCRY_API_TOKEN']) {
+          expect(variables, id).not.toHaveProperty(name);
+        }
+        if (variables.DATABASE_URL !== undefined) {
+          expect(JSON.stringify(variables.DATABASE_URL), id).not.toContain('@');
+        }
+      }
+    }
+    const admin = ofType(s.backend, 'AWS::SecretsManager::Secret').find(([id]) =>
+      id.startsWith('SuasStagingBackendDatabaseSecret'),
+    )?.[0];
+    const app = ofType(s.backend, 'AWS::SecretsManager::Secret').find(([id]) =>
+      id.startsWith('AppDatabaseSecret'),
+    )?.[0];
+    // R21.9(b): the API and worker log in as suas_app; migrate keeps the admin login.
     for (const [, fn] of functions()) {
       const variables = fn.Properties?.Environment.Variables as Record<string, unknown>;
-      for (const name of ['SUAS_SESSION_SECRET', 'DATABASE_URL']) {
-        expect(JSON.stringify(variables[name])).toContain('{{resolve:secretsmanager:');
-      }
+      const migrate = fn.Properties?.Handler === 'migrate.handler';
+      expect(JSON.stringify(variables.SUAS_DATABASE_SECRET_ID)).toContain(
+        String(migrate ? 'DatabaseSecretAttachment' : app),
+      );
+      expect(variables.SUAS_APP_DATABASE_SECRET_ID).toEqual(migrate ? { Ref: app } : undefined);
+      expect(JSON.stringify(variables.SUAS_SESSION_SECRET_ID)).toContain('SessionSecret');
+    }
+    expect(admin).toBeDefined();
+  });
+
+  it('generates the suas_app login like the admin one, with a URL-safe password', () => {
+    const secrets = ofType(s.backend, 'AWS::SecretsManager::Secret');
+    const generated = (prefix: string) =>
+      secrets.find(([id]) => id.startsWith(prefix))?.[1].Properties?.GenerateSecretString;
+    const app = generated('AppDatabaseSecret');
+    expect(JSON.parse(app.SecretStringTemplate)).toEqual({ username: 'suas_app' });
+    expect(app.GenerateStringKey).toBe('password');
+    // Same exclusions as the admin secret, which keep `-` and `_` so generation succeeds.
+    expect(app.ExcludeCharacters).toBe(
+      generated('SuasStagingBackendDatabaseSecret').ExcludeCharacters,
+    );
+  });
+
+  it('lets each function read exactly the secrets it is given, with GetSecretValue only', () => {
+    const secretIdOf = (prefix: string) =>
+      ofType(s.backend, 'AWS::SecretsManager::Secret').find(([id]) => id.startsWith(prefix))?.[0];
+    const admin = 'DatabaseSecretAttachment';
+    const expected: Record<string, string[]> = {
+      'run.sh': ['AppDatabaseSecret', 'SessionSecret', 'FingerprintKeySecret'],
+      'job-worker.handler': [
+        'AppDatabaseSecret',
+        'SessionSecret',
+        'FingerprintKeySecret',
+        'ScryApiTokenSecret',
+      ],
+      'migrate.handler': [admin, 'AppDatabaseSecret', 'SessionSecret'],
+    };
+    for (const [, fn] of functions()) {
+      const handler = String(fn.Properties?.Handler);
+      const roleId = (fn.Properties?.Role as { 'Fn::GetAtt': [string, string] })['Fn::GetAtt'][0];
+      const statements = ofType(s.backend, 'AWS::IAM::Policy')
+        .filter(([, p]) => JSON.stringify(p.Properties?.Roles).includes(`"${roleId}"`))
+        .flatMap(
+          ([, p]) =>
+            p.Properties?.PolicyDocument.Statement as Array<{ Action: unknown; Resource: unknown }>,
+        )
+        .filter((st) => JSON.stringify(st.Action).includes('secretsmanager:'));
+      expect(statements, handler).toHaveLength(1);
+      expect(statements[0]?.Action, handler).toBe('secretsmanager:GetSecretValue');
+      const refs = [statements[0]?.Resource]
+        .flat()
+        .map((r) => String((r as { Ref: string }).Ref))
+        .sort();
+      const wanted = (expected[handler] ?? []).map((prefix) =>
+        prefix === admin
+          ? String(ofType(s.backend, 'AWS::SecretsManager::SecretTargetAttachment')[0]?.[0])
+          : String(secretIdOf(prefix)),
+      );
+      expect(refs, handler).toEqual(wanted.sort());
     }
   });
 
@@ -754,8 +892,8 @@ describe('licence review', () => {
       .flatMap(([, p]) => p.Properties?.PolicyDocument.Statement as Statement[])
       .filter((st) => [st.Action].flat().some((a) => a.startsWith('s3:')));
   };
-  // The secret reaches exactly `holders`, only as a dynamic reference under `variable`, and
-  // no role can read it at run time (CloudFormation resolves it at deploy).
+  // The secret reaches exactly `holders`, only as its ARN under `<variable>_SECRET_ID`, and only
+  // their roles may read it at run time (R21.9).
   const expectSecretOnlyIn = (variable: string, holders: string[]): void => {
     const ids = ofType(s.backend, 'AWS::SecretsManager::Secret')
       .filter(([, r]) => String(r.Properties?.Description).startsWith(`${variable}:`))
@@ -767,13 +905,16 @@ describe('licence review', () => {
     for (const [handler, variables] of Object.entries(envs)) {
       expect(JSON.stringify(variables).includes(id), handler).toBe(holders.includes(handler));
       if (!holders.includes(handler)) continue;
-      const value = JSON.stringify(variables[variable]);
-      expect(value, handler).toContain('{{resolve:secretsmanager:');
-      expect(value, handler).toContain(id);
+      expect(variables[`${variable}_SECRET_ID`], handler).toEqual({ Ref: id });
+      expect(variables, handler).not.toHaveProperty(variable);
     }
-    for (const [, policy] of ofType(s.backend, 'AWS::IAM::Policy')) {
-      expect(JSON.stringify(policy.Properties?.PolicyDocument)).not.toContain(id);
-    }
+    const holderRoles = ofType(s.backend, 'AWS::Lambda::Function')
+      .filter(([, r]) => holders.includes(String(r.Properties?.Handler)))
+      .map(([, r]) => (r.Properties?.Role as { 'Fn::GetAtt': [string, string] })['Fn::GetAtt'][0]);
+    const readers = ofType(s.backend, 'AWS::IAM::Policy')
+      .filter(([, p]) => JSON.stringify(p.Properties?.PolicyDocument).includes(`"${id}"`))
+      .flatMap(([, p]) => (p.Properties?.Roles as Array<{ Ref: string }>).map((r) => r.Ref));
+    expect(readers.sort()).toEqual([...holderRoles].sort());
   };
 
   it('keeps no copies: the image bucket has no versioning or replication, and no AWS Backup', () => {

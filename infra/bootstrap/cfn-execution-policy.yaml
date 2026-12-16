@@ -352,6 +352,7 @@ Resources:
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:ScryApiTokenSecret97DE29A4-*
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:EmailRelayApiKey3F45549A-*
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:SuasStagingBackendDatabaseS-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:AppDatabaseSecret8F772B62-*
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:VaVerifyApiKey1D586D74-*
             Condition:
               StringEquals:
@@ -709,6 +710,25 @@ Resources:
             Resource:
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:EmailRelayApiKey3F45549A-*
               - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:suas/staging/*
+            Condition:
+              StringEquals:
+                aws:ResourceAccount:
+                  Ref: AWS::AccountId
+                aws:RequestedRegion:
+                  - Ref: StagingRegion
+                  - us-east-1
+          # R21.9 (SUAS-specs 0.14.0): the in-VPC functions read their secrets at startup. A ceiling
+          # only: each role's own policy names exactly the secrets it may read.
+          - Sid: RuntimeSecretsInVpc
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource:
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:SessionSecretC41FBD23-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:FingerprintKeySecret361CDBB-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:ScryApiTokenSecret97DE29A4-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:SuasStagingBackendDatabaseS-*
+              - Fn::Sub: arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:AppDatabaseSecret8F772B62-*
             Condition:
               StringEquals:
                 aws:ResourceAccount:

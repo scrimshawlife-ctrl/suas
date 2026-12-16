@@ -1,8 +1,8 @@
 /**
- * The STAGING backend (synthetic data only): network, database, the API, the scheduled
- * job worker, the migrate function, the email relay, and the assets bucket. Inference is off unless
- * `-c modelInference=bedrock` adds the inference relay and its guardrail (R17.1/R17.3, released
- * in 0.11.0). Chat push stays off (R6.12 is not accepted).
+ * The STAGING backend (synthetic, or early access with real users under R21.1): network,
+ * database, the API, the scheduled job worker, the migrate function, the email relay, and the
+ * assets bucket. Inference is off unless `-c modelInference=bedrock` adds the inference relay and
+ * its guardrail (R17.1/R17.3, released in 0.11.0). Chat push stays off (R6.12 is not accepted).
  *
  * Design rules (user decisions of 2026-11-05):
  *  - The VPC has isolated subnets only. There is no NAT gateway and no internet gateway
@@ -11,9 +11,9 @@
  *  - Every in-VPC Lambda connects to the RDS instance endpoint directly with verified TLS; the
  *    Lambda interface endpoint sits in one zone. Lean synthetic STAGING (R14.1 proposal);
  *    infra/README.md "Before production" restores RDS Proxy and a multi-AZ endpoint.
- *  - Secrets live in Secrets Manager. The application reads configuration from environment
- *    variables only, so each secret is injected as a CloudFormation dynamic reference that
- *    CloudFormation resolves at deploy time; the template never contains the value.
+ *  - Secrets live in Secrets Manager. R21.9 (SUAS-specs 0.14.0): a function's environment holds
+ *    only secret ARNs (`*_SECRET_ID`); the code reads the values at startup
+ *    (src/aws/runtime-secrets.ts), and each role may read exactly the secrets it is given.
  */
 
 import { createHash } from 'node:crypto';
@@ -49,6 +49,7 @@ import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
+import { APP_DATABASE_ROLE } from '../../src/db/app-role.js';
 import { EXPECTED_SCHEMA_VERSION } from '../../src/db/schema-version.js';
 import { RELEASE_MANIFEST, SPEC_VERSION } from '../../src/release/pins.js';
 import type { EnvironmentConfig } from './config.js';
@@ -90,6 +91,9 @@ const INFERENCE_RELAY_RESERVED_CONCURRENCY = 10;
 // checked against the limit the instance really has. A static parameter: changing it needs a reboot.
 const DB_MAX_CONNECTIONS = 80;
 const DB_CONNECTIONS_ALARM = 70;
+// URL-safe, so a password can sit inside DATABASE_URL unescaped. Keeps `-` and `_`: Secrets
+// Manager needs one punctuation character it may use, or generation fails.
+const DB_PASSWORD_EXCLUDED_CHARACTERS = '"%+~`#$&*()|[]{}:;<>?!\'/@\\=,^. ';
 
 type Env = Record<string, string>;
 
@@ -166,27 +170,36 @@ export class BackendStack extends Stack {
       ec2.Port.tcp(443),
       'AWS APIs via VPC endpoints',
     );
+    // R21.9: migrate reads its secrets too. Only to the endpoint group; IAM limits it to them.
+    endpointSg.connections.allowFrom(migrateSg, ec2.Port.tcp(443), 'Migrate to VPC endpoints');
+    migrateSg.connections.allowTo(endpointSg, ec2.Port.tcp(443), 'Migrate to VPC endpoints');
 
     vpc.addGatewayEndpoint('S3Endpoint', { service: ec2.GatewayVpcEndpointAwsService.S3 });
     // One interface endpoint per AWS service the code calls (see README for the source files).
     // Lambda only, to invoke the email relay (suas #305) and, with vaSandbox, the VA verify
     // function (VA_CONFIRMATION_FLOW W9 item 4) and, with modelInference=bedrock, the inference
     // relay (R17.3, released in 0.11.0). No bedrock-runtime endpoint: Bedrock is reached only by the relay.
-    const interfaceEndpoints: ReadonlyArray<readonly [string, ec2.InterfaceVpcEndpointAwsService]> =
-      [['LambdaEndpoint', ec2.InterfaceVpcEndpointAwsService.LAMBDA]];
+    // Secrets Manager: the in-VPC functions read their secrets at startup (R21.9).
     // R14.1 proposal: one zone only (the first isolated subnet). Private DNS resolves to that
     // ENI from both zones over the VPC's local route; losing that zone stops relay invokes.
     const endpointSubnets: ec2.SubnetSelection = { subnets: vpc.isolatedSubnets.slice(0, 1) };
-    for (const [endpointId, service] of interfaceEndpoints) {
+    const interfaceEndpoint = (
+      endpointId: string,
+      service: ec2.InterfaceVpcEndpointAwsService,
+    ): ec2.InterfaceVpcEndpoint =>
       vpc.addInterfaceEndpoint(endpointId, {
         service,
         subnets: endpointSubnets,
         securityGroups: [endpointSg],
-        // Only the Lambda security group may reach the endpoints, not the whole VPC CIDR.
+        // Only the Lambda and migrate security groups may reach the endpoints, not the VPC CIDR.
         open: false,
         privateDnsEnabled: true,
       });
-    }
+    interfaceEndpoint('LambdaEndpoint', ec2.InterfaceVpcEndpointAwsService.LAMBDA);
+    const secretsEndpoint = interfaceEndpoint(
+      'SecretsManagerEndpoint',
+      ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
+    );
 
     // --------------------------------------------------------------- database
     const dbParameters = new rds.ParameterGroup(this, 'DatabaseParameters', {
@@ -215,30 +228,26 @@ export class BackendStack extends Stack {
       removalPolicy: RemovalPolicy.SNAPSHOT,
       databaseName: DB_NAME,
       credentials: rds.Credentials.fromGeneratedSecret('suas_admin', {
-        // URL-safe, so the password can sit inside DATABASE_URL unescaped. Keeps `-` and `_`:
-        // Secrets Manager needs one punctuation character it may use, or generation fails.
-        excludeCharacters: '"%+~`#$&*()|[]{}:;<>?!\'/@\\=,^. ',
+        excludeCharacters: DB_PASSWORD_EXCLUDED_CHARACTERS,
       }),
     });
     const dbSecret = database.secret;
     if (dbSecret === undefined) throw new Error('The database must have a generated secret.');
 
-    const dbUser = dbSecret.secretValueFromJson('username').unsafeUnwrap();
-    const dbPassword = dbSecret.secretValueFromJson('password').unsafeUnwrap();
+    // R21.9(b): the least-privilege login of the API and job worker. The migrate function creates
+    // the role with this password (src/db/app-role.ts) and keeps the admin login itself.
+    const appDbSecret = new rds.DatabaseSecret(this, 'AppDatabaseSecret', {
+      username: APP_DATABASE_ROLE,
+      excludeCharacters: DB_PASSWORD_EXCLUDED_CHARACTERS,
+    });
     // Every in-VPC function connects to the instance itself (no RDS Proxy, R14.1 proposal), so
-    // each verifies the instance certificate against the shipped RDS CA bundle.
-    const directDatabase: Env = {
-      DATABASE_URL: Fn.join('', [
-        'postgresql://',
-        dbUser,
-        ':',
-        dbPassword,
-        '@',
-        database.dbInstanceEndpointAddress,
-        `:${String(DB_PORT)}/${DB_NAME}`,
-      ]),
+    // each verifies the instance certificate against the shipped RDS CA bundle. DATABASE_URL has
+    // no login: the code sets the one from SUAS_DATABASE_SECRET_ID at startup.
+    const directDatabase = (login: secretsmanager.ISecret): Env => ({
+      DATABASE_URL: `postgresql://${database.dbInstanceEndpointAddress}:${String(DB_PORT)}/${DB_NAME}`,
+      SUAS_DATABASE_SECRET_ID: login.secretArn,
       DATABASE_SSL_CA_FILE: `/var/task/${RDS_CA_BUNDLE_FILE}`,
-    };
+    });
 
     // ---------------------------------------------------------------- storage
     const assetsBucket = new s3.Bucket(this, 'AssetsBucket', {
@@ -272,7 +281,7 @@ export class BackendStack extends Stack {
       generateSecretString: { passwordLength: 64, excludePunctuation: true },
     });
     const fingerprintEnv: Env = {
-      SUAS_FINGERPRINT_KEY: fingerprintKeySecret.secretValue.unsafeUnwrap(),
+      SUAS_FINGERPRINT_KEY_SECRET_ID: fingerprintKeySecret.secretArn,
       SUAS_FINGERPRINT_KEY_ID: FINGERPRINT_KEY_ID,
     };
     // Bearer token for the reader's read endpoint; the same value is set on the reader.
@@ -308,7 +317,7 @@ export class BackendStack extends Stack {
       SUAS_SPEC_VERSION: SPEC_VERSION,
       SUAS_RELEASE_MANIFEST: RELEASE_MANIFEST,
       SUAS_ALLOW_REAL_EXTERNAL_EFFECTS: 'false',
-      SUAS_SESSION_SECRET: sessionSecret.secretValue.unsafeUnwrap(),
+      SUAS_SESSION_SECRET_ID: sessionSecret.secretArn,
       SUAS_AWS_REGION: config.region,
       SUAS_BROWSER_AUTH_MODE: 'disabled',
       SUAS_EMAIL_MODE: 'disabled',
@@ -330,7 +339,6 @@ export class BackendStack extends Stack {
       DATABASE_SSL_MODE: 'verify',
       SUAS_MIGRATIONS_MODE: 'off',
       ...fixtureEnv,
-      ...directDatabase,
     };
 
     const functionLogGroups = new Map<string, logs.LogGroup>();
@@ -421,6 +429,7 @@ export class BackendStack extends Stack {
       reservedConcurrency: API_RESERVED_CONCURRENCY,
       env: {
         ...baseEnv,
+        ...directDatabase(appDbSecret),
         SUAS_MIGRATIONS_MODE: 'validate',
         SUAS_HTTP_HOST: '0.0.0.0',
         SUAS_HTTP_PORT: API_PORT,
@@ -457,12 +466,13 @@ export class BackendStack extends Stack {
       reservedConcurrency: JOB_WORKER_RESERVED_CONCURRENCY,
       env: {
         ...baseEnv,
+        ...directDatabase(appDbSecret),
         ...viaEmailRelay,
         // The licence read job reads the images and deletes them when it settles a review.
         SUAS_OBJECT_STORAGE_MODE: 's3',
         SUAS_S3_BUCKET: assetsBucket.bucketName,
         ...fingerprintEnv,
-        SUAS_SCRY_API_TOKEN: scryApiTokenSecret.secretValue.unsafeUnwrap(),
+        SUAS_SCRY_API_TOKEN_SECRET_ID: scryApiTokenSecret.secretArn,
         // SUAS_SCRY_BASE_URL stays unset: no route to the reader's host is built until the
         // owner decides its egress (R9.2). The worker reaches only the VPC endpoints.
       },
@@ -476,12 +486,50 @@ export class BackendStack extends Stack {
       reservedConcurrency: MIGRATE_RESERVED_CONCURRENCY,
       env: {
         ...baseEnv,
+        ...directDatabase(dbSecret),
         SUAS_MIGRATIONS_MODE: 'apply',
         DATABASE_POOL_MAX: '1',
+        SUAS_APP_DATABASE_SECRET_ID: appDbSecret.secretArn,
       },
     });
 
     // ------------------------------------------------------- IAM (least privilege)
+    // R21.9(a): each function may read the value of exactly the secrets its environment names.
+    // This list is the one source for the role grants and the endpoint policy below.
+    const secretsReadBy = new Map<lambda.Function, secretsmanager.ISecret[]>([
+      [apiFunction, [appDbSecret, sessionSecret, fingerprintKeySecret]],
+      [jobWorkerFunction, [appDbSecret, sessionSecret, fingerprintKeySecret, scryApiTokenSecret]],
+      [migrateFunction, [dbSecret, appDbSecret, sessionSecret]],
+    ]);
+    const roleArns: string[] = [];
+    for (const [fn, secrets] of secretsReadBy) {
+      fn.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: secrets.map((secret) => secret.secretArn),
+        }),
+      );
+      if (fn.role === undefined) throw new Error(`${fn.node.id} has no role.`);
+      roleArns.push(fn.role.roleArn);
+    }
+    // Security review of R21.9: the endpoint serves only these roles reading these secrets in this
+    // account, so code in the VPC cannot use it to reach other secrets or another account.
+    secretsEndpoint.addToPolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.AnyPrincipal()],
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [...new Set([...secretsReadBy.values()].flat())].map(
+          (secret) => secret.secretArn,
+        ),
+        conditions: {
+          StringEquals: {
+            'aws:PrincipalAccount': this.account,
+            'aws:ResourceAccount': this.account,
+          },
+          ArnEquals: { 'aws:PrincipalArn': roleArns },
+        },
+      }),
+    );
     // Email: invoke the email relay and nothing else. Only the inference relay's role has Bedrock.
     emailRelay.function.grantInvoke(apiFunction);
     emailRelay.function.grantInvoke(jobWorkerFunction);
