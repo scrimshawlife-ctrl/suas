@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { isApiError } from '../api/errors';
 import { queryKeys } from '../api/keys';
 import { tokenStore } from '../api/token-store';
 import type { Me } from '../api/types';
@@ -38,11 +39,14 @@ export async function endSnapshotSession(
   snapshot: SessionSnapshot,
   leave: () => Promise<void>,
 ): Promise<void> {
-  if (snapshot.token === null || tokenStore.getToken() !== snapshot.token) {
+  const stillHeld = () => snapshot.token !== null && tokenStore.getToken() === snapshot.token;
+  if (stillHeld()) await leave();
+  // No check-then-act gap: this compare and the sign-out after it run in one synchronous task
+  // (after `leave`'s await, never across it), so nothing can swap the token in between.
+  if (!stillHeld()) {
     announceSignOut(snapshot.userId);
     return;
   }
-  await leave();
   signOutHere(queryClient, snapshot.userId);
 }
 
@@ -65,12 +69,17 @@ export function followSignOutElsewhere(
   goToLanding: () => void,
 ): () => void {
   return onSignOutElsewhere((userId) => {
-    if (tokenStore.getToken() === null) return;
-    const mine = cachedUserId(queryClient);
-    if (userId !== null && mine !== null && userId !== mine) return;
-    endServerSession();
-    forgetSession(queryClient, tokenStore.signOut);
-    goToLanding();
+    try {
+      if (tokenStore.getToken() === null) return;
+      const mine = cachedUserId(queryClient);
+      if (userId !== null && mine !== null && userId !== mine) return;
+      endServerSession();
+      forgetSession(queryClient, tokenStore.signOut);
+      goToLanding();
+    } catch (error) {
+      // One failed hand-off must not stop this tab following later sign-outs.
+      console.warn('SUAS could not follow a sign-out from another tab.', describeFailure(error));
+    }
   });
 }
 
@@ -78,23 +87,41 @@ function cachedUserId(queryClient: QueryClient): string | null {
   return queryClient.getQueryData<Me>(queryKeys.me)?.user_id ?? null;
 }
 
+/** How long to wait before the one retry of a failed logout. */
+export const LOGOUT_RETRY_MS = 1_000;
+
 /**
  * Revokes this tab's session with its own token, sent explicitly because the token is dropped
- * right after. Failure is fine: the session may already be gone, and it is forgotten here anyway.
+ * right after; this tab does not wait for it. The web app has no error reporting, so a logout
+ * that fails twice is a console warning with the status or error name, never the token.
  */
 function endServerSession(): void {
   const token = tokenStore.getToken();
-  if (token === null) return;
-  const logout = async () => {
+  if (token !== null) void revokeSession(token);
+}
+
+async function revokeSession(token: string): Promise<void> {
+  let failure: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, LOGOUT_RETRY_MS));
     try {
       await api.POST('/api/v0/auth/sessions/commands/logout', {
         headers: { Authorization: `Bearer ${token}` },
       });
-    } catch {
-      // Unreachable or already ended: nothing more to do.
+      return;
+    } catch (error) {
+      // A 401 means the session is already gone, which is what this call is for.
+      if (isApiError(error) && error.status === 401) return;
+      failure = error;
     }
-  };
-  void logout();
+  }
+  console.warn('SUAS could not end the previous session on the server.', describeFailure(failure));
+}
+
+/** Only the status or the error's name: server text and tokens stay out of the console. */
+function describeFailure(error: unknown): { status: number } | { error: string } {
+  if (isApiError(error)) return { status: error.status };
+  return { error: error instanceof Error ? error.name : 'unknown' };
 }
 
 function signOutHere(queryClient: QueryClient, userId: string | null): void {
