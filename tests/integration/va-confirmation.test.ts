@@ -7,11 +7,12 @@
 
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createServer } from '../../src/http/server.js';
 import { UnauthenticatedError } from '../../src/authz/policy.js';
 import { CommandInProgressError } from '../../src/idempotency/run.js';
+import { createPool } from '../../src/db/pool.js';
 import { withTransaction } from '../../src/db/transaction.js';
 import { fulfillSyntheticDeletion } from '../../src/privacy/index.js';
 import {
@@ -29,6 +30,7 @@ import {
   VaNameMismatchError,
   VeteranConfirmationAttemptLimitError,
   VeteranConfirmationRevokedError,
+  VeteranConfirmationUnavailableError,
   type VeteranConfirmationPort,
   type AskVa,
   type FingerprintKeyring,
@@ -43,6 +45,7 @@ import {
   createVaConfirmationHttpAdapter,
   type VaConfirmationLogRecord,
 } from '../../src/identity/va-confirmation-http.js';
+import { VaConfirmationLambdaRelay } from '../../src/identity/va-confirmation-lambda-relay.js';
 import { VA_CONFIRMATION_SANDBOX_BASE_URL } from '../../src/identity/va-confirmation.js';
 import { canonicalize, fingerprintRequest } from '../../src/idempotency/fingerprint.js';
 import { appPool, createPerson } from '../helpers/actors.js';
@@ -187,6 +190,23 @@ function gateCommit(pool: Pool, at: (text: string) => boolean = (text) => text =
     });
   };
   return { pool: { connect } as unknown as Pool, parked, release };
+}
+
+/** A pool whose every query starts after a random pause of up to `ms`, to widen race windows. */
+function jittered(pool: Pool, ms = 4): Pool {
+  const connect = async () => {
+    const client = await pool.connect();
+    const query = client.query.bind(client) as (text: string, values?: unknown[]) => unknown;
+    return Object.assign(Object.create(client) as typeof client, {
+      query: async (text: string, values?: unknown[]) => {
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * ms));
+        return query(text, values);
+      },
+      release: (destroy?: boolean) => client.release(destroy),
+    });
+  };
+  const query = (text: string, values?: unknown[]) => pool.query(text, values);
+  return { connect, query } as unknown as Pool;
 }
 
 const resources = (headers: Record<string, string>, started: StartedApp = app) =>
@@ -636,6 +656,7 @@ describe('VA production limits', () => {
   function productionServer(
     caps: { dailyCap?: number; accountDailyCap?: number } = {},
     answer: Answer = notFound,
+    port?: VeteranConfirmationPort,
   ) {
     const lines: string[] = [];
     let vaCalls = 0;
@@ -653,7 +674,7 @@ describe('VA production limits', () => {
       pool: appPool(app),
       challengeDelivery: app.challengeDelivery,
       mfa: app.mfa,
-      veteranConfirmation: {
+      veteranConfirmation: port ?? {
         implementation: 'test-production',
         providerEnvironment: 'PRODUCTION',
         confirm: () => {
@@ -814,6 +835,117 @@ describe('VA production limits', () => {
       writer.release();
     }
     expect(await attempts()).toBe(1);
+  });
+
+  // Review of #408 (HIGH #1): accounts whose emails share one canonical address share one budget
+  // (R21.13 (b)); an identity the group already checked still proceeds (accepted risk, (k)).
+  it('shares the identity budget with another live account of the same canonical address', async () => {
+    const { server, send } = productionServer();
+    const tenantId = randomUUID();
+    const first = await fullName(tenantId);
+    const second = await fullName(tenantId);
+    const local = `first.last.${randomUUID().slice(0, 8)}`;
+    const setEmail = (userId: string, email: string) =>
+      first.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [email, userId]);
+    // Gmail's rules (dots, googlemail) are what is tested; the address itself is never used.
+    const [gmail, googlemail] = [
+      ['gmail', 'com'],
+      ['googlemail', 'com'],
+    ].map((d) => d.join('.'));
+    await setEmail(first.user.userId, `${local}+a@${String(gmail)}`);
+    await setEmail(
+      second.user.userId,
+      `${local.replaceAll('.', '').toUpperCase()}@${String(googlemail)}`,
+    );
+    const born = (birthDate: string) => ({ ...body('00002'), birthDate });
+    expect((await send(first.headers, born('1960-02-29'))).statusCode).toBe(200);
+    expect((await send(first.headers, born('1961-03-01'))).statusCode).toBe(200);
+    const third = await send(second.headers, born('1962-04-02'));
+    expect(third.statusCode).toBe(503);
+    expect(errorCode(third)).toBe('ID_VERIFICATION_UNAVAILABLE');
+    expect((await send(second.headers, born('1960-02-29'))).statusCode).toBe(200);
+    await server.close();
+  });
+
+  // Review of #408 (MEDIUM): an answer labelled with another environment settles the attempt the
+  // API already wrote as the environment it asked for, CONFIGURATION_INVALID (R21.13 (d)).
+  it('records a mismatched environment label as the environment asked for, never as an answer', async () => {
+    const fromSandbox = { status: 'VERIFIED', provider_environment: 'SANDBOX' };
+    const relay = new VaConfirmationLambdaRelay('suas-va-verify', {
+      providerEnvironment: 'PRODUCTION',
+      client: {
+        send: () =>
+          Promise.resolve({
+            $metadata: {},
+            Payload: new TextEncoder().encode(JSON.stringify(fromSandbox)),
+          }) as never,
+      },
+    });
+    const { server, send } = productionServer({}, notFound, relay);
+    const { headers, user, pool } = await fullName();
+    expect((await send(headers)).statusCode).toBe(200);
+    const rows = await pool.query(
+      `SELECT provider_environment, status, failure_class, identity_hash, verified_at
+         FROM veteran_verifications WHERE user_id = $1`,
+      [user.userId],
+    );
+    expect(rows.rows).toEqual([
+      {
+        provider_environment: 'PRODUCTION',
+        status: 'UNAVAILABLE',
+        failure_class: 'CONFIGURATION_INVALID',
+        identity_hash: null,
+        verified_at: null,
+      },
+    ]);
+    await server.close();
+  });
+
+  // SUAS-specs #138 (R21.15 (b)): the previous key still links old query hashes; new ones use the
+  // current key; once the previous key is retired its hashes are no longer seen (accepted).
+  it('keeps the identity budget across a key rotation and lets it go when the old key retires', async () => {
+    const rotated: FingerprintKeyring = { current: ROTATED_KEY, previous: KEYRING.current };
+    const retired: FingerprintKeyring = { current: ROTATED_KEY };
+    const tenantId = randomUUID();
+    const group = [await fullName(tenantId), await fullName(tenantId), await fullName(tenantId)];
+    const [local, domain] = String(group[0]?.user.email).split('@');
+    for (const [n, account] of group.entries()) {
+      await account.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+        `${String(local)}+${String(n)}@${String(domain)}`,
+        account.user.userId,
+      ]);
+    }
+    const [old, rotatedAccount, later] = group as [
+      (typeof group)[number],
+      (typeof group)[number],
+      (typeof group)[number],
+    ];
+    const check = async (
+      account: (typeof group)[number],
+      keyring: FingerprintKeyring,
+      birthDate: string,
+    ) => {
+      const input = bornOn({ ...account.input('00002'), ...productionInput() }, birthDate);
+      const start = await beginVaAttempt(account.pool, keyring, input);
+      if (start.kind === 'started') {
+        await settleVaAttempt(account.pool, keyring, input, start.verificationId, notFound);
+      }
+      const keys = await account.pool.query<{ query_key_id: string }>(
+        `SELECT query_key_id FROM veteran_verifications WHERE user_id = $1
+          ORDER BY created_at DESC LIMIT 1`,
+        [account.user.userId],
+      );
+      return keys.rows[0]?.query_key_id;
+    };
+
+    expect(await check(old, KEYRING, '1960-02-29')).toBe(TEST_FINGERPRINT_KEY_ID);
+    expect(await check(rotatedAccount, rotated, '1961-03-01')).toBe(ROTATED_KEY.id);
+    // The old account's hash, made under the previous key, still counts: this is a third.
+    await expect(check(rotatedAccount, rotated, '1962-04-02')).rejects.toBeInstanceOf(
+      VeteranConfirmationUnavailableError,
+    );
+    // Retiring that key ends matching for its hashes (R21.15 (b)): only one identity is seen now.
+    expect(await check(later, retired, '1962-04-02')).toBe(ROTATED_KEY.id);
   });
 
   it('counts the identity budget two accounts share through one email under one lock', async () => {
@@ -985,6 +1117,90 @@ describe('VA production limits', () => {
       expect(one).toMatchObject({ status: 'fulfilled', value: { kind: 'started' } });
       expect(two).toMatchObject({ status: 'fulfilled', value: { kind: 'started' } });
     });
+
+    // Owner review of #411: no fixed interleaving, every lock taker at once on real connections,
+    // in two tenants whose accounts share one email each. A rename that took the row before the
+    // person lock made this fail with 40P01 when tried.
+    it('survives rounds of concurrent attempts and renames in two tenants with no deadlock', async () => {
+      const limits = { tenantDailyCap: 8, accountDailyCap: 4 };
+      const dates = ['1960-02-29', '1961-03-01', '1962-04-02'];
+      const tenant = async () => {
+        const tenantId = randomUUID();
+        const accounts = [await fullName(tenantId), await fullName(tenantId)];
+        accounts.push(await fullName(tenantId));
+        const [local, domain] = String(accounts[0]?.user.email).split('@');
+        for (const [n, account] of accounts.entries()) {
+          await account.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+            `${String(local)}+${String(n)}@${String(domain)}`,
+            account.user.userId,
+          ]);
+        }
+        return { tenantId, accounts };
+      };
+      const tenants = [await tenant(), await tenant()];
+      const everyone = tenants.flatMap((t) => t.accounts);
+      // Enough connections for every task of a round to hold its locks at once.
+      const wide = createPool({ ...app.config, database: { ...app.config.database, poolMax: 24 } });
+      onTestFinished(() => wide.end());
+      const pool = jittered(wide, 8);
+      const check = (account: (typeof everyone)[number], birthDate: string) =>
+        confirmVeteranStatus(pool, KEYRING, () => Promise.resolve(requestInvalid), {
+          ...bornOn({ ...account.input('00002'), ...productionInput(limits) }, birthDate),
+        });
+      // One attempt each first, so every rename to another name is refused (409), not raced.
+      for (const account of everyone) await check(account, dates[0] ?? '');
+
+      const refusals = new Map<string, number>();
+      for (let round = 0; round < 12; round += 1) {
+        const work = everyone.flatMap((account, i) => [
+          () => check(account, dates[(round + i) % dates.length] ?? ''),
+          () => rename(pool, account.tenantId, account.user.userId, 'Testfirst Testlast'),
+          () => rename(pool, account.tenantId, account.user.userId, 'Otherfirst O.'),
+        ]);
+        work.sort(() => Math.random() - 0.5);
+        const settled = await settles(Promise.allSettled(work.map((run) => run())));
+        for (const outcome of settled) {
+          if (outcome.status === 'fulfilled') continue;
+          const code = String((outcome.reason as { code?: unknown }).code);
+          refusals.set(code, (refusals.get(code) ?? 0) + 1);
+        }
+      }
+      // A cycle would show up here as 40P01 (deadlock_detected); only the rules' refusals remain.
+      const allowed = [
+        'DISPLAY_NAME_LOCKED',
+        'ID_VERIFICATION_UNAVAILABLE',
+        'VERIFICATION_ATTEMPT_LIMIT',
+      ];
+      expect([...refusals.keys()].filter((code) => !allowed.includes(code))).toEqual([]);
+      expect(refusals.get('DISPLAY_NAME_LOCKED')).toBe(12 * everyone.length);
+
+      for (const { tenantId, accounts } of tenants) {
+        const counts = await appPool(app).query<{
+          rows: number;
+          identities: number;
+          pending: number;
+          most: number;
+        }>(
+          `SELECT count(*)::int AS rows, count(DISTINCT query_identity_hash)::int AS identities,
+                  count(*) FILTER (WHERE status = 'PENDING')::int AS pending,
+                  (SELECT max(n) FROM (SELECT count(*)::int AS n FROM veteran_verifications
+                                        WHERE tenant_id = $1 GROUP BY user_id) per)::int AS most
+             FROM veteran_verifications
+            WHERE tenant_id = $1 AND provider_environment = 'PRODUCTION'`,
+          [tenantId],
+        );
+        // Each tenant fills its own cap exactly; the shared email never passes 2 identities.
+        expect(counts.rows[0]).toMatchObject({ rows: 8, identities: 2, pending: 0 });
+        expect(counts.rows[0]?.most).toBeLessThanOrEqual(4);
+        const names = await appPool(app).query<{ display_name: string }>(
+          `SELECT display_name FROM users WHERE tenant_id = $1`,
+          [tenantId],
+        );
+        expect(names.rows.map((row) => row.display_name)).toEqual(
+          accounts.map(() => 'Testfirst Testlast'),
+        );
+      }
+    }, 120_000);
   });
 
   it('answers an account off the allowlist 503, with no VA call and no attempt', async () => {

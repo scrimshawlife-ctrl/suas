@@ -172,10 +172,11 @@ export class VeteranConfirmationRevokedError extends Error {
 }
 
 /*
- * Lock order: person lock, then user row, then tenant lock. beginVaAttempt takes all three (row FOR
- * SHARE); settleVaAttempt the person lock only; a rename the person lock, then the row FOR UPDATE;
- * account deletion the row only; licence review its own person key, then the row. Only
- * beginVaAttempt takes the tenant lock, last, so its holder never waits on another: no cycle.
+ * Lock graph (person P, users row U, tenant T; each taker lists its order):
+ *   beginVaAttempt P -> U FOR SHARE -> T (production) | settleVaAttempt P | self-attest P
+ *   rename P -> U FOR UPDATE | deletion, demo scrub U | licence submit own key -> U FOR SHARE
+ * No path takes P after U, and only beginVaAttempt takes T, last: no cycle. The stress test under
+ * "lock order" in tests/integration/va-confirmation.test.ts fails (40P01) if an order is reversed.
  */
 
 /** Serializes one person's confirmation writes; held only inside short transactions. */
