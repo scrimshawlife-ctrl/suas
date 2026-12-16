@@ -51,8 +51,9 @@ export async function endSnapshotSession(
 }
 
 /**
- * The server asked for a fresh sign-in: ends the old session on the server (best effort), then
- * forgets it as an expiry does, so sign-in keeps the return path. Other tabs are not told.
+ * Ends the session as an expiry: on the server (best effort), then here, so the guards and
+ * sign-in keep the return path. For a server asking for a fresh sign-in, and for a sign-out in
+ * another tab. Other tabs are not told.
  */
 export function expireLocalSession(queryClient: QueryClient): void {
   endServerSession();
@@ -61,21 +62,17 @@ export function expireLocalSession(queryClient: QueryClient): void {
 
 /**
  * Follows a sign-out announced by another tab: ends this tab's own session on the server and
- * here, then goes to "/". A tab that is not signed in, or is known to hold another account,
- * is left alone; an unknown account signs out, the safe side.
+ * here, as an expiry, so the route guards send it to sign-in and back where it was (M6). A tab
+ * that is not signed in, or is known to hold another account, is left alone; an unknown
+ * account signs out, the safe side.
  */
-export function followSignOutElsewhere(
-  queryClient: QueryClient,
-  goToLanding: () => void,
-): () => void {
+export function followSignOutElsewhere(queryClient: QueryClient): () => void {
   return onSignOutElsewhere((userId) => {
     try {
       if (tokenStore.getToken() === null) return;
       const mine = cachedUserId(queryClient);
       if (userId !== null && mine !== null && userId !== mine) return;
-      endServerSession();
-      forgetSession(queryClient, tokenStore.signOut);
-      goToLanding();
+      expireLocalSession(queryClient);
     } catch (error) {
       // One failed hand-off must not stop this tab following later sign-outs.
       console.warn('SUAS could not follow a sign-out from another tab.', describeFailure(error));

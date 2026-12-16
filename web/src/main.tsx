@@ -39,8 +39,9 @@ setMfaRequiredHandler(() => {
   }
 });
 
-// Another tab signed out or deleted the account: this tab forgets its session and goes home.
-followSignOutElsewhere(queryClient, () => void router.navigate(paths.landing, { replace: true }));
+// Another tab signed out or deleted the account: this tab forgets its session as an expiry, so
+// the route guards send it to sign-in and back where it was.
+followSignOutElsewhere(queryClient);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');

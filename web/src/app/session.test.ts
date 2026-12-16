@@ -71,92 +71,85 @@ describe('clearLocalSession', () => {
   });
 });
 
-// Each tab holds its own token in sessionStorage, so another tab's sign-out must reach it.
+// Each tab holds its own token in sessionStorage, so another tab's sign-out must reach it. The
+// token goes as an expiry (M6): the guards then send the tab to sign-in and bring it back.
 describe('followSignOutElsewhere', () => {
-  function follow(queryClient: QueryClient) {
-    const goToLanding = vi.fn();
-    const stop = followSignOutElsewhere(queryClient, goToLanding);
-    return { goToLanding, stop };
-  }
-
-  it('ends its own session on the server, forgets it here and goes to "/", without echoing', () => {
+  it('ends its own session on the server and forgets it here as an expiry, without echoing', () => {
     const queryClient = signedInTab('user-1');
-    const { goToLanding, stop } = follow(queryClient);
+    const stop = followSignOutElsewhere(queryClient);
     const bystander = openTab();
     openTab().channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     expect(post).toHaveBeenCalledWith(LOGOUT, { headers: { Authorization: 'Bearer tok-here' } });
     expectSessionGone(queryClient);
-    expect(tokenStore.isSignedOut()).toBe(true);
-    expect(goToLanding).toHaveBeenCalledOnce();
+    // Not a chosen sign-out here: the guards keep the return path.
+    expect(tokenStore.isSignedOut()).toBe(false);
     expect(bystander.received).toHaveLength(1);
     stop();
   });
 
   it('signs out when it cannot tell whose session this is', () => {
     const queryClient = signedInTab(null);
-    const { goToLanding, stop } = follow(queryClient);
+    const stop = followSignOutElsewhere(queryClient);
     openTab().channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     expectSessionGone(queryClient);
-    expect(goToLanding).toHaveBeenCalledOnce();
     stop();
   });
 
   it("keeps another account's session", () => {
     const queryClient = signedInTab('user-2');
-    const { goToLanding, stop } = follow(queryClient);
+    const stop = followSignOutElsewhere(queryClient);
     openTab().channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     expect(tokenStore.getToken()).toBe('tok-here');
     expect(openDraft.get()).toBe('draft-1');
     expect(post).not.toHaveBeenCalled();
-    expect(goToLanding).not.toHaveBeenCalled();
     stop();
   });
 
   it('still forgets the session here when the server logout fails', async () => {
     post.mockRejectedValue(new Error('offline'));
     const queryClient = signedInTab('user-1');
-    const { goToLanding, stop } = follow(queryClient);
+    const stop = followSignOutElsewhere(queryClient);
     openTab().channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     await Promise.resolve();
     expectSessionGone(queryClient);
-    expect(goToLanding).toHaveBeenCalledOnce();
     stop();
   });
 
   it('ignores a second sign-out that arrives right after the first: no second logout', () => {
     const queryClient = signedInTab('user-1');
-    const { goToLanding, stop } = follow(queryClient);
+    const stop = followSignOutElsewhere(queryClient);
     const sender = openTab();
     sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     expect(post).toHaveBeenCalledOnce();
-    expect(goToLanding).toHaveBeenCalledOnce();
     stop();
   });
 
-  it('keeps following later sign-outs after going to "/" throws once', () => {
+  it('keeps following later sign-outs after one hand-off throws', () => {
     const queryClient = signedInTab('user-1');
-    const goToLanding = vi.fn().mockImplementationOnce(() => {
-      throw new Error('navigation failed');
+    vi.spyOn(queryClient, 'clear').mockImplementationOnce(() => {
+      throw new Error('clear failed');
     });
-    const stop = followSignOutElsewhere(queryClient, goToLanding);
+    const stop = followSignOutElsewhere(queryClient);
     const sender = openTab();
     sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     expect(warn).toHaveBeenCalledOnce();
-    expectSessionGone(queryClient);
-    signedInTab('user-1');
-    sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
-    expect(goToLanding).toHaveBeenCalledTimes(2);
     expect(tokenStore.getToken()).toBeNull();
+    tokenStore.setToken('tok-again');
+    openDraft.set('draft-2');
+    sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
+    expect(post).toHaveBeenLastCalledWith(LOGOUT, {
+      headers: { Authorization: 'Bearer tok-again' },
+    });
+    expectSessionGone(queryClient);
     stop();
   });
 
   it('leaves a tab that is not signed in where it is', () => {
     const queryClient = new QueryClient();
-    const { goToLanding, stop } = follow(queryClient);
+    const stop = followSignOutElsewhere(queryClient);
     openTab().channel.postMessage({ type: 'signed-out', userId: null });
     expect(post).not.toHaveBeenCalled();
-    expect(goToLanding).not.toHaveBeenCalled();
     stop();
   });
 });
