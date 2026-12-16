@@ -243,10 +243,10 @@ describe('relay function with early access', () => {
   const relayFromEnv = (
     earlyAccess: string | undefined,
     suasEnv: string | null = 'STAGING',
-    mailbox: string | undefined = '',
+    mailbox: string | null = '',
   ) => {
     vi.stubEnv('SUAS_EMAIL_SECRET_ID', '');
-    vi.stubEnv('SUAS_STAGING_FIXTURE_MAILBOX', mailbox);
+    vi.stubEnv('SUAS_STAGING_FIXTURE_MAILBOX', mailbox ?? undefined);
     vi.stubEnv('SUAS_EARLY_ACCESS', earlyAccess);
     vi.stubEnv('SUAS_ENV', suasEnv ?? undefined);
     return createEmailRelayHandler();
@@ -267,11 +267,11 @@ describe('relay function with early access', () => {
   it('passes any address with early access on and the fixture mailbox unset', async () => {
     const notConfigured = { accepted: false, failure_reason: 'relay_not_configured' };
     for (const to of [FRIEND, at('someone+tag', 'example.com'), TO]) {
-      expect(await relayFromEnv('enabled', 'STAGING', undefined)({ ...request, to })).toEqual(
+      expect(await relayFromEnv('enabled', 'STAGING', null)({ ...request, to })).toEqual(
         notConfigured,
       );
     }
-    const off = relayFromEnv('disabled', 'STAGING', undefined);
+    const off = relayFromEnv('disabled', 'STAGING', null);
     expect(await off({ ...request, to: FRIEND })).toEqual(refused);
     expect(await off({ ...request, to: TO })).toEqual(notConfigured);
   });
