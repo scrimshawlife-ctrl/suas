@@ -193,8 +193,10 @@ describe('runtimeConfigSource', () => {
       Promise.reject(Object.assign(new Error('unreachable'), { name: 'TimeoutError' })),
     );
     const { handler } = await import('../../src/aws/job-worker-lambda.js');
-    for (const [name, value] of Object.entries(validEnv(AWS_ENV))) {
-      if (!['SUAS_SESSION_SECRET', 'SUAS_FINGERPRINT_KEY'].includes(name)) vi.stubEnv(name, value);
+    // Only the secret ids: the plain values the suite's setup may export are cleared.
+    for (const [name, value] of Object.entries(validEnv(AWS_ENV))) vi.stubEnv(name, value);
+    for (const name of ['SUAS_SESSION_SECRET', 'SUAS_FINGERPRINT_KEY', 'SUAS_SCRY_API_TOKEN']) {
+      vi.stubEnv(name, undefined);
     }
     await expect(handler({})).rejects.toMatchObject({
       name: 'ConfigurationError',
