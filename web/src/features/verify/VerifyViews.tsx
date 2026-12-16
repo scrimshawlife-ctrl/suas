@@ -20,7 +20,10 @@ function Heading({ children }: { children: ReactNode }) {
 const SELF_ATTEST_INSTEAD = 'You can try different details, or tell us you served instead.';
 const NOT_COUNTED = "This didn't use one of your tries.";
 
-/** `va-notice-v1` (VA_CONFIRMATION_FLOW §4.1). Shown above the form every time it opens. */
+/**
+ * `va-notice-v2`: the VA_CONFIRMATION_FLOW §4.1 notice without the test service sentence, since
+ * user copy never names the VA test service (R21.6). Shown above the form every time it opens.
+ */
 export function VaNotice() {
   return (
     <section aria-labelledby="va-notice" className="flex flex-col gap-3">
@@ -39,8 +42,7 @@ export function VaNotice() {
         </li>
         <li>
           <strong>Where it goes:</strong> these details leave SUAS and go to VA's Veteran
-          Confirmation service, once, only to check your Veteran status. This version of SUAS uses
-          VA's test service, not a live VA connection.
+          Confirmation service, once, only to check your Veteran status.
         </li>
         <li>
           <strong>What VA tells us:</strong> only whether VA confirms your Veteran status. Neither
@@ -51,7 +53,9 @@ export function VaNotice() {
           <strong>What we keep:</strong> the result, the reason VA gave, when you checked, which
           version of this notice you saw, and a keyed fingerprint of your details. The fingerprint
           can't be turned back into your details; it stops one person's details from confirming more
-          than one account. We don't keep the name, birth date or address you type here.
+          than one account. We don't keep the name, birth date or address you type here. For every
+          VA check we also keep keyed one-way fingerprints of the details checked and of your
+          account email, even after you delete your account, to limit repeated checks.
         </li>
         <li>
           <strong>If you'd rather not use VA:</strong> choose "Tell us you served" instead. You can
@@ -193,7 +197,7 @@ export function ViewMessage(props: ViewMessageProps) {
       return (
         <div className="flex flex-col gap-3">
           <Heading>We couldn't send your details to VA</Heading>
-          <p>Check them and try again. {NOT_COUNTED}</p>
+          <p>Check them and try again.</p>
         </div>
       );
     case 'unavailable':
@@ -202,8 +206,7 @@ export function ViewMessage(props: ViewMessageProps) {
           <div className="flex flex-col gap-3">
             <Heading>VA can't be reached right now</Heading>
             <p>
-              We couldn't get an answer from VA. {NOT_COUNTED} Try again later, or tell us you
-              served instead.
+              We couldn't get an answer from VA. Try again later, or tell us you served instead.
             </p>
           </div>
           {actions(
@@ -217,11 +220,8 @@ export function ViewMessage(props: ViewMessageProps) {
       return (
         <>
           <div className="flex flex-col gap-3">
-            <Heading>The VA check is off here</Heading>
-            <p>
-              Confirming with VA isn't turned on in this version of SUAS. You can tell us you served
-              instead.
-            </p>
+            <Heading>Confirming with VA isn't available right now</Heading>
+            <p>Tell us you served to continue.</p>
           </div>
           {actions()}
         </>

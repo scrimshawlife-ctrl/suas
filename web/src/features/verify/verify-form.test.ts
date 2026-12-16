@@ -83,7 +83,7 @@ describe('toConfirmBody', () => {
       state: 'CA',
       zipCode: '00002',
       country: 'USA',
-      noticeVersion: 'va-notice-v1',
+      noticeVersion: 'va-notice-v2',
     });
   });
 });
