@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useDeleteAccount } from '../../api/me';
 import { paths } from '../../app/paths';
-import { clearLocalSession } from '../../app/useSignOut';
+import { clearLocalSession } from '../../app/session';
 import { BackLink } from '../../components/BackLink';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
