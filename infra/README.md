@@ -121,6 +121,10 @@ With `-c earlyAccess=true` the stack also sets what early-access STAGING needs f
   read `/suas/staging/fixture-registry` or `/suas/staging/fixture-mailbox`, so those SSM parameters may be absent.
   `SUAS_EARLY_ACCESS` opens the relay's recipient allowlist instead. `/suas/staging/email-from` is still required.
 
+Operating rules (R21.15): the VA allowlist changes and their records, the review at each deploy, the compromise
+redeploy without `vaProduction`, fingerprint key rotation, display-name lock support and the one-zone Secrets
+Manager endpoint are in [`docs/runbooks/early-access-operations.md`](../docs/runbooks/early-access-operations.md).
+
 ### Region-restricted accounts and default URLs
 
 Some accounts allow regional services in one region only, and in `us-east-1` allow only ACM, CloudFront, Route 53
@@ -221,7 +225,7 @@ same request and `apikey` header, and reads the key from the separate secret nam
 - Until a possession factor exists, production serves only the accounts listed in the SSM String parameter
   `/suas/staging/va-production-allowlist` (`tenant-id:user-id` pairs, comma separated, at most 50), which the stack
   passes to the API as `SUAS_VA_PRODUCTION_ALLOWLIST`. Create it before a `vaProduction` deploy; the API refuses to
-  start without it.
+  start without it. Changes, their records and the compromise response: the early-access operations runbook.
 - Limits on the API: `SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP` (default 5 per account per rolling 24 hours, any status),
   at most 2 distinct identities per account ever (shared with earlier accounts of the same email), and
   `SUAS_VA_CONFIRMATION_DAILY_CAP` (default 200 per tenant). The API logs the warnings `va_production_tenant_cap_near`
@@ -413,9 +417,10 @@ empty or is malformed stops startup with an error naming the id variable, never 
 
 `DATABASE_URL` in the environment names the instance and database only (`postgresql://<instance address>:5432/suas`);
 the loader adds the secret's login. Each role has `secretsmanager:GetSecretValue` on exactly the secrets in its
-row, nothing else (see "IAM"). `SUAS_FINGERPRINT_KEY_ID=staging-1` stays a plain value. To rotate the fingerprint
-key, move the pair to `SUAS_FINGERPRINT_KEY_PREVIOUS` / `_PREVIOUS_ID` (plain variables today), set a new key and id,
-and deploy. The reader token's value is also set on the reader.
+row, nothing else (see "IAM"). `SUAS_FINGERPRINT_KEY_ID=staging-1` stays a plain value. Rotating the fingerprint key
+(at least every 24 months, R21.15 (b)) needs the previous key beside the new one, and the loader has no secret for
+`SUAS_FINGERPRINT_KEY_PREVIOUS` yet; a plain variable would put a key in the environment. See the schedule in
+[`docs/runbooks/early-access-operations.md`](../docs/runbooks/early-access-operations.md). The reader token's value is also set on the reader.
 
 Rotating a secret: put the new value, then start new containers (a deploy, or a configuration change); warm
 containers keep the old value. For `AppDatabaseSecret`, run the migrate function first so the role takes the new
