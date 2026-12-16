@@ -8,6 +8,7 @@ import { Client, Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ensureAppRole, scramSha256Verifier } from '../../src/db/app-role.js';
 import { loadMigrationFiles, MIGRATIONS_TABLE } from '../../src/db/index.js';
+import { SCHEMA_METADATA_TABLE } from '../../src/db/schema-version.js';
 import { testDatabaseUrl } from '../helpers/env.js';
 
 const role = `suas_app_t${randomBytes(4).toString('hex')}`;
@@ -139,7 +140,7 @@ describe('ensureAppRole', () => {
         WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') GROUP BY c.relname`,
     );
     expect(Object.keys(granted).length).toBeGreaterThan(20);
-    const bookkeeping = [MIGRATIONS_TABLE, 'suas_schema_metadata'];
+    const bookkeeping = [MIGRATIONS_TABLE, SCHEMA_METADATA_TABLE];
     for (const [table, privileges] of Object.entries(granted)) {
       expect(privileges, table).toEqual(
         bookkeeping.includes(table) ? ['SELECT'] : ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

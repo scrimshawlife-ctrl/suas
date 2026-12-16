@@ -1,8 +1,6 @@
 /**
- * R21.15 (SUAS-specs, the contributor's call): the template facts the early-access operations
- * runbook (docs/runbooks/early-access-operations.md) relies on. The default-layout checks of the
- * endpoint and the runtime secrets live in staging.test.ts ("network", "functions"); the
- * vaProduction switch itself in va-verify.test.ts. Offline, against the in-memory templates.
+ * R21.15: template facts docs/runbooks/early-access-operations.md relies on. Default-layout endpoint
+ * and secret checks live in staging.test.ts; the vaProduction switch itself in va-verify.test.ts.
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';

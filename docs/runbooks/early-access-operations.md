@@ -131,7 +131,7 @@ longer see hashes made with the retired key.
 
 1. Make a new key and id (`staging-2`, then `staging-3`, ...). The current pair becomes the previous pair; the old
    previous pair is dropped.
-2. Deploy the API and job worker with both, then verify `GET https://<ApiUrl>/api/v0/health` answers `status` `ok`
+2. **Blocked in this build (see below).** Deploy the API and job worker with both, then verify `GET https://<ApiUrl>/api/v0/health` answers `status` `ok`
    and the function logs show no `SUAS_FINGERPRINT_KEY` startup refusal.
 3. Write an operations record (`fingerprint-rotation`): date, who, new key id, retired key id, next due date.
 
