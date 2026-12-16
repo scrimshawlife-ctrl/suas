@@ -34,7 +34,7 @@ import {
   isVaVerified,
   readVeteranConfirmation,
   selfAttestVeteranStatus,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
   vaConfirmationRequestSchema,
   VaNameMismatchError,
   VaNoticeVersionRequiredError,
@@ -105,7 +105,7 @@ function parseConfirmBody(body: unknown): {
   noticeVersion: string;
 } {
   const record = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
-  if (record.noticeVersion !== VA_NOTICE_V1) throw new VaNoticeVersionRequiredError();
+  if (record.noticeVersion !== VA_NOTICE_V2) throw new VaNoticeVersionRequiredError();
   const parsed = vaConfirmationRequestSchema.safeParse(record);
   if (parsed.success) return parsed.data;
   const fields = parsed.error.issues.flatMap((issue) =>

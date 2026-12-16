@@ -93,10 +93,10 @@ export type VaConfirmationProjection = z.infer<typeof vaConfirmationProjectionSc
 
 /**
  * The pre-call notice version the person must have seen (R9.1 D6; VETERAN_VERIFICATION §9).
- * The wording lives in suas-specs VA_CONFIRMATION_FLOW.md and the web client; a change to
- * it needs a new version.
+ * v2 is v1 without the VA test service sentence (R21.6, SUAS-specs 0.14.0). Only the current
+ * version is accepted (VA_CONFIRMATION_FLOW §4.1); a wording change needs a new version.
  */
-export const VA_NOTICE_V1 = 'va-notice-v1' as const;
+export const VA_NOTICE_V2 = 'va-notice-v2' as const;
 
 /** The confirm body carries an old or missing notice version. */
 export class VaNoticeVersionRequiredError extends Error {
@@ -104,7 +104,7 @@ export class VaNoticeVersionRequiredError extends Error {
   readonly httpStatus = 400;
 
   constructor() {
-    super(`Show the current VA notice (${VA_NOTICE_V1}) before sending details to VA.`);
+    super(`Show the current VA notice (${VA_NOTICE_V2}) before sending details to VA.`);
     this.name = 'VaNoticeVersionRequiredError';
   }
 }
@@ -117,7 +117,7 @@ export const vaConfirmationRequestSchema = z
   .object({
     ...projectionFields,
     country: z.literal('USA').optional(),
-    noticeVersion: z.literal(VA_NOTICE_V1),
+    noticeVersion: z.literal(VA_NOTICE_V2),
   })
   .strict()
   .transform(

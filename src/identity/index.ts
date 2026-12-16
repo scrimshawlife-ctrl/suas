@@ -45,7 +45,7 @@ export {
 export type { FingerprintKey, FingerprintKeyring } from './fingerprint-keys.js';
 export {
   VA_CONFIRMATION_PROJECTION_ID,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
   vaConfirmationRequestSchema,
   VaNoticeVersionRequiredError,
   VeteranConfirmationUnavailableError,
