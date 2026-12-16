@@ -84,6 +84,22 @@ describe('Delete account', () => {
     expect(client.POST).not.toHaveBeenCalled();
   });
 
+  // A refusal deletes nothing: the person stays signed in, and only fixed copy is shown.
+  it('keeps the session on a 403 and shows no server text', async () => {
+    const serverText = 'Policy check failed for tenant t-9.';
+    client.POST.mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', serverText));
+    const router = renderPage();
+    await confirmDelete();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^We could not delete your account\. You do not have access to that\.$/,
+    );
+    expect(screen.queryByText(serverText, { exact: false })).toBeNull();
+    expect(screen.queryByText('FORBIDDEN', { exact: false })).toBeNull();
+    expect(tokenStore.getToken()).toBe('tok');
+    expect(openDraft.get()).toBe('draft-1');
+    expect(router.state.location.pathname).toBe('/settings/delete-account');
+  });
+
   it('deletes, forgets the session and lands on the landing page with a confirmation', async () => {
     client.POST.mockResolvedValue({ data: undefined });
     const router = renderPage();
