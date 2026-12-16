@@ -25,6 +25,7 @@ import {
   type CheckInQuestionnaireResult,
 } from '../staging/check-in-questionnaire.js';
 import { seedStagingFixtures, type StagingFixtureSeedResult } from '../staging/fixture-seed.js';
+import { runtimeConfigSource } from './runtime-secrets.js';
 
 export interface MigrateLambdaEvent {
   /** `migrate` (the default), `seed-staging-fixtures` or `publish-check-in-questionnaire`. */
@@ -61,7 +62,7 @@ export async function handler(
   if (!(ACTIONS as readonly string[]).includes(action)) {
     throw new Error(`Unknown action. Use ${ACTIONS.map((a) => `"${a}"`).join(', ')}.`);
   }
-  const config = loadConfig(process.env);
+  const config = loadConfig(await runtimeConfigSource(process.env));
   const pool = createPool(config);
   try {
     if (action === 'seed-staging-fixtures') {
