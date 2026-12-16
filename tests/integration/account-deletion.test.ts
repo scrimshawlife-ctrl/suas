@@ -382,6 +382,8 @@ describe('POST /api/v0/me/commands/delete-account', () => {
       const refused = await deleteAccount(keyed(person));
       expect(refused.statusCode).toBe(403);
       expect(refused.json().error.code).toBe('REAUTHENTICATION_REQUIRED');
+      // The message must not reveal the window, so a stolen session's age cannot be probed.
+      expect(refused.json().error.message).toBe('Sign in again to delete this account.');
       expect(await deletionAudits(person.userId)).toEqual([]);
       expect(await liveAccount(person.userId)).toEqual({
         status: 'ACTIVE',

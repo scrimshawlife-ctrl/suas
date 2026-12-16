@@ -28,7 +28,8 @@ export class ReauthenticationRequiredError extends Error {
   readonly httpStatus = 403;
 
   constructor() {
-    super('Sign in again to delete this account. The last sign-in was more than 10 minutes ago.');
+    // Generic on purpose: naming the window would let a stolen session's age be probed.
+    super('Sign in again to delete this account.');
     this.name = 'ReauthenticationRequiredError';
   }
 }
