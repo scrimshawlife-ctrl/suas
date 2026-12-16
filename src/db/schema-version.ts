@@ -17,6 +17,9 @@ export const EXPECTED_SCHEMA_VERSION = 28;
 /** Table owned by the migration runner itself, outside the numbered migration set. */
 export const MIGRATIONS_TABLE = 'suas_schema_migrations';
 
+/** Singleton row recording the spec stack the schema was applied under. */
+export const SCHEMA_METADATA_TABLE = 'suas_schema_metadata';
+
 /**
  * PostgreSQL advisory-lock key serializing migration runs across the stateless
  * instances of ARCHITECTURE.md §3 invariant 1. Arbitrary but stable.
