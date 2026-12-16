@@ -171,6 +171,13 @@ export class VeteranConfirmationRevokedError extends Error {
   }
 }
 
+/*
+ * Lock order: person lock, then user row, then tenant lock. beginVaAttempt takes all three (row FOR
+ * SHARE); settleVaAttempt the person lock only; a rename the person lock, then the row FOR UPDATE;
+ * account deletion the row only; licence review its own person key, then the row. Only
+ * beginVaAttempt takes the tenant lock, last, so its holder never waits on another: no cycle.
+ */
+
 /** Serializes one person's confirmation writes; held only inside short transactions. */
 const lockPerson = (tx: Queryable, tenantId: string, userId: string) =>
   tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`va-confirmation:${tenantId}:${userId}`]);

@@ -12,8 +12,11 @@ import { startApp, type StartedApp } from '../../src/app.js';
 import { createServer } from '../../src/http/server.js';
 import { UnauthenticatedError } from '../../src/authz/policy.js';
 import { CommandInProgressError } from '../../src/idempotency/run.js';
+import { withTransaction } from '../../src/db/transaction.js';
+import { fulfillSyntheticDeletion } from '../../src/privacy/index.js';
 import {
   beginVaAttempt,
+  changeUserDisplayName,
   confirmVeteranStatus,
   FixtureVeteranConfirmation,
   settleVaAttempt,
@@ -161,10 +164,10 @@ const errorCode = (response: { json: <T>() => T }) =>
   response.json<{ error: { code: string } }>().error.code;
 
 /**
- * A pool whose transactions stop at COMMIT, holding their locks, until `release()`; `parked`
- * resolves when one gets there, so a racing request starts only after every lock is taken.
+ * A pool whose transactions stop before the query `at` matches (COMMIT by default), holding the
+ * locks taken so far, until `release()`; `parked` resolves when one gets there.
  */
-function gateCommit(pool: Pool) {
+function gateCommit(pool: Pool, at: (text: string) => boolean = (text) => text === 'COMMIT') {
   let release = () => {};
   const released = new Promise<void>((resolve) => (release = resolve));
   let park = () => {};
@@ -174,7 +177,7 @@ function gateCommit(pool: Pool) {
     const query = client.query.bind(client) as (text: string, values?: unknown[]) => unknown;
     return Object.assign(Object.create(client) as typeof client, {
       query: async (text: string, values?: unknown[]) => {
-        if (text === 'COMMIT') {
+        if (at(text)) {
           park();
           await released;
         }
@@ -763,16 +766,14 @@ describe('VA production limits', () => {
     await server.close();
   });
 
-  /** Resolves once some transaction is queued on an advisory lock, so the race is really run. */
-  async function waitForAdvisoryWaiter(pool: Pool): Promise<void> {
+  /** Resolves once some transaction is queued on a lock (advisory or row), so the race is run. */
+  async function waitForLockWaiter(pool: Pool): Promise<void> {
     for (let tries = 0; tries < 200; tries += 1) {
-      const waiting = await pool.query(
-        `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted LIMIT 1`,
-      );
+      const waiting = await pool.query(`SELECT 1 FROM pg_locks WHERE NOT granted LIMIT 1`);
       if ((waiting.rowCount ?? 0) > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error('No transaction waited on an advisory lock.');
+    throw new Error('No transaction waited on a lock.');
   }
 
   const productionInput = (limits: Partial<VaProductionLimits> = {}) => ({
@@ -806,7 +807,7 @@ describe('VA production limits', () => {
         bornOn({ ...input('00002'), ...productionInput({ accountDailyCap: 1 }) }, '1961-03-01'),
       );
       second.catch(() => undefined);
-      await waitForAdvisoryWaiter(pool);
+      await waitForLockWaiter(pool);
       await writer.query('COMMIT');
       await expect(second).rejects.toBeInstanceOf(VeteranConfirmationAttemptLimitError);
     } finally {
@@ -843,7 +844,7 @@ describe('VA production limits', () => {
       held.catch(() => undefined);
       await gate.parked;
       const other = send(second.headers, { ...body('00002'), birthDate: '1962-04-02' });
-      await waitForAdvisoryWaiter(first.pool);
+      await waitForLockWaiter(first.pool);
       gate.release();
       expect((await held).kind).toBe('started');
       refused = await other;
@@ -856,6 +857,134 @@ describe('VA production limits', () => {
     expect(refused.json()).toEqual(offList.json());
     expect(await second.attempts()).toBe(0);
     await server.close();
+  });
+
+  // Owner review of #411: the paths that share these locks run at once and both settle. A cycle
+  // would end one with 40P01 (deadlock_detected), or hang past the time limit.
+  describe('lock order', () => {
+    const settles = <T>(work: Promise<T>): Promise<T> =>
+      Promise.race([
+        work,
+        new Promise<never>((_resolve, reject) =>
+          setTimeout(() => reject(new Error('No progress: possible lock cycle.')), 10_000),
+        ),
+      ]);
+    const rename = (pool: Pool, tenantId: string, userId: string, displayName: string) =>
+      changeUserDisplayName(pool, {
+        before: (tx) => assertDisplayNameChangeAllowed(tx, tenantId, userId, displayName),
+        tenantId,
+        userId,
+        displayName,
+      });
+
+    // Where each path stops with only part of its locks held, so the other can take the rest.
+    const beforeTenantLock = (text: string) => text.includes('hashtext($1), hashtext($2)');
+    const beforeAttemptInsert = (text: string) =>
+      text.includes('INSERT INTO veteran_verifications');
+    const beforeRowUpdateLock = (text: string) => text.includes('FOR UPDATE');
+
+    /** Parks `first` before `at`, starts `second` until it waits on a lock, then frees `first`. */
+    async function race<A, B>(
+      pool: Pool,
+      at: ((text: string) => boolean) | undefined,
+      first: (gated: Pool) => Promise<A>,
+      second: () => Promise<B>,
+    ): Promise<[PromiseSettledResult<A>, PromiseSettledResult<B>]> {
+      const gate = gateCommit(pool, at);
+      try {
+        const held = first(gate.pool);
+        held.catch(() => undefined);
+        await settles(gate.parked);
+        const behind = second();
+        behind.catch(() => undefined);
+        await waitForLockWaiter(pool);
+        gate.release();
+        return await settles(Promise.allSettled([held, behind]));
+      } finally {
+        gate.release();
+      }
+    }
+
+    it('an attempt and a rename of the same account, in either order', async () => {
+      const { pool, tenantId, user, input } = await fullName();
+      const attempt = (on: Pool) =>
+        beginVaAttempt(on, KEYRING, { ...input('00002'), ...productionInput() });
+
+      // Rename first, stopped holding the person lock: the attempt waits, then re-checks the new
+      // name and refuses.
+      const [renamed, refused] = await race(
+        pool,
+        beforeRowUpdateLock,
+        (gated) => rename(gated, tenantId, user.userId, 'Otherfirst O.'),
+        () => attempt(pool),
+      );
+      expect(renamed).toMatchObject({ status: 'fulfilled' });
+      expect(refused).toMatchObject({ status: 'rejected' });
+      expect((refused as PromiseRejectedResult).reason).toBeInstanceOf(VaNameMismatchError);
+
+      // Attempt first, stopped holding the person lock and the row: the rename waits, then finds
+      // the name fixed by the attempt (409).
+      await rename(pool, tenantId, user.userId, 'Testfirst Testlast');
+      const [started, locked] = await race(pool, beforeTenantLock, attempt, () =>
+        rename(pool, tenantId, user.userId, 'Otherfirst O.'),
+      );
+      expect(started).toMatchObject({ status: 'fulfilled', value: { kind: 'started' } });
+      expect(locked).toMatchObject({ status: 'rejected', reason: { code: 'DISPLAY_NAME_LOCKED' } });
+    });
+
+    it('an attempt and the deletion of the same account, in either order', async () => {
+      const deleteAccount = (on: Pool, tenantId: string, userId: string) =>
+        withTransaction(on, (tx) =>
+          fulfillSyntheticDeletion(tx, { tenantId, userId, actorId: 'lock-order-test' }),
+        );
+
+      // Deletion first, holding the row: the attempt takes the person lock, waits on the row, then
+      // answers 401 and writes nothing.
+      const gone = await fullName();
+      const [deleted, refused] = await race(
+        gone.pool,
+        undefined,
+        (gated) => deleteAccount(gated, gone.tenantId, gone.user.userId),
+        () => beginVaAttempt(gone.pool, KEYRING, { ...gone.input('00002'), ...productionInput() }),
+      );
+      expect(deleted).toMatchObject({ status: 'fulfilled', value: { softDeleted: true } });
+      expect(refused).toMatchObject({ status: 'rejected' });
+      expect((refused as PromiseRejectedResult).reason).toBeInstanceOf(UnauthenticatedError);
+      expect(await gone.attempts()).toBe(0);
+
+      // Attempt first, stopped holding the person lock and the row: the deletion waits, then goes
+      // ahead.
+      const kept = await fullName();
+      const [started, later] = await race(
+        kept.pool,
+        beforeTenantLock,
+        (gated) => beginVaAttempt(gated, KEYRING, { ...kept.input('00002'), ...productionInput() }),
+        () => deleteAccount(kept.pool, kept.tenantId, kept.user.userId),
+      );
+      expect(started).toMatchObject({ status: 'fulfilled', value: { kind: 'started' } });
+      expect(later).toMatchObject({ status: 'fulfilled', value: { softDeleted: true } });
+    });
+
+    it('two accounts in one tenant with different identities', async () => {
+      const tenantId = randomUUID();
+      const first = await fullName(tenantId);
+      const second = await fullName(tenantId);
+      // The first stops holding the tenant lock; the second takes its own locks, then waits.
+      const [one, two] = await race(
+        first.pool,
+        beforeAttemptInsert,
+        (gated) =>
+          beginVaAttempt(gated, KEYRING, { ...first.input('00002'), ...productionInput() }),
+        () =>
+          beginVaAttempt(
+            second.pool,
+            KEYRING,
+            bornOn({ ...second.input('00002'), ...productionInput() }, '1961-03-01'),
+          ),
+      );
+      expect(one).toMatchObject({ status: 'fulfilled', value: { kind: 'started' } });
+      expect(two).toMatchObject({ status: 'fulfilled', value: { kind: 'started' } });
+    });
   });
 
   it('answers an account off the allowlist 503, with no VA call and no attempt', async () => {
