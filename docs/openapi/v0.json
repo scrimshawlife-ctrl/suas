@@ -4542,6 +4542,12 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "REAUTHENTICATION_REQUIRED",
+                    "message": "Sign in again to delete this account."
+                  }
                 }
               }
             }

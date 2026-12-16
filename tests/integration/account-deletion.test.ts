@@ -4,6 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createUser } from '../../src/identity/users.js';
@@ -34,6 +35,16 @@ afterAll(async () => {
   await resetKernelTables(pool());
   await app.close();
 });
+
+/** The 403 content docs/openapi/v0.json gives clients; its example must match the live body. */
+const documented403Example = (): unknown =>
+  (
+    JSON.parse(
+      readFileSync(new globalThis.URL('../../docs/openapi/v0.json', import.meta.url), 'utf8'),
+    ) as {
+      paths: Record<string, { post: { responses: Record<string, Record<string, unknown>> } }>;
+    }
+  ).paths[URL]?.post.responses['403']?.['content'];
 
 const deleteAccount = (headers: Record<string, string>) =>
   app.server.inject({ method: 'POST', url: URL, headers, payload: {} });
@@ -451,6 +462,9 @@ describe('POST /api/v0/me/commands/delete-account', () => {
       expect(refused.json().error.code).toBe('REAUTHENTICATION_REQUIRED');
       // The message must not reveal the window, so a stolen session's age cannot be probed.
       expect(refused.json().error.message).toBe('Sign in again to delete this account.');
+      expect(documented403Example()).toMatchObject({
+        'application/json': { example: refused.json() },
+      });
       expect(await deletionAudits(person.userId)).toEqual([]);
       expect(await liveAccount(person.userId)).toEqual({
         status: 'ACTIVE',
