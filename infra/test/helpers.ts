@@ -45,6 +45,8 @@ export const SAMPLE_SSM_VALUES: Record<string, string> = {
     '00000000-0000-4000-8000-000000000001:11111111-1111-4111-8111-111111111111',
   '/suas/staging/fixture-mailbox': 'fixture-mailbox@example.com',
   '/suas/staging/email-from': 'SUAS Staging <staging@example.com>',
+  '/suas/staging/va-production-allowlist':
+    '00000000-0000-4000-8000-000000000001:22222222-2222-4222-8222-222222222222',
 };
 
 /**

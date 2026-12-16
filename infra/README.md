@@ -93,6 +93,7 @@ Pass with `-c name=value` (or in `cdk.json`). Defaults are the values the user c
 | `availabilityZones`        | first two from `Fn::GetAZs`                                 | Comma list of zones in `region`, if an endpoint service is missing in one                                                                                                                                                                                                                                                                                                                                                                   |
 | `webAdapterLayerVersion`   | `30`                                                        | Version of the AWS-published Lambda Web Adapter layer                                                                                                                                                                                                                                                                                                                                                                                       |
 | `vaSandbox`                | `false`                                                     | `true` builds the VA verify function and sets `SUAS_VA_CONFIRMATION_MODE=sandbox` on the API. See "VA confirmation". Refused with `earlyAccess=true` (R21.6, SUAS-specs 0.14.0).                                                                                                                                                                                                                                                            |
+| `vaProduction`             | `false`                                                     | R21.6 (SUAS-specs 0.14.0). `true` builds the VA verify function against VA production (`VaProductionSecretArn`) and sets `SUAS_VA_CONFIRMATION_MODE=production` on the API. Needs `earlyAccess=true`; refused with `vaSandbox`. See "VA confirmation".                                                                                                                                                                                      |
 | `earlyAccess`              | `false`                                                     | R16.1/R16.2, released in SUAS-specs 0.11.0; renamed by R21.2 (SUAS-specs 0.14.0). `true` sets `SUAS_EARLY_ACCESS=enabled` on the API, worker, migrate and relay functions (and `SUAS_ENV=STAGING` on the relay) and throttles the challenge routes `POST /api/v0/auth/challenges` and `POST /app/auth/challenges` (best effort; the app's own limits are the hard bound). It also sets the early-access runtime values: see "Early access". |
 | `earlyAccessThrottleRate`  | `2`                                                         | With `earlyAccess=true`: the challenge-route throttle rate (requests per second, positive integer).                                                                                                                                                                                                                                                                                                                                         |
 | `earlyAccessThrottleBurst` | `5`                                                         | With `earlyAccess=true`: the challenge-route throttle burst (positive integer).                                                                                                                                                                                                                                                                                                                                                             |
@@ -202,6 +203,31 @@ only the normalized result and failure class (`src/identity/va-confirmation-lamb
   `va_verify_refused` / `not_configured`, and the `VaVerifyNotConfigured` alarm fires on one in 5 minutes (see
   "Alarms"). Nothing fires before someone tries to confirm, so the deploy step below still checks the key.
 - Synthetic VA test identities only.
+
+#### VA production on early-access STAGING (R21.6, SUAS-specs 0.14.0)
+
+`-c vaProduction=true` (with `earlyAccess=true`, never with `vaSandbox`) builds the same function with
+`SUAS_VA_CONFIRMATION_TARGET=production`: it calls `https://api.va.gov/services/veteran-confirmation/v1` with the
+same request and `apikey` header, and reads the key from the separate secret named by the required
+`VaProductionSecretArn` parameter (`suas/staging/va-production-XXXXXX`, JSON property
+`SUAS_VA_CONFIRMATION_PRODUCTION_API_KEY`; a sandbox secret cannot serve it). The API gets
+`SUAS_VA_CONFIRMATION_MODE=production` and `SUAS_VA_CONFIRMATION_BASE_URL` set to that URL, never the key.
+
+- The API asks for the environment it records (`provider_environment` in the invoke) and the function refuses
+  any other one; an answer without the matching label is `UNAVAILABLE` / `CONFIGURATION_INVALID`.
+- The API and the function refuse until the vendored projection approval names `PRODUCTION` in
+  `approved_targets`. The released record names no target, which means sandbox only, so a production deploy
+  refuses to start until a production approval record (D035 §7 Privacy/Security evidence) is vendored.
+- Until a possession factor exists, production serves only the accounts listed in the SSM String parameter
+  `/suas/staging/va-production-allowlist` (`tenant-id:user-id` pairs, comma separated, at most 50), which the stack
+  passes to the API as `SUAS_VA_PRODUCTION_ALLOWLIST`. Create it before a `vaProduction` deploy; the API refuses to
+  start without it.
+- Limits on the API: `SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP` (default 5 per account per rolling 24 hours, any status),
+  at most 2 distinct identities per account ever (shared with earlier accounts of the same email), and
+  `SUAS_VA_CONFIRMATION_DAILY_CAP` (default 200 per tenant). The API logs the warnings `va_production_tenant_cap_near`
+  (80%) and `va_production_tenant_cap_reached` (tenant id only); no alarm is wired to them yet.
+- Keep it off until VA approves production access and the evidence is accepted (R21.6). Provision the production
+  secret like the sandbox one (manual step 7) and pass `--parameters Suas-Staging-Backend:VaProductionSecretArn=<ARN>`.
 
 ### Model inference (R17, released in 0.11.0)
 
@@ -416,7 +442,7 @@ each function's environment is checked against the application's own config vali
 | `SUAS_MIGRATIONS_MODE`                                                                          | `validate` (the migrate function uses `apply`; the job worker uses `off`)                                                                                                                                                                            |
 | `SUAS_BROWSER_AUTH_MODE`, `SUAS_BROWSER_TENANT_ID`                                              | `email_otp`, the `browserTenantId` context                                                                                                                                                                                                           |
 | `SUAS_EMAIL_MODE`, `SUAS_EMAIL_RELAY_FUNCTION`                                                  | `resend`, the relay function name (API and job worker). `RESEND_API_KEY` and `SUAS_EMAIL_FROM` are set on the relay only.                                                                                                                            |
-| `SUAS_VA_CONFIRMATION_MODE`, `SUAS_VA_CONFIRMATION_RELAY_FUNCTION`                              | unset (`disabled`); with `vaSandbox=true`, `sandbox` and the verify function name (API only). No VA key or base URL on the API.                                                                                                                      |
+| `SUAS_VA_CONFIRMATION_MODE`, `SUAS_VA_CONFIRMATION_RELAY_FUNCTION`                              | unset (`disabled`); with `vaSandbox=true`, `sandbox` and the verify function name (API only); with `vaProduction=true`, `production`, the function name and the production base URL. Never a VA key on the API.                                      |
 | `SUAS_SMS_MODE`                                                                                 | `sink` (as today's staging)                                                                                                                                                                                                                          |
 | `SUAS_AWS_REGION`                                                                               | the `region` context (default `us-west-2`)                                                                                                                                                                                                           |
 | `SUAS_MODEL_INFERENCE_MODE`                                                                     | the `modelInference` context (default `disabled`). See "Model inference".                                                                                                                                                                            |

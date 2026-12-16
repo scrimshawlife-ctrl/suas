@@ -51,6 +51,7 @@ import * as ssm from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { APP_DATABASE_ROLE } from '../../src/db/app-role.js';
 import { EXPECTED_SCHEMA_VERSION } from '../../src/db/schema-version.js';
+import { VA_CONFIRMATION_PRODUCTION_BASE_URL } from '../../src/identity/va-confirmation.js';
 import { RELEASE_MANIFEST, SPEC_VERSION } from '../../src/release/pins.js';
 import type { EnvironmentConfig } from './config.js';
 import { RDS_CA_BUNDLE_FILE, suasLambdaCode } from './lambda-code.js';
@@ -299,6 +300,9 @@ export class BackendStack extends Stack {
     // so no function reads SSM at run time and none gets an SSM grant.
     const fixtureParameter = (name: string): string =>
       ssm.StringParameter.valueForStringParameter(this, fixtureParameterName(config.name, name));
+    // R21.6: an operator-held String parameter that is not a fixture, such as the VA allowlist.
+    const operatorParameter = (name: string): string =>
+      ssm.StringParameter.valueForStringParameter(this, `/suas/${config.name}/${name}`);
     // R21.5 (SUAS-specs 0.14.0): early access retires the fixtures, so it reads neither fixture
     // parameter and deploys without them; synthetic STAGING keeps both.
     const fixtureEnv: Env = config.earlyAccess
@@ -534,24 +538,40 @@ export class BackendStack extends Stack {
     emailRelay.function.grantInvoke(apiFunction);
     emailRelay.function.grantInvoke(jobWorkerFunction);
 
-    // VA_CONFIRMATION_FLOW W9 item 4 (R9.2 option (b)): VA sandbox calls go through the
-    // outside-VPC verify function, built only with `-c vaSandbox=true`. Off, the API keeps
-    // SUAS_VA_CONFIRMATION_MODE=disabled. Only the API may invoke it, over the Lambda endpoint.
+    // VA_CONFIRMATION_FLOW W9 item 4 (R9.2 option (b)): VA calls go through the outside-VPC
+    // verify function, built only with `-c vaSandbox=true` or, on early access, `-c
+    // vaProduction=true` (R21.6). Off, the API keeps SUAS_VA_CONFIRMATION_MODE=disabled. Only the
+    // API may invoke it, over the Lambda endpoint.
     let vaVerify: VaVerify | undefined;
-    if (config.vaSandbox) {
+    if (config.vaSandbox || config.vaProduction) {
+      const environment = config.vaProduction ? 'PRODUCTION' : 'SANDBOX';
       vaVerify = new VaVerify(this, 'VaVerify', {
         code,
         logRetention: LOG_RETENTION,
         suasEnv: config.suasEnv,
+        environment,
       });
-      apiFunction.addEnvironment('SUAS_VA_CONFIRMATION_MODE', 'sandbox');
+      apiFunction.addEnvironment('SUAS_VA_CONFIRMATION_MODE', environment.toLowerCase());
+      // The API names the exact production URL it expects (R21.6); the key stays on the function.
+      if (environment === 'PRODUCTION') {
+        apiFunction.addEnvironment(
+          'SUAS_VA_CONFIRMATION_BASE_URL',
+          VA_CONFIRMATION_PRODUCTION_BASE_URL,
+        );
+        // The accounts production serves until a possession factor exists; the operator keeps
+        // the tenant-id:user-id pairs in SSM like the fixture registry (infra/README.md).
+        apiFunction.addEnvironment(
+          'SUAS_VA_PRODUCTION_ALLOWLIST',
+          operatorParameter('va-production-allowlist'),
+        );
+      }
       apiFunction.addEnvironment(
         'SUAS_VA_CONFIRMATION_RELAY_FUNCTION',
         vaVerify.function.functionName,
       );
       vaVerify.function.grantInvoke(apiFunction);
       new CfnOutput(this, 'VaVerifySecretArn', {
-        description: 'Externally owned VA sandbox secret; no key value is exposed.',
+        description: `Externally owned VA ${environment.toLowerCase()} secret; no key value is exposed.`,
         value: vaVerify.secretArn,
       });
     }
@@ -795,7 +815,7 @@ export class BackendStack extends Stack {
         'VaVerifyNotConfigured',
         'VaVerifyNotConfigured',
         logs.FilterPattern.allTerms('va_verify_refused', 'not_configured'),
-        'VaVerify: a call was refused because the secret holds no valid VA sandbox key or could not be read (va_verify_refused, not_configured).',
+        'VaVerify: a call was refused because the secret holds no valid VA key for its target, could not be read, or the projection is not approved for that target (va_verify_refused, not_configured).',
       );
     }
 

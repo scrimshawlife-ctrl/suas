@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { VA_SECRET_READ_TIMEOUT_MS } from '../../src/aws/va-verify-lambda.js';
 import { tryLoadConfig } from '../../src/config/index.js';
 import { VA_VERIFY_INVOKE_TIMEOUT_MS } from '../../src/identity/va-confirmation-lambda-relay.js';
+import { VA_CONFIRMATION_PRODUCTION_BASE_URL } from '../../src/identity/va-confirmation.js';
 import { OUTBOUND_FETCH_TIMEOUT_MS } from '../../src/resilience/outbound-fetch.js';
 import { createStagingApp } from '../lib/staging.js';
 import { synthesize, validationEnv, type Synthesized } from './helpers.js';
@@ -63,8 +64,13 @@ describe('VA verify function', () => {
     const [, fn] = functionByHandler(on.backend, 'va-verify.handler') ?? [];
     expect(fn?.Properties?.VpcConfig).toBeUndefined();
     const variables = fn?.Properties?.Environment.Variables as Record<string, unknown>;
-    expect(Object.keys(variables).sort()).toEqual(['SUAS_ENV', 'SUAS_VA_CONFIRMATION_SECRET_ID']);
+    expect(Object.keys(variables).sort()).toEqual([
+      'SUAS_ENV',
+      'SUAS_VA_CONFIRMATION_SECRET_ID',
+      'SUAS_VA_CONFIRMATION_TARGET',
+    ]);
     expect(variables.SUAS_ENV).toBe('STAGING');
+    expect(variables.SUAS_VA_CONFIRMATION_TARGET).toBe('sandbox');
     expect(JSON.stringify(variables.SUAS_VA_CONFIRMATION_SECRET_ID)).toContain(
       'VaSandboxSecretArn',
     );
@@ -235,6 +241,71 @@ describe('VA verify function', () => {
     ];
     chain.slice(1).forEach((later, i) => {
       expect(chain[i], `step ${String(i + 1)} of ${chain.join(' < ')}`).toBeLessThan(later);
+    });
+  });
+
+  // R21.6 (SUAS-specs 0.14.0): VA production on early-access STAGING, with its own secret.
+  describe('with vaProduction', () => {
+    let production: Synthesized;
+    beforeAll(() => {
+      production = synthesize({ earlyAccess: 'true', vaProduction: 'true' });
+    });
+
+    it('targets production with a separate production secret parameter', () => {
+      const [, fn] = functionByHandler(production.backend, 'va-verify.handler') ?? [];
+      const variables = fn?.Properties?.Environment.Variables as Record<string, unknown>;
+      expect(variables.SUAS_VA_CONFIRMATION_TARGET).toBe('production');
+      expect(JSON.stringify(variables.SUAS_VA_CONFIRMATION_SECRET_ID)).toContain(
+        'VaProductionSecretArn',
+      );
+      const parameters = production.backend.toJSON().Parameters as Record<
+        string,
+        { AllowedPattern?: string; Default?: string }
+      >;
+      expect(Object.keys(parameters)).not.toContain('VaSandboxSecretArn');
+      const pattern = new RegExp(String(parameters.VaProductionSecretArn?.AllowedPattern));
+      expect(parameters.VaProductionSecretArn?.Default).toBeUndefined();
+      expect(
+        pattern.test(
+          'arn:aws:secretsmanager:us-west-2:123456789012:secret:suas/staging/va-production-ABC123',
+        ),
+      ).toBe(true);
+      expect(
+        pattern.test(
+          'arn:aws:secretsmanager:us-west-2:123456789012:secret:suas/staging/va-sandbox-ABC123',
+        ),
+      ).toBe(false);
+    });
+
+    it('sets production mode and the exact base URL on the API, which the app accepts', async () => {
+      const resources = { ...resourcesOf(production.backend), ...parametersOf(production.backend) };
+      const [, api] = functionByHandler(production.backend, 'run.sh') ?? [];
+      const variables = api?.Properties?.Environment.Variables as Record<string, unknown>;
+      expect(variables).not.toHaveProperty('SUAS_VA_CONFIRMATION_API_KEY');
+      const result = tryLoadConfig(await validationEnv(variables, resources));
+      expect(result.ok ? [] : result.issues).toEqual([]);
+      if (!result.ok) return;
+      expect(result.config.vaConfirmation.mode).toBe('production');
+      expect(result.config.vaConfirmation.baseUrl).toBe(VA_CONFIRMATION_PRODUCTION_BASE_URL);
+      expect(result.config.vaConfirmation.relayFunction).toBeDefined();
+      // The operator's allowlist comes from SSM at deploy, only with vaProduction.
+      expect(JSON.stringify(variables.SUAS_VA_PRODUCTION_ALLOWLIST)).toMatch(
+        /^\{"Ref":"SsmParameterValue/,
+      );
+      expect(result.config.vaConfirmation.productionAllowlist).toHaveLength(1);
+      const [, sandboxApi] = functionByHandler(on.backend, 'run.sh') ?? [];
+      expect(sandboxApi?.Properties?.Environment.Variables).not.toHaveProperty(
+        'SUAS_VA_PRODUCTION_ALLOWLIST',
+      );
+    });
+
+    it('needs earlyAccess and refuses vaSandbox beside it', () => {
+      expect(() => synthesize({ vaProduction: 'true' })).toThrow(
+        'Context "vaProduction=true" needs earlyAccess=true',
+      );
+      expect(() =>
+        synthesize({ earlyAccess: 'true', vaProduction: 'true', vaSandbox: 'true' }),
+      ).toThrow('Context "vaSandbox" and "vaProduction" cannot both be true');
     });
   });
 
