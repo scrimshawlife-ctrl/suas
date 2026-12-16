@@ -24,6 +24,7 @@ import {
   VA_NOTICE_V1,
   VaIdentityAlreadyVerifiedError,
   VaNameMismatchError,
+  VeteranConfirmationAttemptLimitError,
   VeteranConfirmationRevokedError,
   type VeteranConfirmationPort,
   type AskVa,
@@ -31,6 +32,10 @@ import {
   type VaAttemptInput,
   type VeteranConfirmationResult,
 } from '../../src/identity/index.js';
+import {
+  assertDisplayNameChangeAllowed,
+  type VaProductionLimits,
+} from '../../src/identity/va-confirmation-store.js';
 import {
   createVaConfirmationHttpAdapter,
   type VaConfirmationLogRecord,
@@ -154,6 +159,33 @@ function selfAttest(
 
 const errorCode = (response: { json: <T>() => T }) =>
   response.json<{ error: { code: string } }>().error.code;
+
+/**
+ * A pool whose transactions stop at COMMIT, holding their locks, until `release()`; `parked`
+ * resolves when one gets there, so a racing request starts only after every lock is taken.
+ */
+function gateCommit(pool: Pool) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let park = () => {};
+  const parked = new Promise<void>((resolve) => (park = resolve));
+  const connect = async () => {
+    const client = await pool.connect();
+    const query = client.query.bind(client) as (text: string, values?: unknown[]) => unknown;
+    return Object.assign(Object.create(client) as typeof client, {
+      query: async (text: string, values?: unknown[]) => {
+        if (text === 'COMMIT') {
+          park();
+          await released;
+        }
+        return query(text, values);
+      },
+      release: (destroy?: boolean) => client.release(destroy),
+    });
+  };
+  return { pool: { connect } as unknown as Pool, parked, release };
+}
+
 const resources = (headers: Record<string, string>, started: StartedApp = app) =>
   started.server.inject({ method: 'GET', url: '/api/v0/resources', headers });
 const me = async (headers: Record<string, string>) =>
@@ -728,6 +760,101 @@ describe('VA production limits', () => {
     expect(vaCalls()).toBe(2);
     // An identity the old account already queried is still allowed.
     expect((await send(again.headers, born('1960-02-29'))).statusCode).toBe(200);
+    await server.close();
+  });
+
+  /** Resolves once some transaction is queued on an advisory lock, so the race is really run. */
+  async function waitForAdvisoryWaiter(pool: Pool): Promise<void> {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const waiting = await pool.query(
+        `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted LIMIT 1`,
+      );
+      if ((waiting.rowCount ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('No transaction waited on an advisory lock.');
+  }
+
+  const productionInput = (limits: Partial<VaProductionLimits> = {}) => ({
+    providerEnvironment: 'PRODUCTION' as const,
+    productionLimits: { tenantDailyCap: 200, accountDailyCap: 1000, ...limits },
+  });
+  const bornOn = (input: VaAttemptInput, birthDate: string): VaAttemptInput => ({
+    ...input,
+    projection: { ...input.projection, birthDate },
+  });
+
+  // Review of #408: an attempt written between another's cap count and its insert. The person
+  // lock is the account's, whatever identity is typed, so the second count waits for the write.
+  it('counts the account cap after a concurrent write by the same account commits (429)', async () => {
+    const { pool, tenantId, user, input, attempts } = await fullName();
+    const writer = await pool.connect();
+    try {
+      await writer.query('BEGIN');
+      await assertDisplayNameChangeAllowed(writer, tenantId, user.userId, 'Testfirst Testlast');
+      await writer.query(
+        `INSERT INTO veteran_verifications
+           (verification_id, tenant_id, user_id, method, status, source, source_contract_version,
+            provider_environment, failure_class, settled_at)
+         VALUES ($1, $2, $3, 'VA_VETERAN_STATUS', 'UNAVAILABLE', 'VA', 'test', 'PRODUCTION',
+                 'REQUEST_INVALID', now())`,
+        [randomUUID(), tenantId, user.userId],
+      );
+      const second = beginVaAttempt(
+        pool,
+        KEYRING,
+        bornOn({ ...input('00002'), ...productionInput({ accountDailyCap: 1 }) }, '1961-03-01'),
+      );
+      second.catch(() => undefined);
+      await waitForAdvisoryWaiter(pool);
+      await writer.query('COMMIT');
+      await expect(second).rejects.toBeInstanceOf(VeteranConfirmationAttemptLimitError);
+    } finally {
+      writer.release();
+    }
+    expect(await attempts()).toBe(1);
+  });
+
+  it('counts the identity budget two accounts share through one email under one lock', async () => {
+    const { server, send } = productionServer();
+    const tenantId = randomUUID();
+    const first = await fullName(tenantId);
+    const second = await fullName(tenantId);
+    const [local, domain] = String(first.user.email).split('@');
+    await second.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+      `${String(local)}+other@${String(domain)}`,
+      second.user.userId,
+    ]);
+    const firstInput = { ...first.input('00002'), ...productionInput() };
+    await beginVaAttempt(first.pool, KEYRING, bornOn(firstInput, '1960-02-29')).then((start) =>
+      start.kind === 'started'
+        ? settleVaAttempt(first.pool, KEYRING, firstInput, start.verificationId, notFound)
+        : undefined,
+    );
+
+    // The first account's second identity parks at COMMIT, holding the tenant lock.
+    const gate = gateCommit(first.pool);
+    let refused;
+    try {
+      const held = beginVaAttempt(gate.pool, KEYRING, {
+        ...bornOn(firstInput, '1961-03-01'),
+        idempotencyKey: randomUUID(),
+      });
+      held.catch(() => undefined);
+      await gate.parked;
+      const other = send(second.headers, { ...body('00002'), birthDate: '1962-04-02' });
+      await waitForAdvisoryWaiter(first.pool);
+      gate.release();
+      expect((await held).kind).toBe('started');
+      refused = await other;
+    } finally {
+      gate.release();
+    }
+    expect(refused.statusCode).toBe(503);
+    // The same answer as an account off the allowlist: the shared budget tells the caller nothing.
+    const offList = await send((await person(app)).headers);
+    expect(refused.json()).toEqual(offList.json());
+    expect(await second.attempts()).toBe(0);
     await server.close();
   });
 

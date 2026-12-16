@@ -286,6 +286,9 @@ async function assertProductionAllowed(
 ): Promise<{ identity: KeyedHash; account: KeyedHash | undefined }> {
   assertNameStillMatches(user, input.projection);
   await assertAccountDailyCap(tx, input, limits.accountDailyCap);
+  // R21.13 (SUAS-specs 0.14.0): accounts sharing an email's identity budget hold different person
+  // locks but one tenant, so the budget is counted under the tenant lock too.
+  await lockTenantBudget(tx, input.tenantId);
   const email = user.email === null ? undefined : canonicalAddressSubject(user.email);
   await assertIdentityBudget(tx, keyring, input, email);
   await assertTenantDailyCap(tx, input.tenantId, limits);
@@ -349,12 +352,15 @@ async function assertIdentityBudget(
   }
 }
 
-/** The tenant's daily budget, counted under a tenant lock; warns at 80% and at the cap. */
-async function assertTenantDailyCap(tx: Queryable, tenantId: string, limits: VaProductionLimits) {
-  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
+/** Serializes a tenant's production attempts; held to commit, so each count sees the last write. */
+const lockTenantBudget = (tx: Queryable, tenantId: string) =>
+  tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
     'va-production-cap',
     tenantId,
   ]);
+
+/** The tenant's daily budget, counted under the tenant lock; warns at 80% and at the cap. */
+async function assertTenantDailyCap(tx: Queryable, tenantId: string, limits: VaProductionLimits) {
   const tenant = await tx.query<{ calls: number }>(
     `SELECT count(*)::int AS calls FROM veteran_verifications
       WHERE tenant_id = $1 AND method = 'VA_VETERAN_STATUS' AND provider_environment = 'PRODUCTION'
