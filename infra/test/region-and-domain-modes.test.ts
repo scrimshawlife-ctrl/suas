@@ -9,7 +9,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tryLoadConfig } from '../../src/config/index.js';
 import { createStagingApp } from '../lib/staging.js';
-import { resolveForValidation } from './helpers.js';
+import { validationEnv } from './helpers.js';
 
 type Resource = { Type: string; Properties?: Record<string, any> };
 
@@ -36,13 +36,10 @@ const fn = (template: Record<string, any>, handler: string): Record<string, any>
   return found.Properties;
 };
 // The API function's environment as the application's own configuration validator reads it.
-function apiConfig(backend: Record<string, any>) {
+async function apiConfig(backend: Record<string, any>) {
   const resources = { ...backend.Resources, ...backend.Parameters };
   const variables = fn(backend, 'run.sh').Environment.Variables as Record<string, unknown>;
-  const env = Object.fromEntries(
-    Object.entries(variables).map(([k, v]) => [k, resolveForValidation(v, resources)]),
-  );
-  return tryLoadConfig(env);
+  return tryLoadConfig(await validationEnv(variables, resources));
 }
 const distributionConfig = (web: Record<string, any>): Record<string, any> =>
   ofType(web, 'AWS::CloudFront::Distribution')[0]?.Properties?.DistributionConfig;
@@ -91,7 +88,7 @@ describe('region-restricted account on default URLs', () => {
     });
   });
 
-  it('runs the API in the region with the CloudFront origin allowed', () => {
+  it('runs the API in the region with the CloudFront origin allowed', async () => {
     const api = fn(s.backend, 'run.sh');
     expect(api.Environment.Variables).toMatchObject({
       SUAS_AWS_REGION: 'us-east-2',
@@ -102,7 +99,7 @@ describe('region-restricted account on default URLs', () => {
         /^arn:aws:lambda:us-east-2:753240598075:layer:LambdaAdapterLayerArm64:/,
       ),
     ]);
-    const result = apiConfig(s.backend);
+    const result = await apiConfig(s.backend);
     expect(result.ok ? [] : result.issues).toEqual([]);
     if (result.ok) expect(result.config.corsAllowedOrigins).toEqual(['https://d1.cloudfront.net']);
   });
@@ -128,12 +125,12 @@ describe('region-restricted account on default URLs', () => {
 });
 
 describe('default URLs before the web origin is known', () => {
-  it('sets no CORS allowlist on the API, and the API still starts', () => {
+  it('sets no CORS allowlist on the API, and the API still starts', async () => {
     const { backend } = synth({ region: 'us-east-2', customDomains: 'false' });
     expect(fn(backend, 'run.sh').Environment.Variables).not.toHaveProperty(
       'SUAS_CORS_ALLOWED_ORIGINS',
     );
-    const result = apiConfig(backend);
+    const result = await apiConfig(backend);
     expect(result.ok ? [] : result.issues).toEqual([]);
   });
 });

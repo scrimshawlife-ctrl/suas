@@ -10,7 +10,7 @@ import { App } from 'aws-cdk-lib';
 import { Match } from 'aws-cdk-lib/assertions';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { tryLoadConfig } from '../../src/config/index.js';
-import { resolveForValidation, synthesize, type Synthesized } from './helpers.js';
+import { synthesize, validationEnv, type Synthesized } from './helpers.js';
 import { createStagingApp } from '../lib/staging.js';
 
 /** Inference through the relay (R17, released in 0.11.0), with the planned model. */
@@ -388,13 +388,12 @@ describe('functions', () => {
     }
   });
 
-  it('gives every function a configuration the application accepts', () => {
+  it('gives every function a configuration the application accepts', async () => {
     const resources = { ...resourcesOf(s.backend), ...parametersOf(s.backend) };
     for (const [name, fn] of functions()) {
-      const env = Object.fromEntries(
-        Object.entries(fn.Properties?.Environment.Variables as Record<string, unknown>).map(
-          ([k, v]) => [k, resolveForValidation(v, resources)],
-        ),
+      const env = await validationEnv(
+        fn.Properties?.Environment.Variables as Record<string, unknown>,
+        resources,
       );
       const result = tryLoadConfig(env);
       expect(result.ok ? [] : result.issues, name).toEqual([]);
