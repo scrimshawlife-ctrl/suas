@@ -35,7 +35,9 @@ export {
 
 export {
   AccountDeletionBlockedError,
+  assertRecentSignInForDeletion,
   deleteAccount,
+  ReauthenticationRequiredError,
   type AccountDeletionRecord,
 } from './account-deletion.js';
 export {

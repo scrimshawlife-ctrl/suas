@@ -7,7 +7,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createUser } from '../../src/identity/users.js';
-import { AccountDeletionBlockedError } from '../../src/privacy/index.js';
+import {
+  AccountDeletionBlockedError,
+  assertRecentSignInForDeletion,
+  ReauthenticationRequiredError,
+} from '../../src/privacy/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool, bearer, createPerson, keyed } from '../helpers/actors.js';
 import { resetKernelTables } from '../helpers/db.js';
@@ -353,6 +357,80 @@ describe('POST /api/v0/me/commands/delete-account', () => {
       [person.userId],
     );
     expect(live.rowCount).toBe(1);
+  });
+
+  // R21.10 (SUAS-specs 0.14.0), review of #404: a stolen long-lived session must not be enough
+  // to delete the account, so the session has to come from a sign-in in the last 10 minutes.
+  describe('recent sign-in', () => {
+    const ageSession = (userId: string, minutes: number) =>
+      pool().query(
+        `UPDATE sessions SET issued_at = now() - make_interval(mins => $2) WHERE user_id = $1`,
+        [userId, minutes],
+      );
+    const liveAccount = async (userId: string) =>
+      (
+        await pool().query(
+          `SELECT status, deleted_at, email IS NOT NULL AS has_email FROM users WHERE user_id = $1`,
+          [userId],
+        )
+      ).rows[0] as unknown;
+
+    it('refuses a session signed in 11 minutes ago with 403 REAUTHENTICATION_REQUIRED', async () => {
+      const person = await createPerson(app, { label: 'stale-session' });
+      await ageSession(person.userId, 11);
+
+      const refused = await deleteAccount(keyed(person));
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error.code).toBe('REAUTHENTICATION_REQUIRED');
+      expect(await deletionAudits(person.userId)).toEqual([]);
+      expect(await liveAccount(person.userId)).toEqual({
+        status: 'ACTIVE',
+        deleted_at: null,
+        has_email: true,
+      });
+      const me = await app.server.inject({
+        method: 'GET',
+        url: '/api/v0/veterans/me',
+        headers: person.headers,
+      });
+      expect(me.statusCode).not.toBe(401);
+    });
+
+    it('allows a sign-in exactly 600 s old and refuses one 601 s old', () => {
+      const now = new Date('2026-12-15T12:00:00Z');
+      const signedInSecondsAgo = (seconds: number) => ({
+        issuedAt: new Date(now.getTime() - seconds * 1000),
+      });
+      expect(() => assertRecentSignInForDeletion(signedInSecondsAgo(600), now)).not.toThrow();
+      expect(() => assertRecentSignInForDeletion(signedInSecondsAgo(601), now)).toThrow(
+        ReauthenticationRequiredError,
+      );
+    });
+
+    it('deletes with a session signed in within the last 10 minutes', async () => {
+      const person = await createPerson(app, { label: 'fresh-session' });
+      await ageSession(person.userId, 9);
+      expect((await deleteAccount(keyed(person))).statusCode).toBe(204);
+    });
+
+    it('still refuses an old session that replays the same Idempotency-Key', async () => {
+      const person = await createPerson(app, { label: 'stale-replay' });
+      await ageSession(person.userId, 11);
+      const key = randomUUID();
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const refused = await deleteAccount(keyed(person, key));
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json().error.code).toBe('REAUTHENTICATION_REQUIRED');
+      }
+      // Refused before the idempotency layer, so no stored outcome exists to replay.
+      const records = await pool().query(
+        'SELECT 1 FROM command_idempotency_records WHERE idempotency_key = $1',
+        [key],
+      );
+      expect(records.rowCount).toBe(0);
+      expect(await deletionAudits(person.userId)).toEqual([]);
+    });
   });
 
   it('refuses without a session, without an Idempotency-Key, and with a body field', async () => {

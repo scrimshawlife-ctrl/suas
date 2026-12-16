@@ -10,7 +10,7 @@ import { authenticate } from '../authenticate.js';
 import { readIdempotencyKey } from '../idempotency-header.js';
 import { commandScope, fingerprintRequest } from '../../idempotency/fingerprint.js';
 import { runIdempotentCommand } from '../../idempotency/run.js';
-import { deleteAccount } from '../../privacy/index.js';
+import { assertRecentSignInForDeletion, deleteAccount } from '../../privacy/index.js';
 import { API_PREFIX } from '../../release/pins.js';
 
 const emptyBody = z.object({}).strict();
@@ -25,10 +25,13 @@ export function registerMeRoutes(app: FastifyInstance, deps: RouteContext): void
   /**
    * Delete the caller's own account (R21.4): one `DELETION_REQUEST` Audit Event and the scrub
    * commit together, and every session ends, this one included. A repeat changes nothing.
-   * Refused (409) while a per-user verification limit window is open.
+   * Refused (409) while a per-user verification limit window is open, and (403) unless the
+   * session's sign-in is at most 10 minutes old (R21.10, SUAS-specs 0.14.0).
    */
   app.post(`${API_PREFIX}/me/commands/delete-account`, async (request, reply) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
+    // Before the idempotency layer, so an old session gets no stored outcome by replaying a key.
+    assertRecentSignInForDeletion(context.session);
     emptyBody.parse(request.body ?? {});
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     await runIdempotentCommand(

@@ -19,6 +19,32 @@ export interface AccountDeletionRecord {
   readonly correlationId?: string;
 }
 
+/** A user's own deletion needs a session from a sign-in this recent (R21.10, SUAS-specs 0.14.0). */
+const ACCOUNT_DELETION_RECENT_AUTH_SECONDS = 600;
+
+/** The session is older than the recent sign-in window; signing in again allows the deletion. */
+export class ReauthenticationRequiredError extends Error {
+  readonly code = 'REAUTHENTICATION_REQUIRED';
+  readonly httpStatus = 403;
+
+  constructor() {
+    super('Sign in again to delete this account. The last sign-in was more than 10 minutes ago.');
+    this.name = 'ReauthenticationRequiredError';
+  }
+}
+
+/**
+ * Review of #404: a stolen session alone must not delete the account. Sessions the API serves are
+ * issued only by `verifyAndCreateSession` (email code sign-in) and `issued_at` never moves.
+ */
+export function assertRecentSignInForDeletion(
+  session: { readonly issuedAt: Date },
+  now: Date = new Date(),
+): void {
+  const ageSeconds = (now.getTime() - session.issuedAt.getTime()) / 1000;
+  if (ageSeconds > ACCOUNT_DELETION_RECENT_AUTH_SECONDS) throw new ReauthenticationRequiredError();
+}
+
 /** Hours a VA try or licence submission counts toward its per-user limit (R9.1 D3, L8.3). */
 const VERIFICATION_LIMIT_WINDOW_HOURS = 24;
 
