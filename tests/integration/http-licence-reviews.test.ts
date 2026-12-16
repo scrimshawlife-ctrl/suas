@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createServer } from '../../src/http/server.js';
-import { VA_NOTICE_V1 } from '../../src/identity/index.js';
+import { VA_NOTICE_V2 } from '../../src/identity/index.js';
 import { FixtureLicenceReader } from '../../src/identity/licence-reader-fixture.js';
 import { createVaConfirmationHttpAdapter } from '../../src/identity/va-confirmation-http.js';
 import { VA_CONFIRMATION_SANDBOX_BASE_URL } from '../../src/identity/va-confirmation.js';
@@ -74,7 +74,7 @@ const confirm = (server: Server, headers: Record<string, string>, zipCode: strin
       city: 'Exampleton',
       state: 'CA',
       zipCode,
-      noticeVersion: VA_NOTICE_V1,
+      noticeVersion: VA_NOTICE_V2,
     },
   });
 

@@ -58,7 +58,7 @@ test('a Veteran reads the notice, corrects details VA could not match, is confir
   await fillDetails(page, person, '00002');
   const sent = page.waitForRequest(/\/verification\/va\/confirm$/);
   await sendToVa(page);
-  expect((await sent).postDataJSON()).toMatchObject({ noticeVersion: 'va-notice-v1' });
+  expect((await sent).postDataJSON()).toMatchObject({ noticeVersion: 'va-notice-v2' });
   await expect(page.getByRole('heading', { name: "VA couldn't match your details" })).toBeFocused();
   // The form stays filled so the person can correct one field.
   await expect(page.getByLabel('Last name')).toHaveValue(person.last);
@@ -92,15 +92,12 @@ test('VA not confirming status is not a finding; Serve and self-attestation stay
   await shoot(page, 'verify-not-title-38');
 });
 
-test('a VA outage is not counted and offers the crisis screen; a VA 400 is correctable', async ({
-  page,
-  request,
-}) => {
+test('a VA outage offers the crisis screen; a VA 400 is correctable', async ({ page, request }) => {
   const person = await signedUpOnVerify(page, request, 'verify-outage');
   await fillDetails(page, person, '00005');
   await sendToVa(page);
   await expect(page.getByRole('heading', { name: "VA can't be reached right now" })).toBeVisible();
-  await expect(page.getByText(/This didn't use one of your tries\./)).toBeVisible();
+  await expect(page.getByText(/didn't use one of your tries/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'More crisis options' })).toHaveAttribute(
     'href',
     '/crisis',

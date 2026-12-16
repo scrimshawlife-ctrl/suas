@@ -13,7 +13,7 @@ import { createSession } from '../../src/auth/index.js';
 import {
   createUser,
   VA_CONFIRMATION_FIXTURE_ZIPS,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
 } from '../../src/identity/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool, createPerson } from '../helpers/actors.js';
@@ -116,7 +116,7 @@ const confirm = (headers: Record<string, string>, zipCode: string, started: Star
       city: 'Exampleton',
       state: 'CA',
       zipCode,
-      noticeVersion: VA_NOTICE_V1,
+      noticeVersion: VA_NOTICE_V2,
     },
   });
 

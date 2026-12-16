@@ -13,7 +13,7 @@ import {
   createUser,
   grantSuasAdmin,
   setUserDisplayName,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
 } from '../../src/identity/index.js';
 import { LICENCE_FIXTURE_WIDTHS } from '../../src/identity/licence-reader-fixture.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
@@ -90,7 +90,7 @@ async function submitted(
       city: 'Exampleton',
       state: 'CA',
       zipCode: '00002',
-      noticeVersion: VA_NOTICE_V1,
+      noticeVersion: VA_NOTICE_V2,
     },
   });
   const sent = await app.server.inject({
