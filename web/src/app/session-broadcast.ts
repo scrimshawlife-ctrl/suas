@@ -3,6 +3,9 @@
  * Each tab keeps its own token in sessionStorage, so each must drop its own. Without
  * BroadcastChannel, every call is a no-op and other tabs keep their token until a 401.
  */
+// Trust: only same-origin pages can use this channel, and any script there can post `signed-out`.
+// At worst that signs a tab out; it can never sign in or read data. `userId` only skips tabs of
+// other accounts and is never treated as authentication.
 export const SESSION_CHANNEL = 'suas-session';
 const SIGNED_OUT = 'signed-out';
 
