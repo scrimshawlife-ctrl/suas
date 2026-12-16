@@ -6,6 +6,7 @@ import { setMfaRequiredHandler, setUnauthorizedHandler } from './api/client';
 import { createQueryClient } from './app/query-client';
 import { createAppRouter } from './app/router';
 import { paths } from './app/paths';
+import { followSignOutElsewhere } from './app/session';
 // Self-hosted fonts (no third-party requests, works under a strict CSP).
 import '@fontsource/public-sans/600.css';
 import '@fontsource/public-sans/700.css';
@@ -37,6 +38,9 @@ setMfaRequiredHandler(() => {
     });
   }
 });
+
+// Another tab signed out or deleted the account: this tab forgets its session and goes home.
+followSignOutElsewhere(queryClient, () => void router.navigate(paths.landing, { replace: true }));
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
