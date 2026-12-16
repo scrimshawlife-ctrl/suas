@@ -7,7 +7,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Client, Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ensureAppRole, scramSha256Verifier } from '../../src/db/app-role.js';
-import { MIGRATIONS_TABLE } from '../../src/db/index.js';
+import { loadMigrationFiles, MIGRATIONS_TABLE } from '../../src/db/index.js';
 import { testDatabaseUrl } from '../helpers/env.js';
 
 const role = `suas_app_t${randomBytes(4).toString('hex')}`;
@@ -116,6 +116,91 @@ describe('ensureAppRole', () => {
       role,
     ]);
     expect(create.rows).toEqual([{ ok: false }]);
+  });
+
+  // R21.12 (d) privilege drift: the role's effective privileges (its own grants, PUBLIC's and any
+  // membership) after migrating equal this set, so a migration that widens them fails here.
+  it('holds exactly the R21.12 (d) privileges on the migrated schema', async () => {
+    const effective = async (sql: string): Promise<Record<string, string[]>> =>
+      Object.fromEntries(
+        (await admin.query<{ name: string; privileges: string[] }>(sql, [role])).rows.map((r) => [
+          r.name,
+          r.privileges,
+        ]),
+      );
+    const granted = await effective(
+      `SELECT c.relname AS name,
+              coalesce(array_agg(p ORDER BY p) FILTER (WHERE has_table_privilege($1, c.oid, p)),
+                       '{}') AS privileges
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+        CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+                                'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS p
+        WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') GROUP BY c.relname`,
+    );
+    expect(Object.keys(granted).length).toBeGreaterThan(20);
+    const bookkeeping = [MIGRATIONS_TABLE, 'suas_schema_metadata'];
+    for (const [table, privileges] of Object.entries(granted)) {
+      expect(privileges, table).toEqual(
+        bookkeeping.includes(table) ? ['SELECT'] : ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+      );
+    }
+    const sequences = await effective(
+      `SELECT c.relname AS name,
+              coalesce(array_agg(p ORDER BY p) FILTER (WHERE has_sequence_privilege($1, c.oid, p)),
+                       '{}') AS privileges
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+        CROSS JOIN unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) AS p
+        WHERE c.relkind = 'S' GROUP BY c.relname`,
+    );
+    for (const [sequence, privileges] of Object.entries(sequences)) {
+      expect(privileges, sequence).toEqual(['SELECT', 'USAGE']);
+    }
+    const schemas = await effective(
+      `SELECT nspname AS name,
+              coalesce(array_agg(p ORDER BY p) FILTER (WHERE has_schema_privilege($1, oid, p)),
+                       '{}') AS privileges
+         FROM pg_namespace CROSS JOIN unnest(ARRAY['USAGE', 'CREATE']) AS p
+        WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' GROUP BY nspname`,
+    );
+    expect(schemas).toEqual({ public: ['USAGE'] });
+    // TEMPORARY is PUBLIC's default on every database, not a grant ensureAppRole makes.
+    const database = await effective(
+      `SELECT current_database() AS name,
+              coalesce(array_agg(p ORDER BY p)
+                         FILTER (WHERE has_database_privilege($1, current_database(), p)),
+                       '{}') AS privileges
+         FROM unnest(ARRAY['CONNECT', 'CREATE', 'TEMPORARY']) AS p`,
+    );
+    expect(Object.values(database)).toEqual([['CONNECT', 'TEMPORARY']]);
+    // No membership, no owned relation, no column grant and no SECURITY DEFINER function it may call.
+    const none = await admin.query<{ kind: string; name: string }>(
+      `SELECT 'member of' AS kind, roleid::regrole::text AS name FROM pg_auth_members
+        WHERE member = $1::regrole
+       UNION ALL SELECT 'owns', relname FROM pg_class WHERE relowner = $1::regrole
+       UNION ALL SELECT 'column grant', attrelid::regclass || '.' || attname FROM pg_attribute
+        WHERE attacl IS NOT NULL AND EXISTS (SELECT 1 FROM aclexplode(attacl) a
+                                              WHERE a.grantee = $1::regrole)
+       UNION ALL SELECT 'definer function', p.oid::regprocedure::text FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
+        WHERE p.prosecdef AND has_function_privilege($1, p.oid, 'EXECUTE')`,
+      [role],
+    );
+    expect(none.rows).toEqual([]);
+  });
+
+  // The check above runs as a per-run role, so it cannot see a grant naming suas_app itself.
+  // ensureAppRole is the only place privileges are set: no migration grants, owns or escalates.
+  it('leaves privileges out of every migration', async () => {
+    const privilegeStatement =
+      /\b(GRANT|REVOKE)\s|DEFAULT\s+PRIVILEGES|SECURITY\s+DEFINER|OWNER\s+TO|(CREATE|ALTER|SET)\s+ROLE/i;
+    const files = await loadMigrationFiles();
+    expect(files.length).toBeGreaterThan(20);
+    const offenders = files
+      .filter((file) => privilegeStatement.test(file.sql.replace(/--.*$/gm, '')))
+      .map((file) => file.fileName);
+    expect(offenders).toEqual([]);
   });
 
   it('fails with only the SQLSTATE, never the password or its verifier', async () => {
