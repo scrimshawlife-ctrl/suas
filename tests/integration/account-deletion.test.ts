@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createUser } from '../../src/identity/users.js';
 import {
@@ -121,6 +121,62 @@ async function columnsHolding(email: string): Promise<string[]> {
   return hits.sort();
 }
 
+/**
+ * Review of #404: the scrub names its columns, so every column of a table it keeps rows of must be
+ * listed here as scrubbed or as kept on purpose. A new column fails the test until it is sorted.
+ * auth_challenges is absent: the scrub deletes its rows whole.
+ */
+const SCRUBBED_COLUMNS = [
+  'users.email',
+  'users.phone',
+  'users.display_name',
+  'notifications.destination',
+  'trusted_contacts.invite_email',
+  'trusted_contacts.invite_phone',
+];
+const KEPT_COLUMNS: Record<string, string> = {
+  'users.user_id': 'ID',
+  'users.tenant_id': 'ID',
+  'users.status': 'REVOKED marks the deletion',
+  'users.county': 'service county enum, not in the R21.4 scrub list',
+  'users.created_at': 'time',
+  'users.updated_at': 'time',
+  'users.deleted_at': 'time of the deletion',
+  'notifications.notification_id': 'ID',
+  'notifications.tenant_id': 'ID',
+  'notifications.recipient_user_id': 'ID',
+  'notifications.reason': 'code',
+  'notifications.channel': 'enum',
+  'notifications.consent_basis': 'code',
+  'notifications.template_version': 'code',
+  'notifications.dedupe_key': 'built from IDs',
+  'notifications.delivery_status': 'enum',
+  'notifications.attempt_count': 'count',
+  'notifications.max_attempts': 'count',
+  'notifications.last_attempt_at': 'time',
+  'notifications.sent_at': 'time',
+  'notifications.cancelled_at': 'time',
+  'notifications.cancel_reason': 'code',
+  'notifications.subject_type': 'code',
+  'notifications.subject_id': 'ID',
+  'notifications.created_at': 'time',
+  'notifications.updated_at': 'time',
+  'notifications.send_claim_token': 'ID',
+  'notifications.send_claimed_at': 'time',
+  'trusted_contacts.trusted_contact_id': 'ID',
+  'trusted_contacts.tenant_id': 'ID',
+  'trusted_contacts.veteran_user_id': 'ID',
+  'trusted_contacts.contact_user_id': 'ID',
+  // Free text the Veteran typed; R21.10 (b) scrubs only the invite address.
+  'trusted_contacts.relationship_label': 'outside the R21.10 (b) scrub scope',
+  'trusted_contacts.status': 'REMOVED marks the deletion',
+  'trusted_contacts.invite_template_version': 'code',
+  'trusted_contacts.invited_at': 'time',
+  'trusted_contacts.accepted_at': 'time',
+  'trusted_contacts.ended_at': 'time',
+  'trusted_contacts.updated_at': 'time',
+};
+
 describe('POST /api/v0/me/commands/delete-account', () => {
   it('answers 204, ends every session, blanks the account and keeps earlier events', async () => {
     const person = await createPerson(app, {
@@ -166,6 +222,17 @@ describe('POST /api/v0/me/commands/delete-account', () => {
     ]);
     expect(await countFor('audit_events', person.tenantId)).toBe(auditsBefore + 1);
     expect(await countFor('domain_events', person.tenantId)).toBe(domainBefore);
+  });
+
+  it('has every column of the tables it scrubs listed as scrubbed or kept on purpose', async () => {
+    const columns = await pool().query<{ name: string }>(
+      `SELECT table_name || '.' || column_name AS name FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = ANY($1)`,
+      [['users', 'notifications', 'trusted_contacts']],
+    );
+    expect(columns.rows.map((row) => row.name).sort()).toEqual(
+      [...SCRUBBED_COLUMNS, ...Object.keys(KEPT_COLUMNS)].sort(),
+    );
   });
 
   it('scrubs only rows linked to the account and ends its own invitations', async () => {
@@ -398,13 +465,59 @@ describe('POST /api/v0/me/commands/delete-account', () => {
       expect(me.statusCode).not.toBe(401);
     });
 
-    it('allows a sign-in exactly 600 s old and refuses one 601 s old', () => {
-      const now = new Date('2026-12-15T12:00:00Z');
-      const signedInSecondsAgo = (seconds: number) => ({
-        issuedAt: new Date(now.getTime() - seconds * 1000),
-      });
-      expect(() => assertRecentSignInForDeletion(signedInSecondsAgo(600), now)).not.toThrow();
-      expect(() => assertRecentSignInForDeletion(signedInSecondsAgo(601), now)).toThrow(
+    // now() is fixed inside a transaction, so the boundary is exact on the database clock.
+    it('allows a sign-in exactly 600 s old and refuses one 601 s old', async () => {
+      const client = await pool().connect();
+      try {
+        await client.query('BEGIN');
+        const now = (await client.query<{ now: Date }>('SELECT now() AS now')).rows[0]?.now;
+        if (now === undefined) throw new Error('no database time');
+        const signedInSecondsAgo = (seconds: number) => ({
+          issuedAt: new Date(now.getTime() - seconds * 1000),
+        });
+        await expect(
+          assertRecentSignInForDeletion(client, signedInSecondsAgo(600)),
+        ).resolves.toBeUndefined();
+        await expect(
+          assertRecentSignInForDeletion(client, signedInSecondsAgo(601)),
+        ).rejects.toThrow(ReauthenticationRequiredError);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+
+    // Review of #412: instances may disagree on the time, so the age is read from the database
+    // clock that wrote issued_at, never from the server's own clock.
+    it('judges the sign-in age by the database clock, not the server clock', async () => {
+      const fresh = await createPerson(app, { label: 'skew-fast' });
+      const stale = await createPerson(app, { label: 'skew-slow' });
+      await ageSession(stale.userId, 11);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(Date.now() + 15 * 60 * 1000);
+        expect((await deleteAccount(keyed(fresh))).statusCode).toBe(204);
+        vi.setSystemTime(Date.now() - 30 * 60 * 1000);
+        const refused = await deleteAccount(keyed(stale));
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json().error.code).toBe('REAUTHENTICATION_REQUIRED');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('refuses a sign-in time in the future or missing', async () => {
+      const person = await createPerson(app, { label: 'future-sign-in' });
+      await pool().query(
+        `UPDATE sessions SET issued_at = now() + interval '5 minutes' WHERE user_id = $1`,
+        [person.userId],
+      );
+      const refused = await deleteAccount(keyed(person));
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json().error.code).toBe('REAUTHENTICATION_REQUIRED');
+      expect(await deletionAudits(person.userId)).toEqual([]);
+      // The column is NOT NULL; the guard still refuses a session built without one.
+      await expect(assertRecentSignInForDeletion(pool(), { issuedAt: null })).rejects.toThrow(
         ReauthenticationRequiredError,
       );
     });

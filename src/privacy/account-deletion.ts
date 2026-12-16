@@ -35,15 +35,23 @@ export class ReauthenticationRequiredError extends Error {
 }
 
 /**
- * Review of #404: a stolen session alone must not delete the account. Sessions the API serves are
- * issued only by `verifyAndCreateSession` (email code sign-in) and `issued_at` never moves.
+ * A stolen session alone must not delete the account (R21.10 (d)). The age is read on the database
+ * clock that wrote `issued_at` (`createSession`), so instances agree; unknown or future is refused.
  */
-export function assertRecentSignInForDeletion(
-  session: { readonly issuedAt: Date },
-  now: Date = new Date(),
-): void {
-  const ageSeconds = (now.getTime() - session.issuedAt.getTime()) / 1000;
-  if (ageSeconds > ACCOUNT_DELETION_RECENT_AUTH_SECONDS) throw new ReauthenticationRequiredError();
+export async function assertRecentSignInForDeletion(
+  db: Queryable,
+  session: { readonly issuedAt: Date | null },
+): Promise<void> {
+  const result = await db.query<{ now: Date }>('SELECT now() AS now');
+  const now = result.rows[0]?.now;
+  const ageMs =
+    now === undefined || session.issuedAt === null
+      ? Number.NaN
+      : now.getTime() - session.issuedAt.getTime();
+  // NaN fails both comparisons, so an unknown age is refused too.
+  if (!(ageMs >= 0 && ageMs <= ACCOUNT_DELETION_RECENT_AUTH_SECONDS * 1000)) {
+    throw new ReauthenticationRequiredError();
+  }
 }
 
 /** Hours a VA try or licence submission counts toward its per-user limit (R9.1 D3, L8.3). */

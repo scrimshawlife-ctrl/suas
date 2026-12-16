@@ -31,7 +31,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: RouteContext): void
   app.post(`${API_PREFIX}/me/commands/delete-account`, async (request, reply) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     // Before the idempotency layer, so an old session gets no stored outcome by replaying a key.
-    assertRecentSignInForDeletion(context.session);
+    await assertRecentSignInForDeletion(deps.pool, context.session);
     emptyBody.parse(request.body ?? {});
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
     await runIdempotentCommand(
