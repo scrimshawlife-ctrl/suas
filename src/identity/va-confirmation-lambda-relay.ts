@@ -1,8 +1,9 @@
 /**
  * VA confirmation from inside the STAGING VPC (VA_CONFIRMATION_FLOW W9 item 4, R9.2 option (b),
  * released in 0.10.0). The API has no internet route, so it hands one projection to the
- * outside-VPC verify function by Lambda Invoke; that function alone holds the sandbox key and
- * base URL, and answers with only the normalized result and failure class.
+ * outside-VPC verify function by Lambda Invoke; that function alone holds the VA key and base
+ * URL (sandbox, or production on early-access STAGING, R21.6), and answers with only the
+ * normalized result and failure class.
  *
  * A failed invoke is always UNAVAILABLE with a D035 §11 failure class, never a more definite
  * answer. A VA query is read-like, so unlike the email relay there is no ambiguous outcome.
@@ -21,6 +22,7 @@ import {
   VA_CONFIRMATION_PROJECTION_ID,
   type VaConfirmationFailureClass,
   type VaConfirmationProjection,
+  type VaEnvironment,
   type VeteranConfirmationPort,
   type VeteranConfirmationResult,
 } from './va-confirmation.js';
@@ -57,6 +59,8 @@ export interface LambdaInvokeClient {
 export interface VaConfirmationLambdaRelayOptions {
   readonly functionName: string;
   readonly region: string | undefined;
+  /** Recorded on each attempt; the verify function's target must match it (R21.6). */
+  readonly providerEnvironment: VaEnvironment;
   readonly client?: LambdaInvokeClient;
   readonly logger?: VaConfirmationLogger;
 }
@@ -77,15 +81,18 @@ export function createVaConfirmationLambdaRelay(
 
 export class VaConfirmationLambdaRelay implements VeteranConfirmationPort {
   readonly implementation = VA_CONFIRMATION_RELAY_IMPLEMENTATION;
-  readonly providerEnvironment = 'SANDBOX' as const;
+  readonly providerEnvironment: VaEnvironment;
 
   constructor(
     private readonly functionName: string,
     private readonly options: {
       readonly client: LambdaInvokeClient;
+      readonly providerEnvironment: VaEnvironment;
       logger?: VaConfirmationLogger;
     },
-  ) {}
+  ) {
+    this.providerEnvironment = options.providerEnvironment;
+  }
 
   async confirm(projection: VaConfirmationProjection): Promise<VeteranConfirmationResult> {
     const started = Date.now();
@@ -103,7 +110,10 @@ export class VaConfirmationLambdaRelay implements VeteranConfirmationPort {
   }
 
   private async invoke(projection: VaConfirmationProjection): Promise<VeteranConfirmationResult> {
-    const request = vaVerifyRequestSchema.safeParse(projection);
+    const request = vaVerifyRequestSchema.safeParse({
+      provider_environment: this.providerEnvironment,
+      projection,
+    });
     if (!request.success) return unavailable('REQUEST_INVALID');
 
     let output: InvokeCommandOutput;
@@ -125,7 +135,7 @@ export class VaConfirmationLambdaRelay implements VeteranConfirmationPort {
     if (output.FunctionError !== undefined) return unavailable('PROVIDER_UNAVAILABLE');
     const parsed = vaVerifyResponseSchema.safeParse(parsePayload(output.Payload));
     return parsed.success
-      ? fromVaVerifyResponse(parsed.data)
+      ? fromVaVerifyResponse(parsed.data, this.providerEnvironment)
       : unavailable('PROVIDER_RESPONSE_INVALID');
   }
 }
