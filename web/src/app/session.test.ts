@@ -4,7 +4,7 @@ import { queryKeys } from '../api/keys';
 import { tokenStore } from '../api/token-store';
 import { openDraft } from '../features/request/open-draft';
 import { installFakeBroadcastChannel, otherTab } from '../test/fake-broadcast-channel';
-import { clearLocalSession, followSignOutElsewhere } from './session';
+import { clearLocalSession, expireLocalSession, followSignOutElsewhere } from './session';
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock('../api/client', () => ({ api: { POST: post } }));
@@ -114,6 +114,27 @@ describe('followSignOutElsewhere', () => {
     expect(post).not.toHaveBeenCalled();
     expect(goToLanding).not.toHaveBeenCalled();
     stop();
+  });
+});
+
+// The server asked for a fresh sign-in: the old session ends and sign-in keeps the return path.
+describe('expireLocalSession', () => {
+  it('ends the old session on the server, then forgets it here as an expiry', () => {
+    const queryClient = signedInTab('user-1');
+    const tab = openTab();
+    expireLocalSession(queryClient);
+    expect(post).toHaveBeenCalledWith(LOGOUT, { headers: { Authorization: 'Bearer tok-here' } });
+    expectSessionGone(queryClient);
+    expect(tokenStore.isSignedOut()).toBe(false);
+    expect(tab.received).toEqual([]);
+  });
+
+  it('still forgets the session here when the server logout fails', async () => {
+    post.mockRejectedValue(new Error('offline'));
+    const queryClient = signedInTab('user-1');
+    expireLocalSession(queryClient);
+    await Promise.resolve();
+    expectSessionGone(queryClient);
   });
 });
 

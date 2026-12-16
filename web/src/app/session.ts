@@ -16,9 +16,43 @@ import { announceSignOut, onSignOutElsewhere } from './session-broadcast';
  * open tabs whose session ended. Shared by sign-out and account deletion.
  */
 export function clearLocalSession(queryClient: QueryClient): void {
-  const userId = cachedUserId(queryClient);
-  forgetSession(queryClient, tokenStore.signOut);
-  announceSignOut(userId);
+  signOutHere(queryClient, cachedUserId(queryClient));
+}
+
+/** The session a command was sent with, so its late answer cannot end a newer session. */
+export interface SessionSnapshot {
+  token: string | null;
+  userId: string | null;
+}
+
+export function snapshotSession(queryClient: QueryClient): SessionSnapshot {
+  return { token: tokenStore.getToken(), userId: cachedUserId(queryClient) };
+}
+
+/**
+ * Ends the snapshot's session after the server ended it. If this tab still holds it: `leave`,
+ * then a full sign-out here. If a newer session replaced it: only the other tabs are told.
+ */
+export async function endSnapshotSession(
+  queryClient: QueryClient,
+  snapshot: SessionSnapshot,
+  leave: () => Promise<void>,
+): Promise<void> {
+  if (snapshot.token === null || tokenStore.getToken() !== snapshot.token) {
+    announceSignOut(snapshot.userId);
+    return;
+  }
+  await leave();
+  signOutHere(queryClient, snapshot.userId);
+}
+
+/**
+ * The server asked for a fresh sign-in: ends the old session on the server (best effort), then
+ * forgets it as an expiry does, so sign-in keeps the return path. Other tabs are not told.
+ */
+export function expireLocalSession(queryClient: QueryClient): void {
+  endServerSession();
+  forgetSession(queryClient, tokenStore.clear);
 }
 
 /**
@@ -61,6 +95,11 @@ function endServerSession(): void {
     }
   };
   void logout();
+}
+
+function signOutHere(queryClient: QueryClient, userId: string | null): void {
+  forgetSession(queryClient, tokenStore.signOut);
+  announceSignOut(userId);
 }
 
 function forgetSession(queryClient: QueryClient, dropToken: () => void): void {

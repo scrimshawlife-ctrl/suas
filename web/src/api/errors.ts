@@ -25,6 +25,8 @@ export const GATE_CODES = {
   countyRequired: 'COUNTY_REQUIRED',
   mfaRequired: 'MFA_REQUIRED',
   forbidden: 'FORBIDDEN',
+  // 403 on account deletion when the session's sign-in is too old; a fresh sign-in is needed.
+  reauthenticationRequired: 'REAUTHENTICATION_REQUIRED',
 } as const;
 
 export function isApiError(value: unknown): value is ApiError {
