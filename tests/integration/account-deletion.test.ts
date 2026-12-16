@@ -144,6 +144,7 @@ const SCRUBBED_COLUMNS = [
   'notifications.destination',
   'trusted_contacts.invite_email',
   'trusted_contacts.invite_phone',
+  'trusted_contacts.relationship_label',
 ];
 const KEPT_COLUMNS: Record<string, string> = {
   'users.user_id': 'ID',
@@ -178,8 +179,6 @@ const KEPT_COLUMNS: Record<string, string> = {
   'trusted_contacts.tenant_id': 'ID',
   'trusted_contacts.veteran_user_id': 'ID',
   'trusted_contacts.contact_user_id': 'ID',
-  // Free text the Veteran typed; R21.10 (b) scrubs only the invite address.
-  'trusted_contacts.relationship_label': 'outside the R21.10 (b) scrub scope',
   'trusted_contacts.status': 'REMOVED marks the deletion',
   'trusted_contacts.invite_template_version': 'code',
   'trusted_contacts.invited_at': 'time',
@@ -253,6 +252,20 @@ describe('POST /api/v0/me/commands/delete-account', () => {
     const email = person.user.email ?? '';
     const inviterRow = await leaveTrail({ tenantId, userId: person.userId, email }, inviter.userId);
     const inviterRowBefore = await trustedContactRow(inviterRow);
+    // R21.15 (g): an accepted link another Veteran made with this person as the contact.
+    const acceptedRow = randomUUID();
+    await pool().query(
+      `INSERT INTO trusted_contacts (trusted_contact_id, tenant_id, veteran_user_id,
+         contact_user_id, relationship_label, invite_email, status, accepted_at)
+       VALUES ($1, $2, $3, $4, 'my brother Sam', $5, 'ACCEPTED', now())`,
+      [
+        acceptedRow,
+        tenantId,
+        inviter.userId,
+        person.userId,
+        syntheticEmail(`accepted-${person.userId.slice(0, 8)}`),
+      ],
+    );
     const unowned = randomUUID();
     const othersNotice = randomUUID();
     await pool().query(
@@ -295,6 +308,16 @@ describe('POST /api/v0/me/commands/delete-account', () => {
     );
     expect(own.rows[0]?.status).toBe('REMOVED');
     expect(own.rows[0]?.invite_email).toMatch(/^removed-[0-9a-f-]{36}@scrubbed\.invalid$/);
+    // R21.15 (g): every row the deletion ended loses its free-text label, on both sides.
+    const ended = await pool().query<{ status: string; relationship_label: string }>(
+      `SELECT status, relationship_label FROM trusted_contacts
+        WHERE veteran_user_id = $1 OR trusted_contact_id = $2`,
+      [person.userId, acceptedRow],
+    );
+    expect(ended.rows).toEqual([
+      { status: 'REMOVED', relationship_label: 'removed' },
+      { status: 'REMOVED', relationship_label: 'removed' },
+    ]);
     const audit = JSON.stringify(await deletionAudits(person.userId));
     expect(audit.toLowerCase()).not.toContain(email.toLowerCase());
   });

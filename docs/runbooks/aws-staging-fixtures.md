@@ -128,7 +128,8 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   - soft-deletes the user (status `REVOKED`), which releases its VA and licence identifiers, and revokes every session,
     the sending one included;
   - clears `users.email`, `phone` and `display_name`, deletes its sign-in challenges, clears the destination of its
-    notifications, and marks trusted contacts it owns or joined as `REMOVED` with a placeholder invite address.
+    notifications, and marks trusted contacts it owns or joined as `REMOVED` with a placeholder invite address and
+    relationship label (R21.15 (g)).
     Unowned challenges and notifications for its address lose the address too. Rows linked to another account stay
     that account's: an invitation another Veteran sent to the address is unchanged.
 
