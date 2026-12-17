@@ -34,6 +34,11 @@ export {
 } from './deletion-drill.js';
 
 export {
+  AccountDeletionBlockedError,
+  deleteAccount,
+  type AccountDeletionRecord,
+} from './account-deletion.js';
+export {
   authorizeDataOperation,
   buildPilotExport,
   planRetentionPurge,

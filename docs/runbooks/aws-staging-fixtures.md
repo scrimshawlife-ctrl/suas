@@ -121,25 +121,58 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   uploads the refusal comes before the body is read. Self-attestation still works.
 - The email relay opens its allowlist only with both `SUAS_EARLY_ACCESS=enabled` and `SUAS_ENV=STAGING`; the
   `publicDemo` context sets both on it.
-- Real email addresses are then stored in the STAGING database. Retention (R16.5(b), released in SUAS-specs
-  0.11.0): the job worker's `staging_demo_retention` sweep runs on every STAGING pass (each minute) and scrubs every
-  account that is not a registered fixture principal and was created more than 7 days ago. With the demo off it
-  scrubs every such account at once, whatever its age. For each account, in one transaction, it:
-  - records a `DELETION_REQUEST` Audit Event (`fulfillment: STAGING_DEMO_RETENTION`, no address);
-  - soft-deletes the user (status `REVOKED`), which releases its VA and licence identifiers, and revokes its sessions;
+- Real email addresses are then stored in the STAGING database. Since R21.4 (SUAS-specs 0.14.0) accounts are kept
+  until the user deletes them with `POST /api/v0/me/commands/delete-account` (`src/http/routes/me.ts`,
+  `src/privacy/account-deletion.ts`). In one transaction it:
+  - records a `DELETION_REQUEST` Audit Event (actor `USER`, `fulfillment: USER_DELETE_ACCOUNT`, no address);
+  - soft-deletes the user (status `REVOKED`), which releases its VA and licence identifiers, and revokes every session,
+    the sending one included;
   - clears `users.email`, `phone` and `display_name`, deletes its sign-in challenges, clears the destination of its
-    notifications, and marks trusted contacts it owns, joined or was invited to as `REMOVED` with a placeholder
-    invite address.
+    notifications, and marks trusted contacts it owns or joined as `REMOVED` with a placeholder invite address.
+    Unowned challenges and notifications for its address lose the address too. Rows linked to another account stay
+    that account's: an invitation another Veteran sent to the address is unchanged.
 
-  It also deletes challenges with no account (refused or over-cap sign-ups) older than 7 days and rate-limit windows
-  older than 2 days. Audit, Domain and consent events are kept. It logs counts only
-  (`msg: staging_demo_retention`, `scrubbed`, `challenges_deleted`), never an address. A scrubbed account is never
-  selected again, so repeated runs do nothing. The fixture seed's SUSPENDED publisher account is kept, although it is
-  not in the registry. A wrong registry would scrub every other account, so check the registry first.
-  With an empty registry the sweep scrubs no account and logs `msg: staging_demo_retention_skipped` each pass; it still deletes old orphan sign-in codes and rate-limit windows. Since R21.2 (SUAS-specs 0.14.0) startup accepts `SUAS_EARLY_ACCESS=enabled` on STAGING with an empty registry.
-  Known gap: consent grants owned by a scrubbed account stay `ACTIVE` (the account cannot sign in). Rate-limit
+  It answers `409 ACCOUNT_DELETION_BLOCKED` with `Retry-After` while a VA confirmation try or licence submission of
+  the user is inside its 24-hour window, since those limits count per user id and a new sign-up would reset them.
+  Audit, Domain and consent events are kept. The R16.5(b) `staging_demo_retention` sweep is retired. Its housekeeping
+  stays as the `auth_challenge_housekeeping` worker sweep on STAGING (`src/auth/challenge-housekeeping.ts`): it
+  deletes challenges with no account (refused or over-cap sign-ups) older than 7 days and rate-limit windows older
+  than 2 days, and logs counts only (`challenges_deleted`, `rate_limit_windows_deleted`), never an address.
+  Known gap: consent grants owned by a deleted account stay `ACTIVE` (the account cannot sign in). Rate-limit
   counters hold only keyed `hmac1:` subjects (AUTH.md §3); a plaintext counter left from before that change is
   deleted once its window is 2 days old.
+
+## Retire the fixtures before early access (R21.5)
+
+R21.5 (SUAS-specs 0.14.0): early-access STAGING launches with no synthetic fixtures and an empty resource directory.
+While `SUAS_EARLY_ACCESS=enabled`, `seed-staging-fixtures` is refused before any write. The early-access stack no
+longer passes `SUAS_STAGING_FIXTURE_REGISTRY` to its functions, so pass the registry in the invoke payload as
+`fixture_registry` (same `tenant-id:user-id,...` format and checks, identifiers only; without it the function's own
+variable is used):
+
+```sh
+REGISTRY=$(aws ssm get-parameter --region us-east-2 --name /suas/staging/fixture-registry \
+  --query Parameter.Value --output text)
+aws lambda invoke --region us-east-2 --function-name "$MIGRATE_FUNCTION" \
+  --cli-binary-format raw-in-base64-out \
+  --payload "{\"action\":\"retire-staging-fixtures\",\"fixture_registry\":\"$REGISTRY\"}" out.json
+cat out.json
+```
+
+`retire-staging-fixtures` (`src/staging/retire-fixtures.ts`):
+
+- refuses unless `SUAS_ENV=STAGING`, refuses a malformed `fixture_registry`, then checks the schema version;
+- in one transaction, sets each `PUBLISHED` Resource Draft under the fixture source link
+  `https://fixtures.example.invalid/suas-staging-resources` to `REJECTED`, deletes its Resource and records a
+  `STAGING_FIXTURE_RETIRED` Audit Event;
+- soft-deletes every live registry principal and the `staging-fixture-publisher` account with the same scrub as
+  account deletion, each with a `DELETION_REQUEST` Audit Event (actor `SYSTEM`, `retire_staging_fixtures`);
+- returns `resources_retired` and `principals_retired`.
+
+On live STAGING expect `"resources_retired":4` and `principals_retired` equal to the live registry users plus the
+publisher (at most 5 with the current registry); a re-run returns `0` for both and writes no Audit Event. The action
+does not write SSM: after the run the operator empties or deletes `/suas/staging/fixture-registry` (and
+`/suas/staging/fixture-mailbox`).
 
 ## Check-In questionnaire
 
