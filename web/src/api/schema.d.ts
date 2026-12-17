@@ -4980,7 +4980,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5755,7 +5755,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
-            /** @description ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). */
+            /** @description ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5834,7 +5834,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5924,7 +5924,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
             503: {
                 headers: {
                     [name: string]: unknown;
