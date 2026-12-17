@@ -41,6 +41,9 @@
     },
     {
       "name": "chat"
+    },
+    {
+      "name": "me"
     }
   ],
   "paths": {
@@ -3415,7 +3418,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4488,6 +4491,89 @@
         }
       }
     },
+    "/api/v0/me/commands/delete-account": {
+      "post": {
+        "tags": ["me"],
+        "summary": "Delete the signed-in user's own account (R21.4, SUAS-specs 0.14.0)",
+        "operationId": "postMeDeleteAccount",
+        "description": "Records one DELETION_REQUEST Audit Event (actor USER; payload fulfillment USER_DELETE_ACCOUNT and automatic_event_purge false; no address, name or phone) and, in the same transaction, soft-deletes the user (REVOKED), ends every session including the one that sent the request, blanks email, phone and display name, deletes the user's sign-in challenges, nulls the user's notification destinations, and ends and scrubs Trusted Contact invitations (PRIVACY.md §10). Audit Events and Domain Events are kept. The body is empty or {}. A replay after success answers 401, since the session has ended. The session must come from a sign-in in the last 10 minutes (R21.10); an older one answers 403 REAUTHENTICATION_REQUIRED before any write, whatever Idempotency-Key it sends. Rows linked to another user stay theirs: an invitation another Veteran sent to this address is unchanged. Unowned sign-in challenges and notifications for the address lose it too.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The account is deleted and every session of the user has ended"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: a field was sent, or the Idempotency-Key header is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "description": "REAUTHENTICATION_REQUIRED: the session's sign-in is more than 10 minutes old; sign in again, then retry (R21.10, SUAS-specs 0.14.0)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "REAUTHENTICATION_REQUIRED",
+                    "message": "Sign in again to delete this account."
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACCOUNT_DELETION_BLOCKED: a VA confirmation try or licence submission of this user is still inside its 24-hour limit window, so deletion would reset that limit; Retry-After gives the wait. IDEMPOTENCY_CONFLICT: the key is in flight or reused with another request.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until deletion is allowed (ACCOUNT_DELETION_BLOCKED only)",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v0/veterans/me/profile": {
       "put": {
         "tags": ["veterans"],
@@ -4571,7 +4657,7 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0).",
+            "description": "ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4647,7 +4733,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4756,7 +4842,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
             "content": {
               "application/json": {
                 "schema": {

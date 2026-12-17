@@ -71,6 +71,16 @@ async function turnOn(user: ReturnType<typeof userEvent.setup>, toggle: HTMLElem
 }
 
 describe('AlertToggle', () => {
+  // R21.9(c): Support Signal is off on early-access STAGING, so the notice cannot come yet.
+  it('says on the switch that the notice is not available yet, as the consent list does', async () => {
+    render(wrap([]));
+    expect(
+      await screen.findByRole('switch', {
+        name: 'Send this person a notice from SUAS after a Check-In shows you need support right away (not available yet).',
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('is off with no grant, shows the template text, and posts the exact RED grant body on confirm', async () => {
     client.POST.mockResolvedValue({ data: activeGrant });
     const user = userEvent.setup();

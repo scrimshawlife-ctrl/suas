@@ -549,9 +549,9 @@ Private bucket (block public access, SSL enforced), CloudFront with Origin Acces
 not set yet. **Build the SPA for staging before deploying the web stack:**
 `cd web && VITE_SUAS_API_BASE_URL=https://api.staging.suasqrf.com npm run build`. The `web/dist` that
 `web npm run check` produces has no API URL and is wrong for deployment. With the backend deployed with
-`-c earlyAccess=true`, also set `VITE_SUAS_EARLY_ACCESS=enabled` (R21.2) so the build is noindex. The API no longer requires the
-acknowledgement that flag shows (R16.3, released in SUAS-specs 0.11.0; ignored since R21.3, SUAS-specs 0.14.0). The flag no longer shows a demo banner:
-R16.4's banner is retired under R20.1 (D-074, released in SUAS-specs 0.13.0).
+`-c earlyAccess=true`, also set `VITE_SUAS_EARLY_ACCESS=enabled` so the build is noindex with a `robots.txt` of
+`Disallow: /`; that is all the flag does (R21.2, SUAS-specs 0.14.0). The build fails if the retired
+`VITE_SUAS_PUBLIC_DEMO` is set. The web app shows no sign-in acknowledgement (R21.3) and no environment chip (R21.2).
 
 ## Deploy order (not done yet)
 

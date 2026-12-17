@@ -1,12 +1,12 @@
-# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14 and to 0.13.0 on 2026-12-14)
+# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14, to 0.13.0 on 2026-12-14 and to 0.14.0 on 2026-12-16)
 
 Live runtime pin from `src/release/pins.ts`:
 
 | Identity               | Value                                      |
 | ---------------------- | ------------------------------------------ |
-| `SPEC_VERSION`         | `0.13.0`                                   |
-| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.13.0.md`               |
-| `SPECS_COMMIT`         | `4c53ec033078f90cabca30f665f1c118136a1f63` |
+| `SPEC_VERSION`         | `0.14.0`                                   |
+| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.14.0.md`               |
+| `SPECS_COMMIT`         | `f275b553becf1be57db69776718eb72abf901810` |
 | `API_VERSION`          | `v0`                                       |
 | `EVENT_SCHEMA_VERSION` | `0.1.0`                                    |
 
@@ -19,6 +19,10 @@ These no longer advertise `0.2.0` as the current pin:
 `AGENTS.md`, `README.md` start-here, `FABLE_HANDOFF.md`, `CONTEXT.md`, `IMPLEMENTATION_BOOTSTRAP.md`, `SPEC017_PLAN.md`, `SPEC017_NEXT.md`, `docs/readiness/env-config-matrix.md`, `docs/runbooks/deployment-rollback.md`, `docs/readiness/spec-runtime-consistency-audit.md`, `src/release/pins.ts` comments.
 
 `suas-specs` STATUS “Next stage” no longer says pin `0.4.0`.
+
+## Living docs re-pinned to 0.14.0 on 2026-12-16
+
+The same pin lines as the 0.13.0 re-pin below. `SPECS_COMMIT` is the suas-specs #140 squash-merge commit that carries tag `v0.14.0` (Round 21, D-075 to D-089: STAGING early access). This re-pin changes the pin and its mirrors only; the Round 21 runtime is in suas #403–#416, which merge after it. Citations that name the release a feature came from ("released in 0.13.0") are history and stay as written. Readiness is unchanged: `NOT_READY`, SPEC-018 `KEEP_BLOCKED` for PRODUCTION.
 
 ## Living docs re-pinned to 0.13.0 on 2026-12-14
 

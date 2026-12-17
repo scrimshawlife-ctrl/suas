@@ -1281,6 +1281,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v0/me/commands/delete-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete the signed-in user's own account (R21.4, SUAS-specs 0.14.0)
+         * @description Records one DELETION_REQUEST Audit Event (actor USER; payload fulfillment USER_DELETE_ACCOUNT and automatic_event_purge false; no address, name or phone) and, in the same transaction, soft-deletes the user (REVOKED), ends every session including the one that sent the request, blanks email, phone and display name, deletes the user's sign-in challenges, nulls the user's notification destinations, and ends and scrubs Trusted Contact invitations (PRIVACY.md §10). Audit Events and Domain Events are kept. The body is empty or {}. A replay after success answers 401, since the session has ended. The session must come from a sign-in in the last 10 minutes (R21.10); an older one answers 403 REAUTHENTICATION_REQUIRED before any write, whatever Idempotency-Key it sends. Rows linked to another user stay theirs: an invitation another Veteran sent to this address is unchanged. Unowned sign-in challenges and notifications for the address lose it too.
+         */
+        post: operations["postMeDeleteAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v0/veterans/me/profile": {
         parameters: {
             query?: never;
@@ -4960,7 +4980,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5625,6 +5645,69 @@ export interface operations {
             401: components["responses"]["Error"];
         };
     };
+    postMeDeleteAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The account is deleted and every session of the user has ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description VALIDATION_FAILED: a field was sent, or the Idempotency-Key header is missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Error"];
+            /** @description REAUTHENTICATION_REQUIRED: the session's sign-in is more than 10 minutes old; sign in again, then retry (R21.10, SUAS-specs 0.14.0) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "REAUTHENTICATION_REQUIRED",
+                     *         "message": "Sign in again to delete this account."
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description ACCOUNT_DELETION_BLOCKED: a VA confirmation try or licence submission of this user is still inside its 24-hour limit window, so deletion would reset that limit; Retry-After gives the wait. IDEMPOTENCY_CONFLICT: the key is in flight or reused with another request. */
+            409: {
+                headers: {
+                    /** @description Seconds until deletion is allowed (ACCOUNT_DELETION_BLOCKED only) */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     putVeteransMeProfile: {
         parameters: {
             query?: never;
@@ -5681,7 +5764,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
-            /** @description ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). */
+            /** @description ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5760,7 +5843,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5850,7 +5933,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
+            /** @description ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read. */
             503: {
                 headers: {
                     [name: string]: unknown;
