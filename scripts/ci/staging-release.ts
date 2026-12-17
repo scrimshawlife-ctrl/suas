@@ -312,6 +312,24 @@ export function checkInvocation(metadata: unknown): void {
     throw new Error(`Unexpected invoke status ${String(meta.StatusCode)}.`);
 }
 
+/** One startup refusal line of the runtime-secrets loader when Secrets Manager did not answer. */
+const SECRET_READ_TIMEOUT =
+  /^ {2}- SUAS_[A-Z_]+_SECRET_ID: the secret could not be read \(TimeoutError\)\.$/;
+
+/**
+ * True only when a function failed because every issue was a secret read timing out: a refusal
+ * raised while loading configuration, before any database work, so invoking again is safe. The
+ * first start after the Secrets Manager endpoint is created can time out (2026-12-17 deploy, M2).
+ */
+export function isSecretReadTimeout(body: unknown, metadata: unknown): boolean {
+  const meta = metadata as { FunctionError?: string } | null;
+  const error = body as { errorType?: unknown; errorMessage?: unknown } | null;
+  if (meta?.FunctionError === undefined || error?.errorType !== 'ConfigurationError') return false;
+  if (typeof error.errorMessage !== 'string') return false;
+  const issues = error.errorMessage.split('\n').slice(1);
+  return issues.length > 0 && issues.every((line) => SECRET_READ_TIMEOUT.test(line));
+}
+
 export function checkMigration(body: unknown, release: ReleaseRecord): void {
   const r = body as Record<string, unknown>;
   const problems = [
@@ -361,6 +379,10 @@ async function main(argv: readonly string[]): Promise<void> {
     case 'check-migration':
       checkInvocation(readJson(args[1]!));
       return checkMigration(readJson(args[0]!), readRelease(args[2]!));
+    case 'secret-read-timeout':
+      // Exit 0 to ask the shell for another try; any other answer, or a crash, means stop.
+      if (!isSecretReadTimeout(readJson(args[0]!), readJson(args[1]!))) process.exitCode = 1;
+      return;
     case 'check-worker':
       checkInvocation(readJson(args[1]!));
       return checkWorker(readJson(args[0]!));

@@ -615,6 +615,10 @@ the owner releases R17 and gives the written OK:
    startup because `SUAS_MIGRATIONS_MODE=validate` finds pending migrations. The first deploy with `suas_app`
    (R21.9) needs this run too, before the API and job worker take traffic: they log in as `suas_app`, which the run
    creates (`app_role: "suas_app"`). The deploy workflow already migrates while they are held at concurrency 0.
+   Right after the deploy that creates the Secrets Manager endpoint, the first run can fail with
+   `ConfigurationError` "the secret could not be read (TimeoutError)": the endpoint is not answering yet. That
+   refusal comes before any database work, so wait 30 s and run it again; the workflow retries it up to 6 times.
+   Any other failure is not retried.
 5. Accept the AWS BAA in AWS Artifact before any real Veteran data (plan §7). Staging stays synthetic.
 6. **Create the fixture registry before the first backend deploy, and seed it after migrating** (synthetic STAGING
    only; skip with `earlyAccess=true`, which retires the fixtures, R21.5). Pick up to ten
