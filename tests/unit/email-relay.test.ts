@@ -240,9 +240,13 @@ describe('relay function with early access', () => {
     vi.unstubAllEnvs();
   });
 
-  const relayFromEnv = (earlyAccess: string | undefined, suasEnv: string | null = 'STAGING') => {
+  const relayFromEnv = (
+    earlyAccess: string | undefined,
+    suasEnv: string | null = 'STAGING',
+    mailbox: string | null = '',
+  ) => {
     vi.stubEnv('SUAS_EMAIL_SECRET_ID', '');
-    vi.stubEnv('SUAS_STAGING_FIXTURE_MAILBOX', '');
+    vi.stubEnv('SUAS_STAGING_FIXTURE_MAILBOX', mailbox ?? undefined);
     vi.stubEnv('SUAS_EARLY_ACCESS', earlyAccess);
     vi.stubEnv('SUAS_ENV', suasEnv ?? undefined);
     return createEmailRelayHandler();
@@ -256,6 +260,20 @@ describe('relay function with early access', () => {
       failure_reason: 'relay_not_configured',
     });
     expect(await relayFromEnv(undefined)({ ...request, to: FRIEND })).toEqual(refused);
+  });
+
+  // R21.1 (SUAS-specs 0.14.0; ENVIRONMENT.md §3 rule 6): early access mails real users, so with
+  // SUAS_STAGING_FIXTURE_MAILBOX unset the relay still passes any address; off, only synthetic ones.
+  it('passes any address with early access on and the fixture mailbox unset', async () => {
+    const notConfigured = { accepted: false, failure_reason: 'relay_not_configured' };
+    for (const to of [FRIEND, at('someone+tag', 'example.com'), TO]) {
+      expect(await relayFromEnv('enabled', 'STAGING', null)({ ...request, to })).toEqual(
+        notConfigured,
+      );
+    }
+    const off = relayFromEnv('disabled', 'STAGING', null);
+    expect(await off({ ...request, to: FRIEND })).toEqual(refused);
+    expect(await off({ ...request, to: TO })).toEqual(notConfigured);
   });
 
   // R21.2 (SUAS-specs 0.14.0): the relay reads its env directly, so it refuses the old names itself.

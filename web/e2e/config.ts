@@ -69,8 +69,8 @@ export function stackEnv(sessionSecret: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
     SUAS_ENV: 'LOCAL',
-    SUAS_SPEC_VERSION: '0.13.0',
-    SUAS_RELEASE_MANIFEST: 'RELEASE_MANIFEST-0.13.0.md',
+    SUAS_SPEC_VERSION: '0.14.0',
+    SUAS_RELEASE_MANIFEST: 'RELEASE_MANIFEST-0.14.0.md',
     SUAS_ALLOW_REAL_EXTERNAL_EFFECTS: 'false',
     DATABASE_URL,
     DATABASE_SSL_MODE: 'disable',
