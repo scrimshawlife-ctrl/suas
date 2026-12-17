@@ -56,7 +56,17 @@ case "$*" in
   "sns publish"*) [ "$NOTIFICATION_FAIL" = true ] && exit 32; exit 0 ;;
   "lambda invoke"*)
     case "$*" in
-      *Migrate*) printf '{"environment":"STAGING","mode":"apply","expected_schema_version":%s,"schema_version":%s,"spec_stack_drift":false}' "$SCHEMA" "$SCHEMA" >"\${@: -1}" ;;
+      *Migrate*)
+        # MIGRATE_FAILURES start(s) refused first: "timeout" is a secret read timing out.
+        tries=$(( $(cat "$MIGRATE_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$tries" >"$MIGRATE_COUNT"
+        if [ "$tries" -le "\${MIGRATE_FAILURES:-0}" ]; then
+          reason='SUAS_SESSION_SECRET_ID: the secret could not be read (TimeoutError).'
+          [ "$MIGRATE_FAILURE" = denied ] && reason='SUAS_SESSION_SECRET_ID: the secret could not be read (AccessDeniedException).'
+          message='SUAS configuration is invalid; startup refused.\\n  - '"$reason"
+          printf '{"errorType":"ConfigurationError","errorMessage":"%s"}' "$message" >"\${@: -1}"
+          echo '{"StatusCode":200,"FunctionError":"Unhandled"}'; exit 0
+        fi
+        printf '{"environment":"STAGING","mode":"apply","expected_schema_version":%s,"schema_version":%s,"spec_stack_drift":false}' "$SCHEMA" "$SCHEMA" >"\${@: -1}" ;;
       *) echo '{"passes":1}' >"\${@: -1}" ;;
     esac
     echo '{"StatusCode":200}' ;;
@@ -85,6 +95,8 @@ interface Scenario {
   recoveryFail?: string;
   stackStatus?: string;
   reportingFailure?: boolean;
+  migrateFailures?: number;
+  migrateFailure?: 'timeout' | 'denied';
 }
 
 function runDeploy(scenario: Scenario) {
@@ -160,6 +172,10 @@ exit 0
       RECOVERY_FAIL: scenario.recoveryFail ?? '',
       STACK_STATUS: scenario.stackStatus ?? 'UPDATE_COMPLETE',
       CDK_LOG: join(work, 'cdk.log'),
+      MIGRATE_COUNT: join(work, 'migrate-count'),
+      MIGRATE_FAILURES: String(scenario.migrateFailures ?? 0),
+      MIGRATE_FAILURE: scenario.migrateFailure ?? 'timeout',
+      MIGRATE_RETRY_SECONDS: '0',
     },
   });
   const log = (name: string) =>
@@ -295,6 +311,27 @@ describe('deployment failure recovery', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.mode.trim()).toBe('live');
     expect(result.awsCalls).not.toContain('sns publish');
+  });
+  // M2 (2026-12-17): the first start after the Secrets Manager endpoint is created can time out.
+  it('retries migrate while its start times out reading a secret, then goes live', () => {
+    const result = runDeploy({ ...admitted, migrateFailures: 2 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.awsCalls.match(/lambda invoke .*Migrate/g)).toHaveLength(3);
+    expect(result.stdout).toMatch(/could not read its secrets yet \(try 1 of 6\)/);
+    expect(result.mode.trim()).toBe('live');
+  });
+  it('stops after the last migrate try and stays in maintenance', () => {
+    const result = runDeploy({ ...admitted, migrateFailures: 6 });
+    expect(result.status).not.toBe(0);
+    expect(result.awsCalls.match(/lambda invoke .*Migrate/g)).toHaveLength(6);
+    expect(result.cdkCalls).not.toContain('DeploymentMode=api');
+    expect(result.mode.trim()).toBe('maintenance');
+  });
+  it('does not retry migrate for any other startup refusal', () => {
+    const result = runDeploy({ ...admitted, migrateFailures: 1, migrateFailure: 'denied' });
+    expect(result.status).not.toBe(0);
+    expect(result.awsCalls.match(/lambda invoke .*Migrate/g)).toHaveLength(1);
+    expect(result.cdkCalls).not.toContain('DeploymentMode=api');
   });
   it('does not mutate or send notifications after a preflight failure', () => {
     const result = runDeploy({ ...admitted, apiLookup: 'expired' });

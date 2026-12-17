@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'react-dom';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { createApiClient } from '../../api/client';
 import { ApiError } from '../../api/errors';
 import { tokenStore } from '../../api/token-store';
+import { RequireSignedIn } from '../../app/guards';
 import { RouteFocus } from '../../app/RouteFocus';
 import { installFakeBroadcastChannel, otherTab } from '../../test/fake-broadcast-channel';
 import { openDraft } from '../request/open-draft';
@@ -47,7 +49,11 @@ function renderPage() {
           { path: '/', element: <LandingPage /> },
           { path: '/sign-in', element: <p>sign in</p> },
           { path: '/settings', element: <p>settings</p> },
-          { path: '/settings/delete-account', element: <DeleteAccountPage /> },
+          // Behind the sign-in guard, as in router.tsx: the guard reacts to the token dropping.
+          {
+            element: <RequireSignedIn />,
+            children: [{ path: '/settings/delete-account', element: <DeleteAccountPage /> }],
+          },
         ],
       },
     ],
@@ -55,7 +61,8 @@ function renderPage() {
   );
   render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      {/* As react-router/dom wires it in main.tsx, so `flushSync` navigations render at once. */}
+      <RouterProvider router={router} flushSync={(fn) => void flushSync(fn)} />
     </QueryClientProvider>,
   );
   return router;

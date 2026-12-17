@@ -113,6 +113,21 @@ invoke() {
     --cli-read-timeout 360 --payload '{}' "$WORK/$1.json" >"$WORK/$1.meta.json"
 }
 
+# Invokes migrate, and again while its start only timed out reading a secret: the first start
+# after the Secrets Manager endpoint is created can (2026-12-17 deploy, M2). That refusal comes
+# before any database work, so another try is safe; any other answer goes to the checks.
+readonly MIGRATE_TRIES=6
+migrate() {
+  local try
+  for ((try = 1; try <= MIGRATE_TRIES; try++)); do
+    invoke migrate MigrateFunctionName
+    release secret-read-timeout "$WORK/migrate.json" "$WORK/migrate.meta.json" || return 0
+    [ "$try" -eq "$MIGRATE_TRIES" ] && return 0
+    echo "Migrate could not read its secrets yet (try $try of $MIGRATE_TRIES); trying again in ${MIGRATE_RETRY_SECONDS:-30}s."
+    sleep "${MIGRATE_RETRY_SECONDS:-30}"
+  done
+}
+
 # Recover only after mutation; a failed read or rollback never becomes a claim of maintenance.
 recover_on_exit() {
   local status="$?" recovery=UNKNOWN mode stack_status
@@ -176,7 +191,7 @@ if [ "$SCOPE" = full ]; then
   done_step
 
   step "Migrate"
-  invoke migrate MigrateFunctionName
+  migrate
   release check-migration "$WORK/migrate.json" "$WORK/migrate.meta.json" "$RELEASE_JSON"
   done_step
 

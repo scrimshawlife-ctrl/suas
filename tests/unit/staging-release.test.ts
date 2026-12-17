@@ -18,6 +18,7 @@ import {
   checkWorker,
   drainSeconds,
   invokeTarget,
+  isSecretReadTimeout,
   parseRelease,
   quiesceDrainSeconds,
   verifyRelease,
@@ -266,6 +267,50 @@ describe('deploy result checks', () => {
     expect(() => checkInvocation({ StatusCode: 200 })).not.toThrow();
     expect(() => checkInvocation({ StatusCode: 200, FunctionError: 'Unhandled' })).toThrow();
     expect(() => checkInvocation({ StatusCode: 500 })).toThrow();
+  });
+
+  // M2 (2026-12-17 deploy): migrate's first start after the Secrets Manager endpoint was created
+  // timed out reading a secret. Only that startup refusal, raised before any database work, is
+  // worth another try; every other failure stops the deploy.
+  it('retries migrate only when its start timed out reading a secret', () => {
+    const failed = { StatusCode: 200, FunctionError: 'Unhandled' };
+    const refusal = (...issues: string[]) => ({
+      errorType: 'ConfigurationError',
+      errorMessage: [
+        'SUAS configuration is invalid; startup refused (SUAS-specs ENVIRONMENT.md §5).',
+        ...issues.map((issue) => `  - ${issue}`),
+      ].join('\n'),
+    });
+    const timeout = (id: string) => `${id}: the secret could not be read (TimeoutError).`;
+    expect(isSecretReadTimeout(refusal(timeout('SUAS_SESSION_SECRET_ID')), failed)).toBe(true);
+    expect(
+      isSecretReadTimeout(
+        refusal(timeout('SUAS_SESSION_SECRET_ID'), timeout('SUAS_DATABASE_SECRET_ID')),
+        failed,
+      ),
+    ).toBe(true);
+    for (const [body, meta] of [
+      [refusal(timeout('SUAS_SESSION_SECRET_ID')), { StatusCode: 200 }],
+      [
+        refusal('SUAS_SESSION_SECRET_ID: the secret could not be read (AccessDeniedException).'),
+        failed,
+      ],
+      [refusal('SUAS_SESSION_SECRET_ID: the secret is empty.'), failed],
+      [
+        refusal(timeout('SUAS_SESSION_SECRET_ID'), 'DATABASE_URL must carry no credentials.'),
+        failed,
+      ],
+      [refusal(), failed],
+      [{ ...refusal(timeout('SUAS_SESSION_SECRET_ID')), errorType: 'Error' }, failed],
+      [
+        { errorType: 'Sandbox.Timedout', errorMessage: 'Task timed out after 300.00 seconds' },
+        failed,
+      ],
+      [migrated, { StatusCode: 200 }],
+      [null, failed],
+    ] as const) {
+      expect(isSecretReadTimeout(body, meta)).toBe(false);
+    }
   });
 
   it('requires exactly one worker pass and a durable healthy API', () => {
