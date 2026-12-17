@@ -30,7 +30,9 @@ function isAuthPath(schemaPath: string): boolean {
     schemaPath.startsWith('/api/v0/auth/challenges') ||
     // A wrong MFA response is a 401 too; it must not end the session.
     schemaPath.startsWith('/api/v0/auth/mfa/') ||
-    schemaPath === '/api/v0/auth/sessions/commands/logout'
+    schemaPath === '/api/v0/auth/sessions/commands/logout' ||
+    // Its 401 gets the full local teardown and a neutral notice from the delete flow instead.
+    schemaPath === '/api/v0/me/commands/delete-account'
   );
 }
 
