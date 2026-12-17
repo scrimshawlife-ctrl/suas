@@ -105,6 +105,26 @@ describe('followSignOutElsewhere', () => {
     stop();
   });
 
+  // Any same-origin script can post on the channel, so a message naming someone else (with extra
+  // fields, repeated) must never end this tab's session, call logout, or be relayed onward.
+  it("ignores a forged sign-out naming another account's userId", async () => {
+    const queryClient = signedInTab('user-2');
+    const stop = followSignOutElsewhere(queryClient);
+    const bystander = openTab();
+    const forger = openTab();
+    for (let i = 0; i < 3; i += 1) {
+      forger.channel.postMessage({ type: 'signed-out', userId: 'user-1', force: true });
+    }
+    await vi.advanceTimersByTimeAsync(LOGOUT_RETRY_MS * 2);
+    expect(post).not.toHaveBeenCalled();
+    expect(tokenStore.getToken()).toBe('tok-here');
+    expect(tokenStore.isSignedOut()).toBe(false);
+    expect(openDraft.get()).toBe('draft-1');
+    expect(queryClient.getQueryData(queryKeys.me)).toEqual({ user_id: 'user-2' });
+    expect(bystander.received).toHaveLength(3);
+    stop();
+  });
+
   it('still forgets the session here when the server logout fails', async () => {
     post.mockRejectedValue(new Error('offline'));
     const queryClient = signedInTab('user-1');
@@ -219,6 +239,23 @@ describe('endSnapshotSession', () => {
     await endSnapshotSession(queryClient, snapshot, leave);
     expect(leave).not.toHaveBeenCalled();
     expect(tokenStore.getToken()).toBe('tok-newer');
+    expect(openDraft.get()).toBe('draft-1');
+    expect(tab.received).toEqual([{ type: 'signed-out', userId: 'user-1' }]);
+  });
+
+  // `leave` yields, so a new sign-in can land while it runs; the second compare must keep it.
+  it('when a newer session arrives while leaving: keeps it and only tells the other tabs', async () => {
+    const queryClient = signedInTab('user-1');
+    const snapshot = snapshotSession(queryClient);
+    const tab = openTab();
+    const leave = vi.fn(async () => {
+      await Promise.resolve();
+      tokenStore.setToken('tok-newer');
+    });
+    await endSnapshotSession(queryClient, snapshot, leave);
+    expect(leave).toHaveBeenCalledOnce();
+    expect(tokenStore.getToken()).toBe('tok-newer');
+    expect(tokenStore.isSignedOut()).toBe(false);
     expect(openDraft.get()).toBe('draft-1');
     expect(tab.received).toEqual([{ type: 'signed-out', userId: 'user-1' }]);
   });

@@ -44,8 +44,9 @@ export async function endSnapshotSession(
   try {
     if (stillHeld()) await leave();
   } finally {
-    // No check-then-act gap: this compare and the sign-out after it run in one synchronous task
-    // (after `leave`'s await, never across it), so nothing can swap the token in between.
+    // `await leave()` yields, so the token may change while leaving; this second compare catches
+    // that. The compare and the sign-out after it run in one synchronous step after the await,
+    // so nothing can swap the token between them.
     if (stillHeld()) signOutHere(queryClient, snapshot.userId);
     else announceSignOut(snapshot.userId);
   }
