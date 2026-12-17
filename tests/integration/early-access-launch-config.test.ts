@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { RecordingChallengeDelivery } from '../../src/auth/delivery.js';
-import { VA_NOTICE_V1 } from '../../src/identity/index.js';
+import { VA_NOTICE_V2 } from '../../src/identity/index.js';
 import { API_PREFIX } from '../../src/release/pins.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
 import { appPool } from '../helpers/actors.js';
@@ -78,7 +78,7 @@ describe('early-access STAGING launch configuration', () => {
       url: `${API_PREFIX}/veterans/me/verification/va/confirm`,
       headers: { ...bearer, 'idempotency-key': randomUUID() },
       payload: {
-        noticeVersion: VA_NOTICE_V1,
+        noticeVersion: VA_NOTICE_V2,
         firstName: 'Early',
         lastName: 'Access',
         birthDate: '1960-02-29',
