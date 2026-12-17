@@ -126,6 +126,20 @@ describe('seed-staging-fixtures', () => {
     expect(await countsFor(tenantId)).toEqual({ users: 0, resources: 0 });
   });
 
+  // R21.5 (SUAS-specs 0.14.0): early-access STAGING launches without synthetic fixtures.
+  it('refuses while early access is enabled, before any write', async () => {
+    const tenantId = randomUUID();
+    const userId = randomUUID();
+    stagingFor(tenantId, [userId], { SUAS_EARLY_ACCESS: 'enabled' });
+    await expect(
+      handler({
+        action: 'seed-staging-fixtures',
+        fixtures: [{ user_id: userId, email: syntheticEmail('fixture-early-access') }],
+      }),
+    ).rejects.toThrow(/early access/);
+    expect(await countsFor(tenantId)).toEqual({ users: 0, resources: 0 });
+  });
+
   it('refuses a non-synthetic address, and a user missing from the registry, before any write', async () => {
     const tenantId = randomUUID();
     const userId = randomUUID();

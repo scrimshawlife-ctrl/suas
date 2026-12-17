@@ -7,10 +7,12 @@
  */
 
 import { startApp } from './app.js';
+import { runtimeConfigSource } from './aws/runtime-secrets.js';
 import { installShutdown } from './cli/shutdown.js';
 
 async function main(): Promise<void> {
-  const app = await startApp({ env: process.env });
+  // R21.9 (SUAS-specs 0.14.0): on AWS the secrets come from Secrets Manager before config loads.
+  const app = await startApp({ env: await runtimeConfigSource(process.env) });
   installShutdown(() => app.close(), {
     onSignal: (signal) => app.server.log.info({ signal }, 'shutting down'),
   });

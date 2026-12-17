@@ -18,15 +18,26 @@ const runMigrations = vi.fn((_pool: unknown, _options: unknown) =>
   }),
 );
 
+const ensureAppRole = vi.fn((_pool: unknown, _login: unknown) => Promise.resolve());
+const readDatabaseCredentials = vi.fn((_idVar: string, _secretId: string) =>
+  Promise.resolve({ username: 'suas_app', password: 'app-password' }),
+);
+
 vi.mock('../../src/db/index.js', () => ({ createPool: () => ({ end }) }));
 vi.mock('../../src/jobs/worker.js', () => ({ runJobWorker }));
 vi.mock('../../src/db/migrator.js', () => ({ runMigrations }));
+vi.mock('../../src/db/app-role.js', () => ({ APP_DATABASE_ROLE: 'suas_app', ensureAppRole }));
+vi.mock('../../src/aws/runtime-secrets.js', () => ({
+  runtimeConfigSource: (env: Record<string, string | undefined>) => Promise.resolve(env),
+  readDatabaseCredentials,
+}));
 
 const { handler: jobWorker } = await import('../../src/aws/job-worker-lambda.js');
 const { handler: migrate } = await import('../../src/aws/migrate-lambda.js');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   for (const [key, value] of Object.entries(validEnv())) {
     if (value !== undefined) vi.stubEnv(key, value);
   }
@@ -63,6 +74,24 @@ describe('migrate Lambda', () => {
     expect(result).toMatchObject({ mode: 'apply', schema_version: 3, spec_stack_drift: false });
     expect(JSON.stringify(result)).not.toContain('postgres');
     expect(end).toHaveBeenCalledOnce();
+  });
+
+  it('ensures the suas_app role from its secret only when SUAS_APP_DATABASE_SECRET_ID is set', async () => {
+    await expect(migrate()).resolves.toMatchObject({ app_role: null });
+    expect(readDatabaseCredentials).not.toHaveBeenCalled();
+
+    vi.stubEnv('SUAS_APP_DATABASE_SECRET_ID', 'arn:app');
+    await expect(migrate()).resolves.toMatchObject({ app_role: 'suas_app' });
+    expect(readDatabaseCredentials).toHaveBeenCalledWith('SUAS_APP_DATABASE_SECRET_ID', 'arn:app');
+    expect(ensureAppRole.mock.calls[0]?.[1]).toEqual({
+      username: 'suas_app',
+      password: 'app-password',
+    });
+
+    // A secret for any other login is refused before the database is touched.
+    readDatabaseCredentials.mockResolvedValueOnce({ username: 'suas_admin', password: 'x' });
+    await expect(migrate()).rejects.toThrow(/must hold the suas_app login/);
+    expect(ensureAppRole).toHaveBeenCalledOnce();
   });
 
   it('fails the invocation when a migration fails', async () => {

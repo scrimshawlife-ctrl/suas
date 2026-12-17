@@ -75,7 +75,7 @@ describe('R11.5 fixture registry', () => {
 });
 
 describe('migrate function (runs migrations and the fixture seed)', () => {
-  it('may only write its logs and manage its ENIs', () => {
+  it('may only write its logs, manage its ENIs and read its secrets (R21.9)', () => {
     const resources = resourcesOf(s.backend);
     const fn = Object.values(resources).find(
       (r) => r.Type === 'AWS::Lambda::Function' && r.Properties?.Handler === 'migrate.handler',
@@ -93,7 +93,9 @@ describe('migrate function (runs migrations and the fixture seed)', () => {
         ),
       );
     expect(actions.length).toBeGreaterThan(0);
-    for (const action of actions) expect(action).toMatch(/^(logs|ec2):/);
+    for (const action of actions) {
+      expect(action).toMatch(/^(logs:|ec2:|secretsmanager:GetSecretValue$)/);
+    }
     expect(resources[roleId]?.Properties?.ManagedPolicyArns).toBeUndefined();
   });
 });
