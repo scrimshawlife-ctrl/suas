@@ -948,6 +948,43 @@ describe('VA production limits', () => {
     expect(await check(later, retired, '1962-04-02')).toBe(ROTATED_KEY.id);
   });
 
+  // Review of #408: the stored account hash is keyed by tenant too, so one email in two tenants
+  // leaves no linkable hash, while accounts of one tenant still share their budget (R21.13 (b)).
+  it('keys the account hash by tenant: one email matches only within its tenant', async () => {
+    const [home, other] = [randomUUID(), randomUUID()];
+    const first = await fullName(home);
+    const sameTenant = await fullName(home);
+    const otherTenant = await fullName(other);
+    const [local, domain] = String(first.user.email).split('@');
+    await first.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+      `${String(local)}+again@${String(domain)}`,
+      sameTenant.user.userId,
+    ]);
+    await first.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+      first.user.email,
+      otherTenant.user.userId,
+    ]);
+    const accountHash = async (account: typeof first) => {
+      await beginVaAttempt(account.pool, KEYRING, {
+        ...account.input('00002'),
+        ...productionInput(),
+      });
+      const stored = await account.pool.query<{ query_account_hash: string }>(
+        `SELECT query_account_hash FROM veteran_verifications WHERE user_id = $1`,
+        [account.user.userId],
+      );
+      return stored.rows[0]?.query_account_hash;
+    };
+    const [mine, shared, elsewhere] = [
+      await accountHash(first),
+      await accountHash(sameTenant),
+      await accountHash(otherTenant),
+    ];
+    expect(mine).toMatch(/^[0-9a-f]{64}$/);
+    expect(shared).toBe(mine);
+    expect(elsewhere).not.toBe(mine);
+  });
+
   it('counts the identity budget two accounts share through one email under one lock', async () => {
     const { server, send } = productionServer();
     const tenantId = randomUUID();
