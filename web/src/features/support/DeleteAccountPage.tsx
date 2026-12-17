@@ -17,10 +17,12 @@ import { errorSentence } from './errors';
 export default function DeleteAccountPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // The hook forgets the session after this; the landing notice says how it ended.
+  // The hook forgets the session after this; the landing notice says how it ended. flushSync
+  // renders the landing before the token drops, or the sign-in guard redirects first and the
+  // notice is lost (the landing route is eager for the same reason, router.tsx).
   const remove = useDeleteAccount(async (outcome) => {
     const state: LandingState = { sessionEnded: outcome };
-    await navigate(paths.landing, { replace: true, state });
+    await navigate(paths.landing, { replace: true, state, flushSync: true });
   });
   const [confirming, setConfirming] = useState(false);
 

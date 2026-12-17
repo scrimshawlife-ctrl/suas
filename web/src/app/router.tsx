@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { createBrowserRouter, Outlet, type RouteObject } from 'react-router';
+import LandingPage from '../features/public/LandingPage';
 import ServePage from '../features/serve/ServePage';
 import {
   RequireAdmin,
@@ -97,8 +98,11 @@ export const routes: RouteObject[] = [
         element: <PublicLayout />,
         children: [
           {
+            // Not lazy, like /serve: account deletion flushSync-navigates here with its notice in
+            // the location state before dropping the token. A lazy landing rendered in a
+            // transition, so the sign-in guard on the old page redirected first, without the notice.
             path: paths.landing,
-            ...page('Veterans helping veterans', () => import('../features/public/LandingPage')),
+            Component: wrapScreen(LandingPage, 'Veterans helping veterans · SUAS'),
           },
           { path: paths.signIn, ...page('Sign in', () => import('../features/public/SignInPage')) },
           {
