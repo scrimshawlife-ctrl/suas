@@ -30,8 +30,9 @@ export interface PresentCheckInResultInput {
 
 const FIXTURE_DISCLAIMER =
   'This fixture Support Signal result is not a clinical score and is not a diagnosis.';
+// R21.9 (SUAS-specs 0.14.0): disabled mode says "not available yet", with no environment framing.
 const DISABLED_DISCLAIMER =
-  'Support Signal scoring is disabled in this environment. That is not a clinical score and is not a diagnosis.';
+  'Support Signal scoring is not available yet. This is not a clinical score and is not a diagnosis.';
 const NO_EMERGENCY = 'SUAS did not contact emergency services.';
 
 /**

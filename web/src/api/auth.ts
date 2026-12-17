@@ -6,18 +6,13 @@ import { tokenStore } from './token-store';
 
 /**
  * Step 1: email a one-time code. The server answers 202 whether or not the email is enrolled.
- * The public demo (R16.3, released in SUAS-specs 0.11.0) also sends the acknowledgement;
- * otherwise the body omits it.
+ * No acknowledgement field is sent (R21.3, SUAS-specs 0.14.0).
  */
 export function useStartChallenge() {
   return useMutation({
-    mutationFn: async (input: { destination: string; demoAcknowledged?: boolean }) => {
+    mutationFn: async (input: { destination: string }) => {
       await api.POST('/api/v0/auth/challenges', {
-        body: {
-          destination: input.destination,
-          method: 'EMAIL_OTP',
-          ...(input.demoAcknowledged === true ? { demo_acknowledged: true } : {}),
-        },
+        body: { destination: input.destination, method: 'EMAIL_OTP' },
       });
     },
   });

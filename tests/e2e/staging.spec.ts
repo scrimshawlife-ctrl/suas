@@ -16,6 +16,7 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { CHALLENGE_ISSUE_WINDOW_SECONDS } from '../../src/auth/constants.js';
+import { resolveSyntheticStagingOrigin } from '../../src/config/staging-host.js';
 import { waitForBurstWindow } from '../helpers/rate-window.js';
 
 function optionalCredential(name: string): string | undefined {
@@ -25,6 +26,10 @@ function optionalCredential(name: string): string | undefined {
 
 const veteranBearer = optionalCredential('SUAS_E2E_VETERAN_BEARER');
 const adminBearer = optionalCredential('SUAS_E2E_ADMIN_BEARER');
+// The web app's origin (the SPA, not the API host above); its checks skip when it is unset.
+const webUrl = optionalCredential('SUAS_E2E_WEB_URL');
+const webOrigin =
+  webUrl === undefined ? undefined : resolveSyntheticStagingOrigin(webUrl, 'SUAS_E2E_WEB_URL');
 
 async function authenticatedPage(browser: Browser, credential: string): Promise<Page> {
   const context = await browser.newContext({
@@ -79,12 +84,10 @@ test.describe('deployed public boundary', () => {
       const response = await request.post('/api/v0/auth/challenges', {
         data: {
           // Not the sign-up tenant, so the address can never sign up and no code is sent,
-          // with or without the public demo (src/http/routes/auth.ts tenantForSignIn).
+          // with or without early access (src/http/routes/auth.ts tenantForSignIn).
           tenant_id: '00000000-0000-4000-8000-0000000000ff',
           destination,
           method: 'EMAIL_OTP',
-          // Required with SUAS_PUBLIC_DEMO=enabled (R16.3), optional otherwise.
-          demo_acknowledged: true,
         },
       });
       if (response.status() === 429) {
@@ -202,6 +205,54 @@ test.describe('deployed public boundary', () => {
     await expectKeyboardEntry(page, '/app');
     await expectNoHorizontalOverflow(page, '/app');
     await expectNoHorizontalOverflow(page, '/app/join');
+  });
+});
+
+// R21.2, R21.3 and R21.8 (SUAS-specs 0.14.0): the early-access web build.
+test.describe('deployed early-access web app', () => {
+  test.skip(webOrigin === undefined, 'SUAS_E2E_WEB_URL is not configured.');
+  const web = (path: string) => new URL(path, webOrigin).href;
+
+  test('@public stays out of search engines', async ({ page, request }) => {
+    await page.goto(web('/'), { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      'content',
+      'noindex, nofollow',
+    );
+    const robots = await request.get(web('/robots.txt'));
+    expect(robots.status()).toBe(200);
+    expect(await robots.text()).toContain('Disallow: /');
+  });
+
+  test('@public landing and sign-in show no test wording and no acknowledgement', async ({
+    page,
+  }) => {
+    for (const path of ['/', '/sign-in']) {
+      await page.goto(web(path));
+      await expect(page.locator('h1')).toHaveCount(1);
+      const text = await page.locator('body').innerText();
+      expect(text, path).not.toMatch(/demo|synthetic|fixture|test service/i);
+    }
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Terms', exact: true }).first()).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+    await expect(page.getByRole('link', { name: 'Privacy Notice' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+  });
+
+  test('@public privacy notice and terms load with the crisis strip', async ({ page }) => {
+    for (const [path, heading] of [
+      ['/privacy', 'Privacy Notice'],
+      ['/terms', 'Terms of Use'],
+    ] as const) {
+      await page.goto(web(path));
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      await expect(page.getByRole('complementary', { name: 'Crisis support' })).toBeVisible();
+    }
   });
 });
 

@@ -72,10 +72,11 @@ export function capabilityRows(capabilities: Capabilities): CapabilityRow[] {
       note: 'Not a clinical score',
     });
   } else if (signal === 'disabled') {
+    // Early-access STAGING runs without scoring (R21.9(c), SUAS-specs 0.14.0).
     rows.push({
       name: 'Support Signal scoring',
       kind: 'off',
-      status: 'Off',
+      status: 'Not available yet',
       note: 'Scoring is turned off',
     });
   }

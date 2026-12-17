@@ -134,12 +134,20 @@ export const routes: RouteObject[] = [
         ],
       },
       {
-        // /crisis is public: signed out and unverified people can open it.
+        // /crisis and the legal pages are public: signed out and unverified people can open them.
         element: <AutoLayout />,
         children: [
           {
             path: paths.crisis,
             ...page('Immediate resources', () => import('../features/public/CrisisPage')),
+          },
+          {
+            path: paths.privacy,
+            ...page('Privacy Notice', () => import('../features/legal/PrivacyPage')),
+          },
+          {
+            path: paths.terms,
+            ...page('Terms of Use', () => import('../features/legal/TermsPage')),
           },
         ],
       },
@@ -158,6 +166,11 @@ export const routes: RouteObject[] = [
                 // An invitee may not have a profile yet: signed in is enough.
                 path: paths.invitations,
                 ...page('Invitations', () => import('../features/support/InvitationsPage')),
+              },
+              {
+                // Someone who never finished their profile may still delete the account (R21.4).
+                path: paths.deleteAccount,
+                ...page('Delete account', () => import('../features/support/DeleteAccountPage')),
               },
             ],
           },
