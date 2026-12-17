@@ -17,6 +17,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { principalListed } from '../../auth/staging-access.js';
+import type { VaProductionPrincipal } from '../../config/schema.js';
 import type { RouteContext } from '../route-context.js';
 import { authenticate, authenticateForVaConfirmation } from '../authenticate.js';
 import { readIdempotencyKey } from '../idempotency-header.js';
@@ -45,6 +47,10 @@ import {
 } from '../../identity/index.js';
 import { SERVICE_COUNTIES } from '../../identity/counties.js';
 import { findUserById } from '../../identity/users.js';
+import {
+  assertDisplayNameChangeAllowed,
+  type VaProductionLimits,
+} from '../../identity/va-confirmation-store.js';
 import { API_PREFIX } from '../../release/pins.js';
 import { CATEGORY_CARDS } from '../../ui/categories.js';
 import { presentQrfState } from '../../ui/qrf.js';
@@ -55,6 +61,10 @@ export interface VeteranRouteDeps extends RouteContext {
   readonly veteranConfirmation?: VeteranConfirmationPort;
   /** `SUAS_FINGERPRINT_KEY`; startup requires it whenever VA confirmation is on. */
   readonly fingerprintKeys: FingerprintKeyring | undefined;
+  /** `SUAS_VA_CONFIRMATION_DAILY_CAP` and `_ACCOUNT_DAILY_CAP`, applied in `production` mode. */
+  readonly vaProductionLimits: VaProductionLimits;
+  /** `SUAS_VA_PRODUCTION_ALLOWLIST`: the only accounts `production` mode serves. */
+  readonly vaProductionAllowlist: readonly VaProductionPrincipal[];
 }
 
 const countyBody = z.object({ county: z.enum(SERVICE_COUNTIES) });
@@ -172,7 +182,11 @@ export function registerVeteranRoutes(app: FastifyInstance, deps: VeteranRouteDe
   app.put(`${API_PREFIX}/veterans/me/profile`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     const body = profileBody.parse(request.body);
+    // Security review of R21.6: a name checked against VA production stays fixed, so the account
+    // cannot be renamed to confirm as someone else. Checked under the VA attempt's person lock.
     const user = await changeUserDisplayName(deps.pool, {
+      before: (tx) =>
+        assertDisplayNameChangeAllowed(tx, context.tenantId, context.userId, body.display_name),
       tenantId: context.tenantId,
       userId: context.userId,
       displayName: body.display_name,
@@ -189,8 +203,16 @@ export function registerVeteranRoutes(app: FastifyInstance, deps: VeteranRouteDe
    * idempotency record and keeps only the bounded result and keyed hashes.
    */
   app.post(`${API_PREFIX}/veterans/me/verification/va/confirm`, async (request) => {
-    const context = await authenticateForVaConfirmation(deps.pool, deps.sessionSecret, request);
     const port = deps.veteranConfirmation;
+    // Every mode keeps the R16.5(a) fixture gate except production (R21.6), which serves only its
+    // allowlist until a possession factor exists and answers anyone else as if VA were off.
+    const production = port?.providerEnvironment === 'PRODUCTION';
+    const context = production
+      ? await authenticate(deps.pool, deps.sessionSecret, request)
+      : await authenticateForVaConfirmation(deps.pool, deps.sessionSecret, request);
+    if (production && !principalListed(deps.vaProductionAllowlist, context)) {
+      throw new VeteranConfirmationUnavailableError();
+    }
     const keyring = deps.fingerprintKeys;
     if (port === undefined || keyring === undefined) {
       throw new VeteranConfirmationUnavailableError();
@@ -213,6 +235,22 @@ export function registerVeteranRoutes(app: FastifyInstance, deps: VeteranRouteDe
       noticeVersion,
       idempotencyKey,
       providerEnvironment: port.providerEnvironment,
+      ...(production
+        ? {
+            productionLimits: {
+              ...deps.vaProductionLimits,
+              // Tenant id only, for the operator's log-metric alarms.
+              onTenantBudget: (state: 'NEAR' | 'REACHED') => {
+                request.log.warn(
+                  { tenant_id: context.tenantId },
+                  state === 'NEAR'
+                    ? 'va_production_tenant_cap_near'
+                    : 'va_production_tenant_cap_reached',
+                );
+              },
+            },
+          }
+        : {}),
       correlationId: String(request.id),
     });
     return confirmationResult(standing);

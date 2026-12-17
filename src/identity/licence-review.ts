@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Queryable } from '../db/transaction.js';
 import { withTransaction } from '../db/transaction.js';
+import { UnauthenticatedError } from '../authz/policy.js';
 import { appendAuditEvent } from '../events/store.js';
 import type { DurableJobQueuePort } from '../jobs/port.js';
 import type { ObjectStoragePort } from '../storage/object-storage.js';
@@ -58,6 +59,7 @@ import {
   readVeteranConfirmation,
   VeteranConfirmationRevokedError,
 } from './va-confirmation-store.js';
+import { lockActiveUser } from './users.js';
 import { VeteranConfirmationUnavailableError } from './va-confirmation.js';
 
 /** L2.1: the versioned notice the submit body must carry. */
@@ -301,6 +303,10 @@ export async function submitLicence(
   try {
     review = await withTransaction(deps.pool, async (tx) => {
       await lockPerson(tx, input.tenantId, input.userId);
+      // A deleted account answers like its revoked session; no review is written for it.
+      if ((await lockActiveUser(tx, input.tenantId, input.userId)) === undefined) {
+        throw new UnauthenticatedError();
+      }
       const vaAttemptId = await checkSubmission(tx, deps.readerConfigured, input);
       const created = await insertReview(tx, {
         reviewId,

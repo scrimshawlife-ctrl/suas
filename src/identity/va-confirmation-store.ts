@@ -18,10 +18,18 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Queryable } from '../db/transaction.js';
 import { withTransaction } from '../db/transaction.js';
+import { canonicalAddressSubject } from '../auth/challenge.js';
+import { UnauthenticatedError } from '../authz/policy.js';
 import { appendAuditEvent } from '../events/store.js';
 import { canonicalize } from '../idempotency/fingerprint.js';
 import { CommandInProgressError, IdempotencyConflictError } from '../idempotency/run.js';
-import { fingerprint, matchesStored, type FingerprintKeyring } from './fingerprint-keys.js';
+import {
+  fingerprint,
+  fingerprintCandidates,
+  matchesStored,
+  type FingerprintKeyring,
+  type KeyedHash,
+} from './fingerprint-keys.js';
 import {
   VA_CONFIRMATION_CONTRACT_VERSION,
   VA_CONFIRMATION_PROJECTION_ID,
@@ -29,12 +37,16 @@ import {
   type VaConfirmationProjection,
   type VaProviderEnvironment,
   type VeteranConfirmationResult,
+  VeteranConfirmationUnavailableError,
 } from './va-confirmation.js';
+import { lockActiveUser, type ActiveUser } from './users.js';
 import { acquireVaCall, recordVaCallOutcome } from './va-outage-cooldown.js';
 import {
+  displayNameMatches,
   identityHash,
   identityHashCandidates,
   VaIdentityAlreadyVerifiedError,
+  VaNameMismatchError,
 } from './va-identity.js';
 import type {
   VaNotConfirmedReason,
@@ -261,6 +273,137 @@ async function assertAttemptAllowed(db: Queryable, tenantId: string, userId: str
   }
 }
 
+/**
+ * The VA production checks under the person lock, cheapest first; returns the hashes stored on the
+ * PENDING row (migration 0029). The tenant lock is taken last: person, then user row, then tenant.
+ */
+async function assertProductionAllowed(
+  tx: Queryable,
+  keyring: FingerprintKeyring,
+  input: VaAttemptInput,
+  user: ActiveUser,
+  limits: VaProductionLimits,
+): Promise<{ identity: KeyedHash; account: KeyedHash | undefined }> {
+  assertNameStillMatches(user, input.projection);
+  await assertAccountDailyCap(tx, input, limits.accountDailyCap);
+  const email = user.email === null ? undefined : canonicalAddressSubject(user.email);
+  await assertIdentityBudget(tx, keyring, input, email);
+  await assertTenantDailyCap(tx, input.tenantId, limits);
+  return {
+    identity: identityHash(keyring, input.projection),
+    account: email === undefined ? undefined : fingerprint(keyring, VA_ACCOUNT_HASH_LABEL, email),
+  };
+}
+
+/** Re-run under the lock a rename takes, so a name changed after the route's check is caught. */
+function assertNameStillMatches(user: ActiveUser, projection: VaConfirmationProjection): void {
+  if (!displayNameMatches(user.display_name ?? undefined, projection)) {
+    throw new VaNameMismatchError();
+  }
+}
+
+/** Every production attempt counts, outages and VA 400s included (429 over the cap). */
+async function assertAccountDailyCap(tx: Queryable, input: VaAttemptInput, cap: number) {
+  const own = await tx.query<{ at: number; now: number }>(
+    `SELECT extract(epoch FROM created_at)::float8 AS at, extract(epoch FROM now())::float8 AS now
+       FROM veteran_verifications
+      WHERE tenant_id = $1 AND user_id = $2 AND method = 'VA_VETERAN_STATUS'
+        AND provider_environment = 'PRODUCTION'
+        AND created_at > now() - make_interval(hours => $3)
+      ORDER BY created_at`,
+    [input.tenantId, input.userId, ATTEMPT_WINDOW_HOURS],
+  );
+  if (own.rows.length < cap) return;
+  // Seconds until enough rows leave the window to fall under the cap again.
+  const oldest = own.rows[own.rows.length - cap];
+  const retryAfter =
+    oldest === undefined ? 1 : Math.ceil(oldest.at + ATTEMPT_WINDOW_HOURS * 3600 - oldest.now);
+  throw new VeteranConfirmationAttemptLimitError(
+    Math.max(1, retryAfter),
+    `At most ${String(cap)} VA checks are allowed in the last 24 hours. Try again later.`,
+  );
+}
+
+/** At most two distinct identities ever, across the account and any earlier one of its email. */
+async function assertIdentityBudget(
+  tx: Queryable,
+  keyring: FingerprintKeyring,
+  input: VaAttemptInput,
+  email: string | undefined,
+) {
+  const accountHashes =
+    email === undefined
+      ? []
+      : fingerprintCandidates(keyring, VA_ACCOUNT_HASH_LABEL, email).map((c) => c.hash);
+  const queried = await tx.query<{ query_identity_hash: string }>(
+    `SELECT DISTINCT query_identity_hash FROM veteran_verifications
+      WHERE tenant_id = $1 AND provider_environment = 'PRODUCTION'
+        AND query_identity_hash IS NOT NULL
+        AND (user_id = $2 OR query_account_hash = ANY($3::text[]))`,
+    [input.tenantId, input.userId, accountHashes],
+  );
+  const candidates = identityHashCandidates(keyring, input.projection).map((c) => c.hash);
+  const seen = queried.rows.some((row) => candidates.includes(row.query_identity_hash));
+  if (!seen && queried.rows.length >= VA_PRODUCTION_MAX_IDENTITIES) {
+    throw new VeteranConfirmationUnavailableError();
+  }
+}
+
+/** The tenant's daily budget, counted under a tenant lock; warns at 80% and at the cap. */
+async function assertTenantDailyCap(tx: Queryable, tenantId: string, limits: VaProductionLimits) {
+  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
+    'va-production-cap',
+    tenantId,
+  ]);
+  const tenant = await tx.query<{ calls: number }>(
+    `SELECT count(*)::int AS calls FROM veteran_verifications
+      WHERE tenant_id = $1 AND method = 'VA_VETERAN_STATUS' AND provider_environment = 'PRODUCTION'
+        AND created_at > now() - make_interval(hours => $2)`,
+    [tenantId, ATTEMPT_WINDOW_HOURS],
+  );
+  const calls = tenant.rows[0]?.calls ?? 0;
+  if (calls >= limits.tenantDailyCap) {
+    limits.onTenantBudget?.('REACHED');
+    throw new VeteranConfirmationUnavailableError();
+  }
+  if (calls + 1 >= Math.ceil(limits.tenantDailyCap * 0.8)) limits.onTenantBudget?.('NEAR');
+}
+
+/**
+ * Runs before a display name change, in its transaction: takes the person lock that
+ * `beginVaAttempt` takes, and refuses a different name once a VA production attempt exists.
+ */
+export async function assertDisplayNameChangeAllowed(
+  tx: Queryable,
+  tenantId: string,
+  userId: string,
+  displayName: string,
+): Promise<void> {
+  await lockPerson(tx, tenantId, userId);
+  const current = await tx.query<{ display_name: string | null }>(
+    `SELECT display_name FROM users WHERE tenant_id = $1 AND user_id = $2`,
+    [tenantId, userId],
+  );
+  if (current.rows[0]?.display_name === displayName) return;
+  if (await hasVaProductionAttempt(tx, tenantId, userId)) throw new DisplayNameLockedError();
+}
+
+/** True once the account has any VA production attempt: its display name is then fixed. */
+async function hasVaProductionAttempt(
+  db: Queryable,
+  tenantId: string,
+  userId: string,
+): Promise<boolean> {
+  const result = await db.query(
+    `SELECT 1 FROM veteran_verifications
+      WHERE tenant_id = $1 AND user_id = $2 AND method = 'VA_VETERAN_STATUS'
+        AND provider_environment = 'PRODUCTION'
+      LIMIT 1`,
+    [tenantId, userId],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 /** True when another account in the tenant holds this identity, under either key. */
 async function identityHeldElsewhere(
   db: Queryable,
@@ -281,6 +424,35 @@ async function identityHeldElsewhere(
   return (result.rowCount ?? 0) > 0;
 }
 
+/**
+ * Security review of R21.6: open sign-up makes VA production a lookup service, so each account
+ * and each tenant gets a daily budget of production attempts of any status, and an account may
+ * query at most `VA_PRODUCTION_MAX_IDENTITIES` distinct identities in its lifetime.
+ */
+export interface VaProductionLimits {
+  readonly tenantDailyCap: number;
+  readonly accountDailyCap: number;
+  /** Told when an attempt brings the tenant to 80% of its cap (`NEAR`) or is refused at it. */
+  readonly onTenantBudget?: (state: 'NEAR' | 'REACHED') => void;
+}
+
+/** HMAC label of the account email that keys the lifetime identity budget (migration 0029). */
+const VA_ACCOUNT_HASH_LABEL = 'suas/va-account/v1';
+
+/** Distinct identities (name and birth date) one account may ever send to VA production. */
+const VA_PRODUCTION_MAX_IDENTITIES = 2;
+
+/** A display name that a production attempt was checked against stays fixed. */
+class DisplayNameLockedError extends Error {
+  readonly code = 'DISPLAY_NAME_LOCKED';
+  readonly httpStatus = 409;
+
+  constructor() {
+    super('Your name is fixed once it has been checked with VA.');
+    this.name = 'DisplayNameLockedError';
+  }
+}
+
 export interface VaAttemptInput {
   readonly tenantId: string;
   readonly userId: string;
@@ -288,6 +460,8 @@ export interface VaAttemptInput {
   readonly noticeVersion: string;
   readonly idempotencyKey: string;
   readonly providerEnvironment: VaProviderEnvironment;
+  /** The VA production limits; unset outside `production` mode. */
+  readonly productionLimits?: VaProductionLimits;
   readonly correlationId?: string;
 }
 
@@ -338,6 +512,9 @@ export async function beginVaAttempt(
   });
   return withTransaction(pool, async (tx): Promise<VaAttemptStart> => {
     await lockPerson(tx, tenantId, userId);
+    // A deleted account answers like its revoked session; nothing is written for it.
+    const user = await lockActiveUser(tx, tenantId, userId);
+    if (user === undefined) throw new UnauthenticatedError();
     const current = await readVeteranConfirmation(tx, tenantId, userId);
     if (current?.status === 'REVOKED') throw new VeteranConfirmationRevokedError();
     if (current !== undefined && isVaVerified(current)) {
@@ -394,6 +571,10 @@ export async function beginVaAttempt(
     }
 
     await assertAttemptAllowed(tx, tenantId, userId);
+    const query =
+      input.productionLimits === undefined
+        ? undefined
+        : await assertProductionAllowed(tx, keyring, input, user, input.productionLimits);
 
     const verificationId = randomUUID();
     const request = fingerprint(keyring, VA_CONFIRMATION_FINGERPRINT_LABEL, requestValue);
@@ -401,8 +582,10 @@ export async function beginVaAttempt(
       `INSERT INTO veteran_verifications
          (verification_id, tenant_id, user_id, method, status, source, source_contract_version,
           provider_environment, projection_id, notice_version, idempotency_key,
-          request_fingerprint, fingerprint_key_id)
-       VALUES ($1, $2, $3, 'VA_VETERAN_STATUS', 'PENDING', $4, $5, $6, $7, $8, $9, $10, $11)`,
+          request_fingerprint, fingerprint_key_id,
+          query_identity_hash, query_account_hash, query_key_id)
+       VALUES ($1, $2, $3, 'VA_VETERAN_STATUS', 'PENDING', $4, $5, $6, $7, $8, $9, $10, $11,
+               $12, $13, $14)`,
       [
         verificationId,
         tenantId,
@@ -415,6 +598,9 @@ export async function beginVaAttempt(
         input.idempotencyKey,
         request.hash,
         request.keyId,
+        query?.identity.hash ?? null,
+        query?.account?.hash ?? null,
+        query?.identity.keyId ?? null,
       ],
     );
     await auditor(tx, input, verificationId)(

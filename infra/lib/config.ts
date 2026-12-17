@@ -46,6 +46,11 @@ export interface EnvironmentConfig {
    */
   readonly vaSandbox: boolean;
   /**
+   * R21.6 (SUAS-specs 0.14.0): the verify function targets VA production with its own secret, and
+   * the API runs SUAS_VA_CONFIRMATION_MODE=production. Needs earlyAccess; exclusive with vaSandbox.
+   */
+  readonly vaProduction: boolean;
+  /**
    * R16.1 (released in SUAS-specs 0.11.0), R21.2 (SUAS-specs 0.14.0): `-c earlyAccess=true` sets
    * SUAS_EARLY_ACCESS=enabled, throttles the sign-in routes and sets the early-access values.
    * Off by default: no SUAS_EARLY_ACCESS, no route throttle, and the synthetic STAGING values.
@@ -207,6 +212,17 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
   const vaSandbox = trueOrFalse(node, 'vaSandbox', 'false');
   refuseRenamedContext(node);
   const earlyAccess = trueOrFalse(node, 'earlyAccess', 'false');
+  const vaProduction = trueOrFalse(node, 'vaProduction', 'false');
+  if (vaSandbox && vaProduction) {
+    throw new Error(
+      'Context "vaSandbox" and "vaProduction" cannot both be true: one verify function serves one VA target (R21.6).',
+    );
+  }
+  if (vaProduction && !earlyAccess) {
+    throw new Error(
+      'Context "vaProduction=true" needs earlyAccess=true: the API allows VA production only on early-access STAGING (R21.6).',
+    );
+  }
   const earlyAccessThrottle = {
     rateLimit: positiveInteger(node, 'earlyAccessThrottleRate', 2),
     burstLimit: positiveInteger(node, 'earlyAccessThrottleBurst', 5),
@@ -246,6 +262,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
       git(['show', '-s', '--format=%cI', 'HEAD']) ??
       'unknown',
     vaSandbox,
+    vaProduction,
     earlyAccess,
     earlyAccessThrottle,
     modelInference,

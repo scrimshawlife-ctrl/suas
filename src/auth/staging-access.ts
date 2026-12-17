@@ -124,10 +124,8 @@ export function stagingFixturePrincipalRefused(
 }
 
 /**
- * The fixture gate for VA confirmation (the API confirm route and the VA sandbox OAuth routes).
- * R16.1 (released in SUAS-specs 0.11.0) / owner review on #363: early access does not
- * lift it, so on STAGING only a registered fixture principal reaches the VA sandbox. Missing
- * access refuses (R16.5, contributor's call, D-065), since STAGING cannot then be ruled out.
+ * The fixture gate for VA confirmation, the licence review and the VA sandbox OAuth (R16.1; early
+ * access does not lift it; missing access refuses, R16.5). Production VA uses its allowlist (R21.6).
  */
 export function vaConfirmationFixtureRefused(
   access: StagingAccess | undefined,
@@ -136,9 +134,15 @@ export function vaConfirmationFixtureRefused(
   if (access === undefined) return true;
   if (access.environment !== 'STAGING') return false;
   if (principal === undefined) return true;
+  return !principalListed(access.fixturePrincipals, principal);
+}
+
+/** Whether the (tenant id, user id) pair is listed; ids compare in lower case. */
+export function principalListed(
+  entries: readonly StagingPrincipal[],
+  principal: StagingPrincipal,
+): boolean {
   const tenantId = principal.tenantId.toLowerCase();
   const userId = principal.userId.toLowerCase();
-  return !access.fixturePrincipals.some(
-    (entry) => entry.tenantId === tenantId && entry.userId === userId,
-  );
+  return entries.some((entry) => entry.tenantId === tenantId && entry.userId === userId);
 }

@@ -17,17 +17,27 @@ import {
 } from '../../src/identity/va-confirmation-fixture.js';
 import type { FetchTransport } from '../../src/identity/va-confirmation-http.js';
 import {
+  VENDORED_VA_PROJECTION,
+  type VaProjectionArtifact,
+} from '../../src/identity/va-projection-approval.js';
+import { approvedVaProjection } from '../helpers/va-projection.js';
+import {
   invokeFailureClass,
   VaConfirmationLambdaRelay,
   type LambdaInvokeClient,
 } from '../../src/identity/va-confirmation-lambda-relay.js';
 import {
+  VA_CONFIRMATION_PRODUCTION_BASE_URL,
   VA_CONFIRMATION_SANDBOX_BASE_URL,
   type VaConfirmationProjection,
 } from '../../src/identity/va-confirmation.js';
 
 const KEY = 'synthetic-sandbox-key-2222';
 const SECRET = JSON.stringify({ SUAS_VA_CONFIRMATION_API_KEY: KEY });
+const PRODUCTION_KEY = 'synthetic-production-key-3333';
+const PRODUCTION_SECRET = JSON.stringify({
+  SUAS_VA_CONFIRMATION_PRODUCTION_API_KEY: PRODUCTION_KEY,
+});
 const PERSON: VaConfirmationProjection = {
   firstName: 'Sentinelfirst',
   lastName: 'Sentinellast',
@@ -39,6 +49,18 @@ const PERSON: VaConfirmationProjection = {
   zipCode: '00000',
 };
 const RESPONSE_SENTINEL = 'response-body-sentinel';
+const productionApproval = approvedVaProjection({ approved_targets: ['PRODUCTION'] });
+
+/** The invoke event the API sends: the environment it records the answer as, and the projection. */
+const ask = (projection: unknown, providerEnvironment: 'SANDBOX' | 'PRODUCTION' = 'SANDBOX') => ({
+  provider_environment: providerEnvironment,
+  projection,
+});
+/** A function answer as the sandbox-targeted function sends it. */
+const fromSandbox = (answer: Record<string, unknown>) => ({
+  ...answer,
+  provider_environment: 'SANDBOX',
+});
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -63,11 +85,14 @@ function vaSandbox(zip: string): Response {
 function verifyFunction(
   options: {
     environment?: string | undefined;
+    /** SUAS_VA_CONFIRMATION_TARGET; sandbox when absent. */
+    target?: string | undefined;
     /** The stored SecretString, or a function giving it per read (a rotation). */
     secret?: string | (() => string | undefined);
     answer?: (zip: string, apikey: string) => Response;
     /** The function's clock, in ms; the real clock when absent. */
     now?: () => number;
+    projection?: VaProjectionArtifact;
   } = {},
 ) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -83,6 +108,7 @@ function verifyFunction(
   };
   const handler = createVaVerifyHandler({
     environment: 'environment' in options ? options.environment : 'STAGING',
+    target: options.target,
     readSecret: () => {
       secretReads += 1;
       const { secret = SECRET } = options;
@@ -91,6 +117,10 @@ function verifyFunction(
     log: (record) => logs.push(record),
     transport,
     ...(options.now !== undefined ? { now: options.now } : {}),
+    // Production needs an approval naming it (D035 §7); the vendored one names the sandbox only.
+    ...(options.target === 'production'
+      ? { projection: options.projection ?? productionApproval }
+      : {}),
   });
   return { handler, calls, logs, secretReads: () => secretReads };
 }
@@ -126,8 +156,10 @@ function answered(value: unknown, extra: Partial<InvokeCommandOutput> = {}): Inv
   };
 }
 
-const relay = (client: LambdaInvokeClient) =>
-  new VaConfirmationLambdaRelay('suas-va-verify', { client });
+const relay = (
+  client: LambdaInvokeClient,
+  providerEnvironment: 'SANDBOX' | 'PRODUCTION' = 'SANDBOX',
+) => new VaConfirmationLambdaRelay('suas-va-verify', { client, providerEnvironment });
 
 const awsError = (name: string, httpStatusCode?: number, message = name): Error =>
   Object.assign(new Error(message), {
@@ -150,6 +182,43 @@ describe('VA confirmation through the verify function', () => {
     for (const call of calls) {
       expect(call.url).toBe(`${VA_CONFIRMATION_SANDBOX_BASE_URL}/status`);
       expect((call.init.headers as Record<string, string>).apikey).toBe(KEY);
+    }
+  });
+
+  // Security review (R21.6): the environment recorded on an attempt is the one the function
+  // called. A mismatch or a missing label is never a definite answer, and nothing reaches VA.
+  it('binds the recorded environment to the target the function actually called', async () => {
+    const sandboxFn = verifyFunction();
+    const toSandbox = relay(new InProcessLambda(sandboxFn.handler), 'PRODUCTION');
+    const verified = { ...PERSON, zipCode: VA_CONFIRMATION_FIXTURE_ZIPS.VERIFIED };
+    const misconfigured = { status: 'UNAVAILABLE', failureClass: 'CONFIGURATION_INVALID' };
+    expect(await toSandbox.confirm(verified)).toEqual(misconfigured);
+    expect(sandboxFn.calls).toHaveLength(0);
+    expect(sandboxFn.logs).toEqual([{ msg: 'va_verify_refused', reason: 'environment_mismatch' }]);
+
+    const productionFn = verifyFunction({ target: 'production', secret: PRODUCTION_SECRET });
+    expect(await relay(new InProcessLambda(productionFn.handler)).confirm(verified)).toEqual(
+      misconfigured,
+    );
+    expect(
+      await relay(new InProcessLambda(productionFn.handler), 'PRODUCTION').confirm(verified),
+    ).toEqual({ status: 'VERIFIED' });
+    expect(productionFn.calls.map((call) => call.url)).toEqual([
+      `${VA_CONFIRMATION_PRODUCTION_BASE_URL}/status`,
+    ]);
+
+    for (const [answer, expected] of [
+      [{ status: 'VERIFIED' }, 'SANDBOX'],
+      [{ status: 'VERIFIED', provider_environment: 'SANDBOX' }, 'PRODUCTION'],
+      [{ status: 'NOT_CONFIRMED', not_confirmed_reason: 'NOT_TITLE_38' }, 'SANDBOX'],
+      [
+        { status: 'UNAVAILABLE', failure_class: 'TIMEOUT', provider_environment: 'PRODUCTION' },
+        'SANDBOX',
+      ],
+    ] as const) {
+      expect(await relay(new ScriptedLambda(answered(answer)), expected).confirm(PERSON)).toEqual(
+        misconfigured,
+      );
     }
   });
 
@@ -238,7 +307,8 @@ describe('VA confirmation through the verify function', () => {
   it('refuses outside STAGING, LOCAL included, without reading the key or calling VA', async () => {
     for (const environment of ['LOCAL', 'TEST', 'PRODUCTION', '', undefined]) {
       const fn = verifyFunction({ environment });
-      expect(await fn.handler(PERSON)).toEqual({
+      // Refused before it knows its target, so the answer names no environment.
+      expect(await fn.handler(ask(PERSON))).toEqual({
         status: 'UNAVAILABLE',
         failure_class: 'CONFIGURATION_INVALID',
       });
@@ -247,19 +317,79 @@ describe('VA confirmation through the verify function', () => {
     }
   });
 
+  // R21.6 (SUAS-specs 0.14.0): same request and header, VA's production URL and its own key.
+  it('calls VA production with the production key when infra targets production', async () => {
+    const fn = verifyFunction({ target: 'production', secret: PRODUCTION_SECRET });
+    expect(await fn.handler(ask(PERSON, 'PRODUCTION'))).toEqual({
+      status: 'NOT_CONFIRMED',
+      not_confirmed_reason: 'PERSON_NOT_FOUND',
+      provider_environment: 'PRODUCTION',
+    });
+    expect(fn.calls.map((call) => call.url)).toEqual([
+      `${VA_CONFIRMATION_PRODUCTION_BASE_URL}/status`,
+    ]);
+    expect((fn.calls[0]?.init.headers as Record<string, string>).apikey).toBe(PRODUCTION_KEY);
+    expect(fn.logs).toEqual([
+      expect.objectContaining({ msg: 'va_verify', provider_environment: 'PRODUCTION' }),
+    ]);
+    const sandbox = verifyFunction({ secret: SECRET });
+    await sandbox.handler(ask(PERSON));
+    expect(sandbox.calls.map((call) => call.url)).toEqual([
+      `${VA_CONFIRMATION_SANDBOX_BASE_URL}/status`,
+    ]);
+  });
+
+  it('sends nothing to VA production while the vendored approval names only the sandbox', async () => {
+    const fn = verifyFunction({
+      target: 'production',
+      secret: PRODUCTION_SECRET,
+      projection: VENDORED_VA_PROJECTION,
+    });
+    expect(await fn.handler(ask(PERSON, 'PRODUCTION'))).toEqual({
+      status: 'UNAVAILABLE',
+      failure_class: 'CONFIGURATION_INVALID',
+      provider_environment: 'PRODUCTION',
+    });
+    expect(fn.calls).toHaveLength(0);
+    expect(fn.secretReads()).toBe(0);
+    expect(fn.logs).toEqual([{ msg: 'va_verify_refused', reason: 'not_configured' }]);
+  });
+
+  // D035 §14 item 9: the keys are separate credentials, so neither secret serves the other target.
+  it('refuses production without its production key, and an unknown target, sending nothing', async () => {
+    const refusal = { status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' };
+    const sandboxKeyOnly = verifyFunction({ target: 'production', secret: SECRET });
+    expect(await sandboxKeyOnly.handler(ask(PERSON, 'PRODUCTION'))).toEqual({
+      ...refusal,
+      provider_environment: 'PRODUCTION',
+    });
+    expect(sandboxKeyOnly.logs).toEqual([{ msg: 'va_verify_refused', reason: 'not_configured' }]);
+    const productionKeyOnly = verifyFunction({ target: 'sandbox', secret: PRODUCTION_SECRET });
+    expect(await productionKeyOnly.handler(ask(PERSON))).toEqual(fromSandbox(refusal));
+    const unknown = verifyFunction({ target: 'live', secret: PRODUCTION_SECRET });
+    expect(await unknown.handler(ask(PERSON, 'PRODUCTION'))).toEqual(refusal);
+    expect(unknown.logs).toEqual([{ msg: 'va_verify_refused', reason: 'target' }]);
+    expect(unknown.secretReads()).toBe(0);
+    expect([...sandboxKeyOnly.calls, ...productionKeyOnly.calls, ...unknown.calls]).toHaveLength(0);
+  });
+
   it('sends nothing until the key is stored, or for a body VA would refuse', async () => {
     const placeholder = verifyFunction({
       secret: JSON.stringify({ SUAS_VA_CONFIRMATION_API_KEY: '', placeholder: 'x' }),
     });
-    expect(await placeholder.handler(PERSON)).toEqual({
-      status: 'UNAVAILABLE',
-      failure_class: 'CONFIGURATION_INVALID',
-    });
+    expect(await placeholder.handler(ask(PERSON))).toEqual(
+      fromSandbox({
+        status: 'UNAVAILABLE',
+        failure_class: 'CONFIGURATION_INVALID',
+      }),
+    );
     const fn = verifyFunction();
-    expect(await fn.handler({ ...PERSON, ssn: '000-00-0000' })).toEqual({
-      status: 'UNAVAILABLE',
-      failure_class: 'REQUEST_INVALID',
-    });
+    expect(await fn.handler(ask({ ...PERSON, ssn: '000-00-0000' }))).toEqual(
+      fromSandbox({
+        status: 'UNAVAILABLE',
+        failure_class: 'REQUEST_INVALID',
+      }),
+    );
     expect([...placeholder.calls, ...fn.calls]).toHaveLength(0);
   });
 
@@ -268,20 +398,22 @@ describe('VA confirmation through the verify function', () => {
     const fn = verifyFunction({
       answer: () => (refuse ? json(401, {}) : json(200, { veteran_status: 'confirmed' })),
     });
-    expect(await fn.handler(PERSON)).toEqual({
-      status: 'UNAVAILABLE',
-      failure_class: 'AUTHENTICATION_REJECTED',
-    });
+    expect(await fn.handler(ask(PERSON))).toEqual(
+      fromSandbox({
+        status: 'UNAVAILABLE',
+        failure_class: 'AUTHENTICATION_REJECTED',
+      }),
+    );
     refuse = false;
-    expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
-    expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
+    expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
+    expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
     expect(fn.secretReads()).toBe(2);
   });
   it('logs no projection value, key or response body', async () => {
     const fn = verifyFunction();
     const zips = [...Object.values(VA_CONFIRMATION_FIXTURE_ZIPS), '99999'];
-    for (const zipCode of zips) await fn.handler({ ...PERSON, zipCode });
-    await fn.handler({ ...PERSON, firstName: '' });
+    for (const zipCode of zips) await fn.handler(ask({ ...PERSON, zipCode }));
+    await fn.handler(ask({ ...PERSON, firstName: '' }));
     const logged = JSON.stringify(fn.logs);
     expect(fn.logs.filter((r) => r.msg === 'va_verify')).toHaveLength(zips.length);
     for (const value of [...Object.values(PERSON), ...zips, KEY, RESPONSE_SENTINEL]) {
@@ -331,12 +463,14 @@ describe('the verify function secret', () => {
       answer: (_zip, apikey) =>
         apikey === NEW_KEY ? json(200, { veteran_status: 'confirmed' }) : json(code, {}),
     });
-    expect(await fn.handler(PERSON)).toEqual({
-      status: 'UNAVAILABLE',
-      failure_class: 'AUTHENTICATION_REJECTED',
-    });
-    expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
-    expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
+    expect(await fn.handler(ask(PERSON))).toEqual(
+      fromSandbox({
+        status: 'UNAVAILABLE',
+        failure_class: 'AUTHENTICATION_REJECTED',
+      }),
+    );
+    expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
+    expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
     expect(apikeys(fn.calls)).toEqual([OLD_KEY, NEW_KEY, NEW_KEY]);
     expect(fn.secretReads()).toBe(2);
   });
@@ -351,14 +485,14 @@ describe('the verify function secret', () => {
       answer: () => json(200, { veteran_status: 'confirmed' }),
     });
     const start = clock;
-    expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
+    expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
     stored = NEW_KEY;
     clock = start + 299_999;
-    await fn.handler(PERSON);
+    await fn.handler(ask(PERSON));
     clock = start + 300_000;
-    await fn.handler(PERSON);
+    await fn.handler(ask(PERSON));
     clock = start + 300_000 + 299_999;
-    await fn.handler(PERSON);
+    await fn.handler(ask(PERSON));
     expect(apikeys(fn.calls)).toEqual([OLD_KEY, OLD_KEY, NEW_KEY, NEW_KEY]);
     expect(fn.secretReads()).toBe(2);
   });
@@ -374,7 +508,7 @@ describe('the verify function secret', () => {
     ];
     const fn = verifyFunction({ answer: () => answers.shift() ?? json(500, {}) });
     for (let call = 0; call < 6; call += 1) {
-      const result = (await fn.handler(PERSON)) as { status: string; failure_class: string };
+      const result = (await fn.handler(ask(PERSON))) as { status: string; failure_class: string };
       expect(result.status).toBe('UNAVAILABLE');
       expect(result.failure_class).not.toBe('AUTHENTICATION_REJECTED');
     }
@@ -398,15 +532,17 @@ describe('the verify function secret', () => {
     }
     let current = stored;
     const fn = verifyFunction({ secret: () => current });
-    const result = await fn.handler(PERSON);
-    expect(result).toEqual({ status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' });
+    const result = await fn.handler(ask(PERSON));
+    expect(result).toEqual(
+      fromSandbox({ status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' }),
+    );
     expect(fn.calls).toHaveLength(0);
     expect(fn.logs).toEqual([{ msg: 'va_verify_refused', reason: 'not_configured' }]);
     expect(JSON.stringify([result, fn.logs, printed])).not.toContain(SECRET_SENTINEL);
     // Not cached: once the operator stores a well-formed key, the next call uses it.
     current = SECRET;
     const verified = { ...PERSON, zipCode: VA_CONFIRMATION_FIXTURE_ZIPS.VERIFIED };
-    expect(await fn.handler(verified)).toEqual({ status: 'VERIFIED' });
+    expect(await fn.handler(ask(verified))).toEqual(fromSandbox({ status: 'VERIFIED' }));
     expect(apikeys(fn.calls)).toEqual([KEY]);
     expect(fn.secretReads()).toBe(2);
   });
@@ -533,16 +669,18 @@ describe('the verify function as deployed', () => {
 
     for (const unset of [undefined, '']) {
       const fn = await coldStart(unset);
-      expect(await fn.handler(PERSON)).toEqual({
-        status: 'UNAVAILABLE',
-        failure_class: 'CONFIGURATION_INVALID',
-      });
+      expect(await fn.handler(ask(PERSON))).toEqual(
+        fromSandbox({
+          status: 'UNAVAILABLE',
+          failure_class: 'CONFIGURATION_INVALID',
+        }),
+      );
       expect(fn.secretReads).toEqual([]);
     }
     expect(vaCalls).toHaveLength(0);
 
     const fn = await coldStart(SECRET_ARN);
-    expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
+    expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
     expect(fn.secretReads).toEqual([{ SecretId: SECRET_ARN, VersionStage: 'AWSCURRENT' }]);
     expect(vaCalls).toHaveLength(1);
     const logged = printed.join('\n');
@@ -557,6 +695,23 @@ describe('the verify function as deployed', () => {
       if (value === 'USA' || value === 'CA') continue;
       expect(logged).not.toContain(value);
     }
+  });
+
+  it('takes its target from SUAS_VA_CONFIRMATION_TARGET, so a sandbox secret serves no production call', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const vaCalls: RequestInit[] = [];
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      vaCalls.push(init);
+      return Promise.resolve(json(200, { veteran_status: 'confirmed' }));
+    });
+    vi.stubEnv('SUAS_VA_CONFIRMATION_TARGET', 'production');
+    const fn = await coldStart(SECRET_ARN);
+    expect(await fn.handler(ask(PERSON, 'PRODUCTION'))).toEqual({
+      status: 'UNAVAILABLE',
+      failure_class: 'CONFIGURATION_INVALID',
+      provider_environment: 'PRODUCTION',
+    });
+    expect(vaCalls).toHaveLength(0);
   });
 
   // R14.5 owner question: a failed read answers CONFIGURATION_INVALID today, a throttle included,
@@ -578,8 +733,10 @@ describe('the verify function as deployed', () => {
       });
       const fn = await coldStart(SECRET_ARN, [awsError(name, 400, `${name}: ${SECRET_ARN}`)]);
 
-      const result = await fn.handler(PERSON);
-      expect(result).toEqual({ status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' });
+      const result = await fn.handler(ask(PERSON));
+      expect(result).toEqual(
+        fromSandbox({ status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' }),
+      );
       expect(vaCalls).toHaveLength(0);
       expect(printed).toEqual([
         JSON.stringify({ msg: 'va_verify_refused', reason: 'not_configured' }),
@@ -587,7 +744,7 @@ describe('the verify function as deployed', () => {
       expect(JSON.stringify([result, printed])).not.toMatch(/sentinel-arn|synthetic-sandbox-key/);
 
       // Not cached: the next call reads the secret again and reaches VA.
-      expect(await fn.handler(PERSON)).toEqual({ status: 'VERIFIED' });
+      expect(await fn.handler(ask(PERSON))).toEqual(fromSandbox({ status: 'VERIFIED' }));
       expect(fn.secretReads).toEqual([
         { SecretId: SECRET_ARN, VersionStage: 'AWSCURRENT' },
         { SecretId: SECRET_ARN, VersionStage: 'AWSCURRENT' },
@@ -613,11 +770,13 @@ describe('the verify function as deployed', () => {
       { maxAttempts: 2, requestHandler: { connectionTimeout: 500, requestTimeout: 1_000 } },
     ]);
 
-    const answer = fn.handler(PERSON);
+    const answer = fn.handler(ask(PERSON));
     expect(timeout).toHaveBeenCalledWith(VA_SECRET_READ_TIMEOUT_MS);
     expect(VA_SECRET_READ_TIMEOUT_MS).toBe(3_000);
     deadline.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
-    expect(await answer).toEqual({ status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' });
+    expect(await answer).toEqual(
+      fromSandbox({ status: 'UNAVAILABLE', failure_class: 'CONFIGURATION_INVALID' }),
+    );
     expect(vaCalls).toHaveLength(0);
     expect(printed).toEqual([
       JSON.stringify({ msg: 'va_verify_refused', reason: 'not_configured' }),

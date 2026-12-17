@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createServer } from '../../src/http/server.js';
+import { UnauthenticatedError } from '../../src/authz/policy.js';
 import { CommandInProgressError } from '../../src/idempotency/run.js';
 import {
   beginVaAttempt,
@@ -22,7 +23,9 @@ import {
   VA_CONFIRMATION_MAX_CALLS,
   VA_NOTICE_V1,
   VaIdentityAlreadyVerifiedError,
+  VaNameMismatchError,
   VeteranConfirmationRevokedError,
+  type VeteranConfirmationPort,
   type AskVa,
   type FingerprintKeyring,
   type VaAttemptInput,
@@ -576,6 +579,228 @@ describe('identity binding (owner review of #236, must-fix 1)', () => {
   });
 });
 
+// Security review of R21.6: open sign-up makes VA production a lookup service, so production
+// attempts are bounded per account, per tenant and per identity, and a confirmed name is fixed.
+// Over a cap there is no VA call and no attempt row. D-036 rules out per-IP budgets.
+describe('VA production limits', () => {
+  type Answer = Awaited<ReturnType<VeteranConfirmationPort['confirm']>>;
+  const notFound: Answer = { status: 'NOT_CONFIRMED', notConfirmedReason: 'PERSON_NOT_FOUND' };
+
+  /** A server whose port is labelled PRODUCTION, with the given caps and answer. */
+  // Production serves only listed accounts (the coordinator's ruling on the R21.6 review). The
+  // route reads this list at request time, so each test adds the people it makes.
+  const allowlist: Array<{ tenantId: string; userId: string }> = [];
+  const listed = async (options: { tenantId?: string; displayName?: string } = {}) => {
+    const made = await person(app, options);
+    allowlist.push({ tenantId: made.tenantId, userId: made.user.userId });
+    return made;
+  };
+  const fullName = (tenantId?: string) =>
+    listed({ displayName: 'Testfirst Testlast', ...(tenantId ? { tenantId } : {}) });
+
+  function productionServer(
+    caps: { dailyCap?: number; accountDailyCap?: number } = {},
+    answer: Answer = notFound,
+  ) {
+    const lines: string[] = [];
+    let vaCalls = 0;
+    const server = createServer({
+      config: {
+        ...app.config,
+        logLevel: 'info',
+        vaConfirmation: {
+          ...app.config.vaConfirmation,
+          ...caps,
+          productionAllowlist: allowlist,
+        },
+      },
+      buildInfo: () => app.buildInfo,
+      pool: appPool(app),
+      challengeDelivery: app.challengeDelivery,
+      mfa: app.mfa,
+      veteranConfirmation: {
+        implementation: 'test-production',
+        providerEnvironment: 'PRODUCTION',
+        confirm: () => {
+          vaCalls += 1;
+          return Promise.resolve(answer);
+        },
+      },
+      logStream: { write: (line) => void lines.push(line) },
+    });
+    const send = (headers: Record<string, string>, payload: object = body('00002')) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v0/veterans/me/verification/va/confirm',
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    return { server, send, lines, vaCalls: () => vaCalls };
+  }
+
+  it('answers 503 with no VA call once the tenant cap is spent, and logs a warning', async () => {
+    const { server, send, lines, vaCalls } = productionServer({ dailyCap: 2 });
+    const warnings = (msg: string) =>
+      lines
+        .map((line) => JSON.parse(line) as { level: number; msg: string; tenant_id?: string })
+        .filter((line) => line.msg === msg);
+    const tenantId = randomUUID();
+    const next = async () => send((await fullName(tenantId)).headers);
+    expect((await next()).statusCode).toBe(200);
+    expect((await next()).statusCode).toBe(200);
+    const over = await next();
+    expect(over.statusCode).toBe(503);
+    expect(errorCode(over)).toBe('ID_VERIFICATION_UNAVAILABLE');
+    expect(vaCalls()).toBe(2);
+    // 80% of 2 is reached by the second attempt; the cap by the third.
+    expect(warnings('va_production_tenant_cap_near')).toEqual([
+      expect.objectContaining({ level: 40, tenant_id: tenantId }),
+    ]);
+    const warned = warnings('va_production_tenant_cap_reached');
+    expect(warned).toEqual([expect.objectContaining({ level: 40, tenant_id: tenantId })]);
+    expect(JSON.stringify(warned)).not.toMatch(/Testfirst|Testlast|1960-02-29|Example/);
+    // Another tenant has its own budget.
+    expect((await send((await fullName()).headers)).statusCode).toBe(200);
+    expect(vaCalls()).toBe(3);
+    await server.close();
+  });
+
+  it('caps one account per day across every status, outages and refused requests included', async () => {
+    const refused: Answer = { status: 'UNAVAILABLE', failureClass: 'REQUEST_INVALID' };
+    const { server, send, vaCalls } = productionServer({ accountDailyCap: 2 }, refused);
+    const { headers, attempts } = await fullName();
+    for (let call = 0; call < 2; call += 1) expect((await send(headers)).statusCode).toBe(200);
+    const over = await send(headers);
+    expect(over.statusCode).toBe(429);
+    expect(errorCode(over)).toBe('VERIFICATION_ATTEMPT_LIMIT');
+    expect(vaCalls()).toBe(2);
+    expect(await attempts()).toBe(2);
+    await server.close();
+  });
+
+  const requestInvalid: Answer = { status: 'UNAVAILABLE', failureClass: 'REQUEST_INVALID' };
+  const verified: Answer = { status: 'VERIFIED' };
+  it.each([
+    ['NOT_CONFIRMED', notFound],
+    ['UNAVAILABLE', requestInvalid],
+    ['an identity conflict', verified],
+  ])(
+    'queries at most two distinct identities per account, ever (%s answers count)',
+    async (_label, answer) => {
+      const { server, send, vaCalls } = productionServer({ accountDailyCap: 1000 }, answer);
+      // For a conflict, two other accounts in the tenant hold the first two identities.
+      const tenantId = randomUUID();
+      const { headers, attempts } = await fullName(tenantId);
+      const born = (birthDate: string) => ({ ...body('00002'), birthDate });
+      if (answer.status === 'VERIFIED') {
+        for (const date of ['1960-02-29', '1961-03-01']) {
+          await send((await fullName(tenantId)).headers, born(date));
+        }
+      }
+      const before = vaCalls();
+      await send(headers, born('1960-02-29'));
+      await send(headers, born('1961-03-01'));
+      const third = await send(headers, born('1962-04-02'));
+      expect(third.statusCode).toBe(503);
+      expect(errorCode(third)).toBe('ID_VERIFICATION_UNAVAILABLE');
+      expect(vaCalls() - before).toBe(2);
+      expect(await attempts()).toBe(2);
+      await server.close();
+    },
+  );
+
+  it('keeps the identity budget when the account is deleted and made again with the same email', async () => {
+    const { server, send, vaCalls } = productionServer({ accountDailyCap: 1000 });
+    const first = await fullName();
+    const born = (birthDate: string) => ({ ...body('00002'), birthDate });
+    expect((await send(first.headers, born('1960-02-29'))).statusCode).toBe(200);
+    expect((await send(first.headers, born('1961-03-01'))).statusCode).toBe(200);
+    await softDeleteUser(first.pool, first.tenantId, first.user.userId);
+    const again = await fullName(first.tenantId);
+    // The same address in another case and with a +tag is the same account email.
+    const [local, domain] = String(first.user.email).split('@');
+    await again.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+      `${String(local).toUpperCase()}+again@${String(domain)}`,
+      again.user.userId,
+    ]);
+    const third = await send(again.headers, born('1962-04-02'));
+    expect(third.statusCode).toBe(503);
+    expect(vaCalls()).toBe(2);
+    // An identity the old account already queried is still allowed.
+    expect((await send(again.headers, born('1960-02-29'))).statusCode).toBe(200);
+    await server.close();
+  });
+
+  it('answers an account off the allowlist 503, with no VA call and no attempt', async () => {
+    const { server, send, vaCalls } = productionServer();
+    const outsider = await person(app);
+    const refused = await send(outsider.headers);
+    expect(refused.statusCode).toBe(503);
+    expect(errorCode(refused)).toBe('ID_VERIFICATION_UNAVAILABLE');
+    expect(vaCalls()).toBe(0);
+    expect(await outsider.attempts()).toBe(0);
+    // The "First L." display name still matches for a listed account.
+    const initial = await listed({ displayName: 'Testfirst T.' });
+    expect((await send(initial.headers)).statusCode).toBe(200);
+    await server.close();
+  });
+
+  // The name check runs again under the person lock that also guards a rename.
+  it('re-checks the display name under the person lock before writing the attempt', async () => {
+    const { pool, user, input } = await fullName();
+    await pool.query(`UPDATE users SET display_name = 'Otherfirst Otherlast' WHERE user_id = $1`, [
+      user.userId,
+    ]);
+    await expect(
+      beginVaAttempt(pool, KEYRING, {
+        ...input('00002'),
+        providerEnvironment: 'PRODUCTION',
+        productionLimits: { tenantDailyCap: 200, accountDailyCap: 5 },
+      }),
+    ).rejects.toBeInstanceOf(VaNameMismatchError);
+    expect(
+      (await pool.query(`SELECT 1 FROM veteran_verifications WHERE user_id = $1`, [user.userId]))
+        .rowCount,
+    ).toBe(0);
+  });
+
+  it('locks the display name once the account has a production attempt', async () => {
+    const { server, send } = productionServer();
+    const rename = async (headers: Record<string, string>, name: string) =>
+      server.inject({
+        method: 'PUT',
+        url: '/api/v0/veterans/me/profile',
+        headers,
+        payload: { display_name: name },
+      });
+    const fixtureOnly = await person(app);
+    await confirm(fixtureOnly.headers, body(VA_CONFIRMATION_FIXTURE_ZIPS.PERSON_NOT_FOUND));
+    expect((await rename(fixtureOnly.headers, 'Otherfirst O.')).statusCode).toBe(200);
+
+    const { headers } = await listed();
+    expect((await rename(headers, 'Testfirst Testlast')).statusCode).toBe(200);
+    expect((await send(headers)).statusCode).toBe(200);
+    const locked = await rename(headers, 'Otherfirst O.');
+    expect(locked.statusCode).toBe(409);
+    expect(errorCode(locked)).toBe('DISPLAY_NAME_LOCKED');
+    expect((await rename(headers, 'Testfirst Testlast')).statusCode).toBe(200);
+    await server.close();
+  });
+});
+
+// Account-deletion review: an attempt that waited behind a delete's row lock must not be written
+// under the deleted account; it answers like a revoked session.
+describe('a deleted account', () => {
+  it('writes no attempt and answers UNAUTHENTICATED', async () => {
+    const { pool, tenantId, user, input, attempts } = await person();
+    await softDeleteUser(pool, tenantId, user.userId);
+    await expect(beginVaAttempt(pool, KEYRING, input('00001'))).rejects.toBeInstanceOf(
+      UnauthenticatedError,
+    );
+    expect(await attempts()).toBe(0);
+  });
+});
+
 describe('pre-call notice (owner M6, R9.1 D6)', () => {
   it('needs the current notice version and stores it on the attempt', async () => {
     const { headers, rows } = await person();
@@ -591,6 +816,31 @@ describe('pre-call notice (owner M6, R9.1 D6)', () => {
 
     await confirm(headers, body(VA_CONFIRMATION_FIXTURE_ZIPS.VERIFIED));
     expect((await rows()).map((row) => row.notice_version)).toEqual([VA_NOTICE_V1]);
+  });
+});
+
+// R21.6 acceptance: with VA confirmation disabled, self-attestation still opens the request gate.
+describe('with VA confirmation disabled', () => {
+  it('lets a Veteran self-attest and then open a request', async () => {
+    const { headers } = await person(disabledApp);
+    const keyed = () => ({ ...headers, 'idempotency-key': randomUUID() });
+    const inject = (method: 'POST' | 'PUT', url: string, payload?: object) =>
+      disabledApp.server.inject({ method, url, headers: keyed(), ...(payload ? { payload } : {}) });
+
+    const va = await inject('POST', '/api/v0/veterans/me/verification/va/confirm', body('00001'));
+    expect(va.statusCode).toBe(503);
+    expect(errorCode(va)).toBe('ID_VERIFICATION_UNAVAILABLE');
+    const attested = await inject('POST', '/api/v0/veterans/me/verification/commands/self-attest');
+    expect(attested.json()).toMatchObject({ method: 'SELF_ATTESTATION', status: 'VERIFIED' });
+    await inject('PUT', '/api/v0/veterans/me/county', { county: 'SANTA_CRUZ' });
+    const opened = await inject('POST', '/api/v0/cases');
+    expect(opened.statusCode).toBe(201);
+    const created = await inject(
+      'POST',
+      `/api/v0/cases/${opened.json<{ case_id: string }>().case_id}/service-requests`,
+      { category: 'FOOD', details: { meeting_place: 'Main Street library' } },
+    );
+    expect(created.statusCode).toBe(201);
   });
 });
 
