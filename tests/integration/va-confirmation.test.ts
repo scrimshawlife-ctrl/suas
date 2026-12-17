@@ -948,6 +948,43 @@ describe('VA production limits', () => {
     expect(await check(later, retired, '1962-04-02')).toBe(ROTATED_KEY.id);
   });
 
+  // Review of #408: the stored account hash is keyed by tenant too, so one email in two tenants
+  // leaves no linkable hash, while accounts of one tenant still share their budget (R21.13 (b)).
+  it('keys the account hash by tenant: one email matches only within its tenant', async () => {
+    const [home, other] = [randomUUID(), randomUUID()];
+    const first = await fullName(home);
+    const sameTenant = await fullName(home);
+    const otherTenant = await fullName(other);
+    const [local, domain] = String(first.user.email).split('@');
+    await first.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+      `${String(local)}+again@${String(domain)}`,
+      sameTenant.user.userId,
+    ]);
+    await first.pool.query(`UPDATE users SET email = $1 WHERE user_id = $2`, [
+      first.user.email,
+      otherTenant.user.userId,
+    ]);
+    const accountHash = async (account: typeof first) => {
+      await beginVaAttempt(account.pool, KEYRING, {
+        ...account.input('00002'),
+        ...productionInput(),
+      });
+      const stored = await account.pool.query<{ query_account_hash: string }>(
+        `SELECT query_account_hash FROM veteran_verifications WHERE user_id = $1`,
+        [account.user.userId],
+      );
+      return stored.rows[0]?.query_account_hash;
+    };
+    const [mine, shared, elsewhere] = [
+      await accountHash(first),
+      await accountHash(sameTenant),
+      await accountHash(otherTenant),
+    ];
+    expect(mine).toMatch(/^[0-9a-f]{64}$/);
+    expect(shared).toBe(mine);
+    expect(elsewhere).not.toBe(mine);
+  });
+
   it('counts the identity budget two accounts share through one email under one lock', async () => {
     const { server, send } = productionServer();
     const tenantId = randomUUID();
@@ -1014,6 +1051,30 @@ describe('VA production limits', () => {
     const beforeAttemptInsert = (text: string) =>
       text.includes('INSERT INTO veteran_verifications');
     const beforeRowUpdateLock = (text: string) => text.includes('FOR UPDATE');
+
+    /**
+     * Deadlocks Postgres has detected in this database (40P01 from any backend, even one whose
+     * error was caught). A backend reports its count when it exits, so read this after the pool
+     * that ran the work has closed; each statement on the app pool reads a fresh stats snapshot.
+     */
+    const deadlocksRecorded = async () => {
+      const stats = await appPool(app).query<{ deadlocks: number }>(
+        `SELECT deadlocks::int FROM pg_stat_database WHERE datname = current_database()`,
+      );
+      return stats.rows[0]?.deadlocks;
+    };
+    /** Resolves once every backend of the pool named `applicationName` has exited. */
+    async function backendsGone(applicationName: string): Promise<void> {
+      for (let tries = 0; tries < 200; tries += 1) {
+        const left = await appPool(app).query(
+          `SELECT 1 FROM pg_stat_activity WHERE application_name = $1 LIMIT 1`,
+          [applicationName],
+        );
+        if ((left.rowCount ?? 0) === 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error('The stress pool did not close.');
+    }
 
     /** Parks `first` before `at`, starts `second` until it waits on a lock, then frees `first`. */
     async function race<A, B>(
@@ -1139,9 +1200,17 @@ describe('VA production limits', () => {
       };
       const tenants = [await tenant(), await tenant()];
       const everyone = tenants.flatMap((t) => t.accounts);
-      // Enough connections for every task of a round to hold its locks at once.
-      const wide = createPool({ ...app.config, database: { ...app.config.database, poolMax: 24 } });
-      onTestFinished(() => wide.end());
+      // Enough connections for every task of a round to hold its locks at once, under a name that
+      // shows when they have all exited and reported their deadlock counts.
+      const applicationName = `lock-order-${randomUUID().slice(0, 8)}`;
+      const url = new URL(String(app.config.database.url));
+      url.searchParams.set('application_name', applicationName);
+      const wide = createPool({
+        ...app.config,
+        database: { ...app.config.database, url: url.toString(), poolMax: 24 },
+      });
+      onTestFinished(() => (wide.ending ? undefined : wide.end()));
+      const deadlocksBefore = await deadlocksRecorded();
       const pool = jittered(wide, 8);
       const check = (account: (typeof everyone)[number], birthDate: string) =>
         confirmVeteranStatus(pool, KEYRING, () => Promise.resolve(requestInvalid), {
@@ -1173,6 +1242,10 @@ describe('VA production limits', () => {
       ];
       expect([...refusals.keys()].filter((code) => !allowed.includes(code))).toEqual([]);
       expect(refusals.get('DISPLAY_NAME_LOCKED')).toBe(12 * everyone.length);
+      // The server's own count agrees: no deadlock was detected, caught or not.
+      await wide.end();
+      await backendsGone(applicationName);
+      expect(await deadlocksRecorded()).toBe(deadlocksBefore);
 
       for (const { tenantId, accounts } of tenants) {
         const counts = await appPool(app).query<{
