@@ -46,8 +46,9 @@ export interface EnvironmentConfig {
    */
   readonly vaSandbox: boolean;
   /**
-   * R16.1 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_PUBLIC_DEMO=enabled
-   * and throttles the sign-in route. Off by default, and the template is then unchanged.
+   * R16.1 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_EARLY_ACCESS=enabled
+   * (R21.2, SUAS-specs 0.14.0) and throttles the sign-in route. Off by default, and the
+   * template is then unchanged.
    */
   readonly publicDemo: boolean;
   /**

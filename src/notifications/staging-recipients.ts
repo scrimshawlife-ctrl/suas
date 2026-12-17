@@ -11,13 +11,13 @@ export type RecipientAllowed = (to: string) => boolean;
 /**
  * A synthetic address (RFC 2606/6761 reserved domains), or a `+tag` address of the configured
  * fixture mailbox (R11.7), never the bare mailbox. With no mailbox configured, only synthetic
- * addresses pass, so nothing real is sent. The STAGING public demo (R16.1, released in SUAS-specs
- * 0.11.0) allows any address.
+ * addresses pass, so nothing real is sent. STAGING early access (R16.1, released in SUAS-specs
+ * 0.11.0; R21.2, SUAS-specs 0.14.0) allows any address.
  */
 export function stagingRecipientAllowed(
   mailbox: string | undefined,
-  publicDemo = false,
+  earlyAccess = false,
 ): RecipientAllowed {
-  if (publicDemo) return () => true;
+  if (earlyAccess) return () => true;
   return (to) => isStagingFixtureAddress(to, mailbox);
 }

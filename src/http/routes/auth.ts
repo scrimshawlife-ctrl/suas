@@ -44,14 +44,9 @@ const issueBody = z.object({
   tenant_id: z.string().uuid().optional(),
   destination: z.string().min(3).max(320),
   method: z.enum([CHALLENGE_METHODS[0], ...CHALLENGE_METHODS.slice(1)] as [string, ...string[]]),
-  demo_acknowledged: z.boolean().optional(),
+  // R21.3 (SUAS-specs 0.14.0): `demo_acknowledged` is deprecated and ignored for one release, so
+  // it is left out here and stripped with any other unknown key; it never causes a 400.
 });
-
-/**
- * R16.3 (released in SUAS-specs 0.11.0): with SUAS_PUBLIC_DEMO on, every address must
- * carry the demo acknowledgement. It is checked before any lookup, so a 400 reveals nothing.
- */
-const demoIssueBody = issueBody.extend({ demo_acknowledged: z.literal(true) });
 
 const verifyBody = z.object({
   tenant_id: z.string().uuid().optional(),
@@ -88,9 +83,7 @@ async function tenantForSignIn(
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   app.post(`${API_PREFIX}/auth/challenges`, async (request, reply) => {
-    const body = (deps.stagingAccess?.publicDemo === true ? demoIssueBody : issueBody).parse(
-      request.body,
-    );
+    const body = issueBody.parse(request.body);
     const { tenantId, allowSignUp } = await tenantForSignIn(
       deps.pool,
       body.destination,

@@ -233,23 +233,23 @@ describe('relay function', () => {
   });
 });
 
-// R16.1 (released in SUAS-specs 0.11.0; owner review on #363): the relay reads its own
-// SUAS_PUBLIC_DEMO and SUAS_ENV, so an API in demo mode cannot open the relay's allowlist alone.
-describe('relay function in public demo mode', () => {
+// R16.1 (released in SUAS-specs 0.11.0; owner review on #363), R21.2 (SUAS-specs 0.14.0): the
+// relay reads its own SUAS_EARLY_ACCESS and SUAS_ENV, so the API alone cannot open its allowlist.
+describe('relay function with early access', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  const relayFromEnv = (demo: string | undefined, suasEnv: string | null = 'STAGING') => {
+  const relayFromEnv = (earlyAccess: string | undefined, suasEnv: string | null = 'STAGING') => {
     vi.stubEnv('SUAS_EMAIL_SECRET_ID', '');
     vi.stubEnv('SUAS_STAGING_FIXTURE_MAILBOX', '');
-    vi.stubEnv('SUAS_PUBLIC_DEMO', demo);
+    vi.stubEnv('SUAS_EARLY_ACCESS', earlyAccess);
     vi.stubEnv('SUAS_ENV', suasEnv ?? undefined);
     return createEmailRelayHandler();
   };
   const refused = { accepted: false, retryable: false, failure_reason: 'recipient_not_allowed' };
 
-  it('allows any address with SUAS_PUBLIC_DEMO=enabled on STAGING and refuses it when unset', async () => {
+  it('allows any address with SUAS_EARLY_ACCESS=enabled on STAGING and refuses it when unset', async () => {
     // Past the allowlist, the unset secret is the next refusal; nothing reaches AWS or Resend.
     expect(await relayFromEnv('enabled')({ ...request, to: FRIEND })).toEqual({
       accepted: false,
@@ -258,7 +258,16 @@ describe('relay function in public demo mode', () => {
     expect(await relayFromEnv(undefined)({ ...request, to: FRIEND })).toEqual(refused);
   });
 
-  it('refuses a non-fixture address with the demo on when SUAS_ENV is not STAGING', async () => {
+  // R21.2 (SUAS-specs 0.14.0): the relay reads its env directly, so it refuses the old names itself.
+  it.each(['SUAS_PUBLIC_DEMO', 'SUAS_PUBLIC_DEMO_DAILY_SIGNUP_CAP'])(
+    'refuses to start with the old setting %s set',
+    (oldName) => {
+      vi.stubEnv(oldName, 'enabled');
+      expect(() => relayFromEnv('enabled')).toThrow(`${oldName} was renamed`);
+    },
+  );
+
+  it('refuses a non-fixture address with early access on when SUAS_ENV is not STAGING', async () => {
     for (const suasEnv of [null, 'PRODUCTION', 'LOCAL']) {
       expect(await relayFromEnv('enabled', suasEnv)({ ...request, to: FRIEND })).toEqual(refused);
     }

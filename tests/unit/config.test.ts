@@ -149,6 +149,25 @@ describe('ENVIRONMENT.md §5 — non-production must not point at production dat
     expect(issues.join('\n')).toContain('must not point at production data resources');
   });
 
+  // R21.1 (SUAS-specs 0.14.0): STAGING holds real early-access data but is still not PRODUCTION,
+  // so the guard keeps covering it: it must never point at a production database.
+  it('refuses a marked database in LOCAL, TEST and early-access STAGING', () => {
+    const url = 'postgresql://u:p@localhost:5432/suas_prod';
+    for (const environment of ['LOCAL', 'TEST', 'STAGING']) {
+      expect(
+        issuesFor(
+          validEnv({
+            SUAS_ENV: environment,
+            SUAS_SESSION_SECRET: STRONG_SECRET,
+            DATABASE_URL: url,
+          }),
+        ).join('\n'),
+      ).toContain(
+        `SUAS_ENV=${environment}. Non-production environments must not point at production data resources`,
+      );
+    }
+  });
+
   it('accepts an unmarked local database', () => {
     expect(productionDataMarkersIn('postgresql://u:p@localhost:5432/suas_local')).toEqual([]);
   });

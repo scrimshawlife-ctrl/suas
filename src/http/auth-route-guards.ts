@@ -1,14 +1,15 @@
 /**
  * Guards on the sign-in routes that no single route owns (R16.2, released in SUAS-specs 0.11.0
  * / owner review on #363): a 404 for percent-encoded auth paths, which could miss the
- * API Gateway route throttle, and the public demo's in-app limit on challenge requests.
+ * API Gateway route throttle, and the early access in-app limit on challenge requests (R21.2,
+ * SUAS-specs 0.14.0).
  */
 
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { PUBLIC_DEMO_ROUTE_WINDOW_SECONDS } from '../auth/constants.js';
+import { EARLY_ACCESS_ROUTE_WINDOW_SECONDS } from '../auth/constants.js';
 import { enforceRateLimit, rateLimitSubject } from '../auth/rate-limit.js';
-import { activePublicDemoLimits, type StagingAccess } from '../auth/staging-access.js';
+import { activeEarlyAccessLimits, type StagingAccess } from '../auth/staging-access.js';
 import { API_PREFIX } from '../release/pins.js';
 import { errorBody } from './error-envelope.js';
 
@@ -64,7 +65,7 @@ export function registerAuthRouteGuards(
   // Global on purpose: D-036 Option C allows no network-signal (per-IP) budget, and the address
   // and account limits still bound each address. A per-caller key needs the owner to change D-036.
   const { pool } = deps;
-  const limits = activePublicDemoLimits(deps.stagingAccess);
+  const limits = activeEarlyAccessLimits(deps.stagingAccess);
   if (limits === undefined || pool === undefined) return;
   const subject = rateLimitSubject(deps.sessionSecret, 'auth.challenge.route', 'global');
   app.addHook('preHandler', async (request) => {
@@ -74,7 +75,7 @@ export function registerAuthRouteGuards(
       {
         bucket: 'auth.challenge.route',
         limit: limits.routeLimitPerMinute,
-        windowSeconds: PUBLIC_DEMO_ROUTE_WINDOW_SECONDS.value,
+        windowSeconds: EARLY_ACCESS_ROUTE_WINDOW_SECONDS.value,
       },
       subject,
     );

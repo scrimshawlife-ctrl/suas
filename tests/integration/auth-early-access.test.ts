@@ -1,7 +1,7 @@
 /**
- * R16.1–R16.3 (released in SUAS-specs 0.11.0; owner review on #363): STAGING public demo
- * sign-up. Anyone may sign up after the acknowledgement, daily caps bound sends without changing
- * the answer (D-056), registered fixture users keep working, and only they reach VA confirmation
+ * R16.1, R16.2 (released in SUAS-specs 0.11.0; owner review on #363), R21.2–R21.3 (SUAS-specs
+ * 0.14.0): STAGING early access sign-up. Anyone may sign up, with no acknowledgement, daily caps
+ * bound sends without changing the answer (D-056), registered fixture users keep working, and only they reach VA confirmation
  * and the licence review.
  */
 
@@ -10,13 +10,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { issueChallenge } from '../../src/auth/challenge.js';
 import {
-  PUBLIC_DEMO_ROUTE_WINDOW_SECONDS,
+  EARLY_ACCESS_ROUTE_WINDOW_SECONDS,
   SIGN_UP_DAILY_WINDOW_SECONDS,
 } from '../../src/auth/constants.js';
 import { rateLimitSubject } from '../../src/auth/rate-limit.js';
 import { RecordingChallengeDelivery } from '../../src/auth/delivery.js';
 import { stagingAccessFromConfig } from '../../src/auth/staging-access.js';
-import type { PublicDemoLimits } from '../../src/config/index.js';
+import type { EarlyAccessLimits } from '../../src/config/index.js';
 import { LICENCE_BODY_LIMIT_BYTES } from '../../src/http/routes/licence-reviews.js';
 import { createServer } from '../../src/http/server.js';
 import { FixtureVeteranConfirmation, VA_NOTICE_V1 } from '../../src/identity/index.js';
@@ -42,7 +42,7 @@ beforeAll(async () => {
       SUAS_ENV: 'STAGING',
       SUAS_MIGRATIONS_MODE: 'apply',
       SUAS_ID_VERIFICATION_MODE: 'disabled',
-      SUAS_PUBLIC_DEMO: 'enabled',
+      SUAS_EARLY_ACCESS: 'enabled',
       SUAS_BROWSER_TENANT_ID: SIGN_UP_TENANT,
       SUAS_STAGING_FIXTURE_REGISTRY: `${SIGN_UP_TENANT}:${FIXTURE_USER}`,
     }),
@@ -60,7 +60,7 @@ afterAll(async () => {
   await app.close();
 });
 
-// The demo counters are shared rows in the TEST database; each test starts from zero.
+// The early access counters are shared rows in the TEST database; each test starts from zero.
 beforeEach(async () => {
   await appPool(app).query(
     `DELETE FROM auth_rate_limits
@@ -87,7 +87,7 @@ function issue(destination: string, extra: Record<string, unknown> = {}) {
 /** issueChallenge as the route calls it, with the configured limits and `limits` over them. */
 function issueWith(
   destination: string,
-  limits: Partial<PublicDemoLimits> = {},
+  limits: Partial<EarlyAccessLimits> = {},
   method: 'EMAIL_OTP' | 'MAGIC_LINK' = 'EMAIL_OTP',
 ) {
   const access = stagingAccessFromConfig(app.config);
@@ -96,7 +96,10 @@ function issueWith(
       pool: appPool(app),
       sessionSecret: TEST_SESSION_SECRET,
       delivery: deliveries(),
-      stagingAccess: { ...access, publicDemoLimits: { ...app.config.publicDemoLimits, ...limits } },
+      stagingAccess: {
+        ...access,
+        earlyAccessLimits: { ...app.config.earlyAccessLimits, ...limits },
+      },
     },
     { tenantId: SIGN_UP_TENANT, destination, method, allowSignUp: true },
   );
@@ -114,13 +117,13 @@ const auditOutcomes = async (destination: string) =>
     )
   ).rows.map((row) => row.payload.outcome);
 
-describe('STAGING public demo sign-up', () => {
+describe('STAGING early access sign-up', () => {
   // The daily caps count in one UTC-day window; each test reaches its cap inside one day.
   beforeEach(() => startInOneWindow(appPool(app), SIGN_UP_DAILY_WINDOW_SECONDS.value));
 
   it('sends a code to a new address and verifying it creates an ACTIVE user', async () => {
     const email = newAddress();
-    const issued = await issue(email, { demo_acknowledged: true });
+    const issued = await issue(email);
     expect(issued.statusCode).toBe(202);
     const code = deliveries().lastFor(email)?.secret ?? '';
     expect(code).not.toBe('');
@@ -140,18 +143,18 @@ describe('STAGING public demo sign-up', () => {
       `SELECT payload FROM audit_events WHERE event_type = 'USER_SELF_SIGNED_UP' AND target_id = $1`,
       [user.rows[0]?.user_id],
     );
-    expect(audit.rows[0]?.payload).toEqual({ method: 'EMAIL_OTP', demo_acknowledged: true });
+    // R21.3 (SUAS-specs 0.14.0): the acknowledgement is no longer recorded.
+    expect(audit.rows[0]?.payload).toEqual({ method: 'EMAIL_OTP' });
   });
 
-  it('answers 400 alike for a known and a new address without the acknowledgement', async () => {
-    const sentBefore = deliveries().delivered().length;
-    const known = await issue(FIXTURE_EMAIL);
-    const unknown = await issue(newAddress(), { demo_acknowledged: false });
-    expect(known.statusCode).toBe(400);
-    expect(unknown.statusCode).toBe(400);
-    expect(known.json()).toEqual(unknown.json());
-    expect(known.json().error.code).toBe('VALIDATION_FAILED');
-    expect(deliveries().delivered().length).toBe(sentBefore);
+  // R21.3 (SUAS-specs 0.14.0): demo_acknowledged is deprecated and ignored, never a 400.
+  it('answers 202 and sends a code with demo_acknowledged absent, false or true', async () => {
+    for (const extra of [{}, { demo_acknowledged: false }, { demo_acknowledged: true }]) {
+      const email = newAddress();
+      expect((await issue(email, extra)).statusCode).toBe(202);
+      expect(deliveries().lastFor(email)).toBeDefined();
+    }
+    expect((await issue(FIXTURE_EMAIL, { demo_acknowledged: false })).statusCode).toBe(202);
   });
 
   // Owner review on #363: only an address with no account counts against the shared cap.
@@ -180,7 +183,7 @@ describe('STAGING public demo sign-up', () => {
     }
     await clearIssueWindow(email);
     const before = deliveries().delivered().length;
-    const sixth = await issue(email, { demo_acknowledged: true });
+    const sixth = await issue(email);
     expect(sixth.statusCode).toBe(202);
     expect(deliveries().delivered().length).toBe(before);
     expect((await auditOutcomes(email)).at(-1)).toBe('ADDRESS_DAILY_CAP_REACHED');
@@ -195,7 +198,7 @@ describe('STAGING public demo sign-up', () => {
         expect((await issueWith(address)).issued).toBe(true);
       }
       await clearIssueWindow(address);
-      return issue(address, { demo_acknowledged: true });
+      return issue(address);
     };
     const fresh = await sixthFor(newAddress());
     const before = deliveries().delivered().length;
@@ -241,7 +244,7 @@ describe('STAGING public demo sign-up', () => {
   // R16.5 and AUTH.md §3 (released in SUAS-specs 0.11.0): every counter holds a keyed digest.
   it('stores the per-address daily counter, and every other counter, without the address', async () => {
     const email = newAddress();
-    expect((await issue(email, { demo_acknowledged: true })).statusCode).toBe(202);
+    expect((await issue(email)).statusCode).toBe(202);
     const daily = await appPool(app).query<{ subject: string }>(
       `SELECT subject FROM auth_rate_limits WHERE bucket = 'auth.challenge.address.daily'`,
     );
@@ -261,7 +264,7 @@ describe('STAGING public demo sign-up', () => {
     const server = createServer({
       config: {
         ...app.config,
-        publicDemoLimits: { ...app.config.publicDemoLimits, addressDailyCap: 1 },
+        earlyAccessLimits: { ...app.config.earlyAccessLimits, addressDailyCap: 1 },
       },
       buildInfo: () => app.buildInfo,
       pool: appPool(app),
@@ -274,7 +277,7 @@ describe('STAGING public demo sign-up', () => {
       server.inject({
         method: 'POST',
         url: `${API_PREFIX}/auth/challenges`,
-        payload: { destination: email, method: 'EMAIL_OTP', demo_acknowledged: true },
+        payload: { destination: email, method: 'EMAIL_OTP' },
       });
     const responses = await Promise.all([post(), post(), post()]);
     await server.close();
@@ -307,14 +310,14 @@ describe('STAGING public demo sign-up', () => {
     ]);
 
     // Over the cap, the same route still answers 202, and a registered fixture user gets a code.
-    expect((await issue(newAddress(), { demo_acknowledged: true })).statusCode).toBe(202);
+    expect((await issue(newAddress())).statusCode).toBe(202);
     const before = deliveries().delivered().length;
     expect((await issueCapped(FIXTURE_EMAIL)).issued).toBe(true);
     expect(deliveries().delivered().length).toBe(before + 1);
   });
 });
 
-describe('STAGING public demo auth route guards', () => {
+describe('STAGING early access auth route guards', () => {
   it('answers 404 to a percent-encoded auth path and sends nothing', async () => {
     const email = newAddress();
     const before = deliveries().delivered().length;
@@ -329,7 +332,7 @@ describe('STAGING public demo auth route guards', () => {
       const response = await app.server.inject({
         method: 'POST',
         url,
-        payload: { destination: email, method: 'EMAIL_OTP', demo_acknowledged: true },
+        payload: { destination: email, method: 'EMAIL_OTP' },
       });
       expect(response.statusCode).toBe(404);
       expect(response.json().error.code).toBe('NOT_FOUND');
@@ -346,7 +349,7 @@ describe('STAGING public demo auth route guards', () => {
       const response = await app.server.inject({
         method: 'POST',
         url,
-        payload: { destination: newAddress(), method: 'EMAIL_OTP', demo_acknowledged: true },
+        payload: { destination: newAddress(), method: 'EMAIL_OTP' },
       });
       expect(response.statusCode).toBe(202);
     }
@@ -356,7 +359,7 @@ describe('STAGING public demo auth route guards', () => {
     const server = createServer({
       config: {
         ...app.config,
-        publicDemoLimits: { ...app.config.publicDemoLimits, routeLimitPerMinute: 1 },
+        earlyAccessLimits: { ...app.config.earlyAccessLimits, routeLimitPerMinute: 1 },
       },
       buildInfo: () => app.buildInfo,
       pool: appPool(app),
@@ -368,9 +371,9 @@ describe('STAGING public demo auth route guards', () => {
       server.inject({
         method: 'POST',
         url: `${API_PREFIX}/auth/challenges`,
-        payload: { destination: newAddress(), method: 'EMAIL_OTP', demo_acknowledged: true },
+        payload: { destination: newAddress(), method: 'EMAIL_OTP' },
       });
-    await startInOneWindow(appPool(app), PUBLIC_DEMO_ROUTE_WINDOW_SECONDS.value);
+    await startInOneWindow(appPool(app), EARLY_ACCESS_ROUTE_WINDOW_SECONDS.value);
     expect((await post()).statusCode).toBe(202);
     const over = await post();
     expect(over.statusCode).toBe(429);
@@ -380,8 +383,8 @@ describe('STAGING public demo auth route guards', () => {
   });
 });
 
-// Owner review on #363: the VA sandbox stays fixture-only in demo mode; self-attestation does not.
-describe('STAGING public demo VA confirmation', () => {
+// Owner review on #363: the VA sandbox stays fixture-only with early access; self-attestation does not.
+describe('STAGING early access VA confirmation', () => {
   const confirm = async (userId: string, dropAccess = false) => {
     const session = await createSession(appPool(app), TEST_SESSION_SECRET, {
       tenantId: SIGN_UP_TENANT,
@@ -519,7 +522,7 @@ describe('STAGING public demo VA confirmation', () => {
 });
 
 // R16.1 (released in SUAS-specs 0.11.0): the licence review is fixture-only like VA confirmation.
-describe('STAGING public demo licence review', () => {
+describe('STAGING early access licence review', () => {
   const LICENCE = `${API_PREFIX}/veterans/me/verification/licence`;
   let server: ReturnType<typeof createServer>;
   const licenceServer = () =>
@@ -630,14 +633,15 @@ describe('STAGING public demo licence review', () => {
   });
 });
 
-// R16.1 (released in SUAS-specs 0.11.0): /app sign-in is off during the STAGING public demo.
-describe('STAGING public demo /app sign-in', () => {
+// R16.1 (released in SUAS-specs 0.11.0), R21.2 (SUAS-specs 0.14.0): /app sign-in is off while
+// STAGING early access is on.
+describe('STAGING early access /app sign-in', () => {
   const FORM = 'application/x-www-form-urlencoded';
-  const serverWith = (publicDemo: boolean) =>
+  const serverWith = (earlyAccess: boolean) =>
     createServer({
       config: {
         ...app.config,
-        publicDemo,
+        earlyAccess,
         browserAuth: { mode: 'email_otp', tenantId: SIGN_UP_TENANT },
       },
       buildInfo: () => app.buildInfo,
@@ -668,13 +672,13 @@ describe('STAGING public demo /app sign-in', () => {
     for (const response of [challenge, verify]) {
       expect(response.statusCode).toBe(503);
       expect(response.headers['content-type']).toContain('text/html');
-      expect(response.body).toContain('Sign in on the web app during the demo.');
+      expect(response.body).toContain('Sign in on the web app.');
     }
     expect(await challengeRows(email)).toBe(0);
     await server.close();
   });
 
-  it('issues a code to a fixture user as before when the demo is off', async () => {
+  it('issues a code to a fixture user as before when early access is off', async () => {
     const server = serverWith(false);
     await appPool(app).query(
       `DELETE FROM auth_rate_limits WHERE bucket = 'auth.challenge.issue' AND subject = $1`,

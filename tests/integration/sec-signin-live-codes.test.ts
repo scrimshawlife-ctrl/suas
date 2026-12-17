@@ -228,7 +228,7 @@ describe('TEST: live codes and the failed-verify budget', () => {
   });
 });
 
-describe('STAGING public demo: a PHONE_OTP issue', () => {
+describe('STAGING early access: a PHONE_OTP issue', () => {
   const tenantId = randomUUID();
   let app: StartedApp;
   const buckets = [
@@ -249,7 +249,7 @@ describe('STAGING public demo: a PHONE_OTP issue', () => {
         SUAS_SMS_MODE: 'sink',
         SUAS_BROWSER_TENANT_ID: tenantId,
         SUAS_STAGING_FIXTURE_REGISTRY: `${tenantId}:${randomUUID()}`,
-        SUAS_PUBLIC_DEMO: 'enabled',
+        SUAS_EARLY_ACCESS: 'enabled',
       }),
       listen: false,
     });
@@ -263,21 +263,21 @@ describe('STAGING public demo: a PHONE_OTP issue', () => {
     await appPool(app).query('DELETE FROM auth_rate_limits WHERE bucket = ANY($1)', [buckets]);
   });
 
-  const demoIssue = (destination: string, method = 'EMAIL_OTP') =>
-    post(app, CHALLENGES, { destination, method, demo_acknowledged: true });
+  const earlyAccessIssue = (destination: string, method = 'EMAIL_OTP') =>
+    post(app, CHALLENGES, { destination, method });
 
   it('does not void the emailed code', async () => {
     const person = fresh('fx5-demo');
-    expect((await demoIssue(person)).statusCode).toBe(202);
+    expect((await earlyAccessIssue(person)).statusCode).toBe(202);
     // Sign-up first, so the address is known; then a second code for sign-in.
     expect(
       (await post(app, VERIFY, { destination: person, code: lastCode(app, person) })).statusCode,
     ).toBe(201);
     await appPool(app).query('DELETE FROM auth_rate_limits WHERE bucket = ANY($1)', [buckets]);
-    expect((await demoIssue(person)).statusCode).toBe(202);
+    expect((await earlyAccessIssue(person)).statusCode).toBe(202);
     const emailed = lastCode(app, person);
 
-    expect((await demoIssue(person, 'PHONE_OTP')).statusCode).toBe(202);
+    expect((await earlyAccessIssue(person, 'PHONE_OTP')).statusCode).toBe(202);
     expect((await post(app, VERIFY, { destination: person, code: emailed })).statusCode).toBe(201);
   });
 });

@@ -18,6 +18,7 @@ import {
   toRelayResponse,
   type EmailRelayResponse,
 } from '../notifications/email-relay.js';
+import { renamedSettingIssues } from '../config/schema.js';
 import { createResendEmailChannel, type FetchTransport } from '../notifications/resend-email.js';
 import {
   stagingRecipientAllowed,
@@ -32,21 +33,24 @@ export interface EmailRelayDeps {
   readonly fromAddress: string | undefined;
   /**
    * The STAGING last-hop allowlist, checked again here (r263 F2, #306). The relay reads its own
-   * SUAS_PUBLIC_DEMO and SUAS_ENV (R16.1, released in SUAS-specs 0.11.0 / owner review on #363):
-   * only both, demo on and STAGING, open it, so an API in demo mode cannot open it alone.
+   * SUAS_EARLY_ACCESS (R21.2, SUAS-specs 0.14.0) and SUAS_ENV (R16.1 / owner review on #363):
+   * only both, early access on and STAGING, open it, so the API alone cannot open it.
    */
   readonly allowRecipient: RecipientAllowed;
   readonly transport?: FetchTransport;
 }
 
 function defaultDeps(): EmailRelayDeps {
+  // R21.2 (SUAS-specs 0.14.0): no alias. The relay skips loadConfig, so it refuses old names here.
+  const renamed = renamedSettingIssues(process.env);
+  if (renamed.length > 0) throw new Error(renamed.join(' '));
   const secretId = process.env.SUAS_EMAIL_SECRET_ID;
   const mailbox = process.env.SUAS_STAGING_FIXTURE_MAILBOX?.trim().toLowerCase();
   const client = new SecretsManagerClient({});
   return {
     allowRecipient: stagingRecipientAllowed(
       mailbox === '' ? undefined : mailbox,
-      process.env.SUAS_PUBLIC_DEMO === 'enabled' && process.env.SUAS_ENV === 'STAGING',
+      process.env.SUAS_EARLY_ACCESS === 'enabled' && process.env.SUAS_ENV === 'STAGING',
     ),
     fromAddress: process.env.SUAS_EMAIL_FROM,
     readSecret: async () => {
