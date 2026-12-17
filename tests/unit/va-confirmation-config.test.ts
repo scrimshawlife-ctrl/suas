@@ -11,6 +11,7 @@ import {
   VA_CONFIRMATION_SANDBOX_BASE_URL,
 } from '../../src/identity/va-confirmation.js';
 import { startApp } from '../../src/app.js';
+import { principalListed } from '../../src/auth/staging-access.js';
 import { TEST_FINGERPRINT_KEY, TEST_FINGERPRINT_KEY_ID, validEnv } from '../helpers/env.js';
 import { approvedVaProjection } from '../helpers/va-projection.js';
 
@@ -345,6 +346,28 @@ describe('VA confirmation config', () => {
       expect(issuesFor(production({ SUAS_VA_PRODUCTION_ALLOWLIST: many }))).toContain(
         'SUAS_VA_PRODUCTION_ALLOWLIST must contain at most 50 principals.',
       );
+    });
+
+    // Review of #408 (MEDIUM): ids are uuid columns, which Postgres prints in lower case, so a
+    // mixed-case or repeated entry names the same one account; an empty list refuses to start.
+    it('reads mixed-case and repeated allowlist entries as one account, and needs a list to start', async () => {
+      const account = {
+        tenantId: 'aaaaaaaa-0000-4000-8000-00000000000b',
+        userId: 'cccccccc-1111-4111-8111-11111111111d',
+      };
+      const entry = `${account.tenantId}:${account.userId}`;
+      const allowlist = loadConfig(
+        production({ SUAS_VA_PRODUCTION_ALLOWLIST: `${entry.toUpperCase()}, ${entry},${entry}` }),
+      ).vaConfirmation.productionAllowlist;
+      // Repeats of the same text collapse; a case variant stays a second, identical entry.
+      expect(allowlist).toEqual([account, account]);
+      expect(principalListed(allowlist, account)).toBe(true);
+      expect(
+        principalListed(allowlist, { ...account, userId: '11111111-1111-4111-8111-111111111112' }),
+      ).toBe(false);
+      await expect(
+        startApp({ env: production({ SUAS_VA_PRODUCTION_ALLOWLIST: '' }), listen: false }),
+      ).rejects.toThrow(/SUAS_VA_PRODUCTION_ALLOWLIST/);
     });
 
     it('needs exactly the production base URL and the relay, with no key on the API', () => {

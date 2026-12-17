@@ -12,7 +12,7 @@ import {
   CHALLENGE_VERIFY_WINDOW_SECONDS,
   pruneRateLimits,
 } from '../auth/index.js';
-import { stagingAccessFromConfig } from '../auth/staging-access.js';
+import { runChallengeHousekeeping } from '../auth/challenge-housekeeping.js';
 import {
   INVITE_LIMIT_PER_VETERAN,
   INVITE_LIMIT_PER_ADDRESS,
@@ -40,7 +40,6 @@ import { INTAKE_TURN_RATE_LIMIT } from '../intake/limits.js';
 import { createChannelRegistry, deliverQueuedInApp } from '../notifications/index.js';
 import { claimDueWork, markFollowUpDue } from '../settlement/index.js';
 import { abandonStaleCheckIns, requeueUnsettledCheckIns } from '../signals/index.js';
-import { scrubDemoAccounts } from '../staging/demo-retention.js';
 import { createObjectStoragePort } from '../storage/index.js';
 import {
   claimDueJobs,
@@ -233,21 +232,19 @@ const SWEEPS: readonly Sweep[] = [
       if (expired > 0) log({ msg: 'licence_reviews_expired', count: expired });
     },
   },
-  // R16.5(b) (released in SUAS-specs 0.11.0): STAGING demo accounts are scrubbed and
-  // soft-deleted. Counts only: an address never reaches the log.
+  // R21.4 (SUAS-specs 0.14.0): the account sweep is retired; its sign-in housekeeping stays, on
+  // STAGING as before. Counts only: an address never reaches the log.
   {
-    name: 'staging_demo_retention',
+    name: 'auth_challenge_housekeeping',
     run: async (pool, config) => {
       if (config.environment !== 'STAGING') return;
-      const access = stagingAccessFromConfig(config);
-      // R16.5(b) (contributor's call, D-065): without a registry no account is scrubbed; say so
-      // once per pass so an unset registry is visible. The orphan cleanup still runs.
-      if (access.fixturePrincipals.length === 0) {
-        log({ msg: 'staging_demo_retention_skipped', reason: 'empty_fixture_registry' });
-      }
-      const { scrubbed, challengesDeleted } = await scrubDemoAccounts(pool, { access });
-      if (scrubbed > 0 || challengesDeleted > 0) {
-        log({ msg: 'staging_demo_retention', scrubbed, challenges_deleted: challengesDeleted });
+      const { challengesDeleted, rateLimitWindowsDeleted } = await runChallengeHousekeeping(pool);
+      if (challengesDeleted > 0 || rateLimitWindowsDeleted > 0) {
+        log({
+          msg: 'auth_challenge_housekeeping',
+          challenges_deleted: challengesDeleted,
+          rate_limit_windows_deleted: rateLimitWindowsDeleted,
+        });
       }
     },
   },

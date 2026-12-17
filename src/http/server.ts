@@ -51,6 +51,7 @@ import { registerFollowUpRoutes } from './routes/follow-ups.js';
 import { registerIntakeRoutes } from './routes/intake.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerLicenceReviewRoutes } from './routes/licence-reviews.js';
+import { registerMeRoutes } from './routes/me.js';
 import { registerResourceRoutes } from './routes/resources.js';
 import { registerAdminLicenceReviewRoutes } from './routes/admin-licence-reviews.js';
 import { registerAdminResourceDraftRoutes } from './routes/admin-resource-drafts.js';
@@ -296,7 +297,8 @@ function registerErrorHandlers(app: FastifyInstance): void {
     const domain = asDomainError(error);
     const status = domain?.httpStatus ?? error.statusCode ?? 500;
 
-    if (status === 429 && domain?.retryAfterSeconds !== undefined) {
+    // 429 limits, and a 409 that waits on one (R21.4 account deletion), say when to retry.
+    if (domain?.retryAfterSeconds !== undefined) {
       void reply.header('retry-after', String(domain.retryAfterSeconds));
     }
 
@@ -460,8 +462,9 @@ export function catalogExtractionPort(
 }
 
 /**
- * Check-ins, cases, Resources, Veteran verification and consents. The admin licence-review
- * routes also register here, after the Veteran's own, to keep the original registration order.
+ * Check-ins, cases, Resources, Veteran verification, consents and the user's own account (`/me`).
+ * The admin licence-review routes also register here, after the Veteran's own, to keep the
+ * original registration order.
  */
 function registerVeteranArea(app: FastifyInstance, { deps, pool }: SignedInArea): void {
   registerCheckInRoutes(app, {
@@ -510,6 +513,11 @@ function registerVeteranArea(app: FastifyInstance, { deps, pool }: SignedInArea)
   });
 
   registerConsentRoutes(app, {
+    pool,
+    sessionSecret: deps.config.sessionSecret,
+  });
+
+  registerMeRoutes(app, {
     pool,
     sessionSecret: deps.config.sessionSecret,
   });

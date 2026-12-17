@@ -679,6 +679,29 @@ describe('Check-In HTML copy stays honest', () => {
     expect(completed.detail.toLowerCase()).not.toContain('suicid');
   });
 
+  // R21.9 (SUAS-specs 0.14.0): early-access STAGING runs Support Signal disabled, and its copy
+  // says "not available yet" without environment or fixture framing.
+  it('says Support Signal is not available yet when disabled, with no fixture framing', () => {
+    const result = presentCheckInResult({
+      status: 'COMPLETED',
+      supportSignalMode: 'disabled',
+      supportCaseOpened: false,
+    }).detail;
+    const start = renderCheckInStart({ shell: checkInShell, supportSignalMode: 'disabled' });
+    const home = renderVeteranHome({
+      shell,
+      categories: CATEGORY_CARDS,
+      checkInLink: { href: '/app/check-ins', label: 'Start a Check-In' },
+    });
+    for (const copy of [result, start]) expect(copy).toContain('not available yet');
+    for (const copy of [result, start, home]) {
+      expect(copy).toContain('not a clinical score');
+      expect(copy).not.toContain('in this environment');
+      expect(copy.toLowerCase()).not.toContain('fixture');
+    }
+    expect(result).toContain('not a diagnosis');
+  });
+
   it('mentions a Support Case only when RED opened one', () => {
     const red = presentCheckInResult({
       status: 'COMPLETED',

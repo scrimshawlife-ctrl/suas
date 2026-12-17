@@ -15,6 +15,9 @@
  * `{"action": "publish-check-in-questionnaire"}` publishes the released `qv-001` on STAGING
  * (src/staging/check-in-questionnaire.ts), which has no administrator to publish it.
  *
+ * `{"action": "retire-staging-fixtures", "fixture_registry": "..."}` removes those fixtures again
+ * (R21.5, SUAS-specs 0.14.0; src/staging/retire-fixtures.ts) before early access.
+ *
  * R21.9(b) (SUAS-specs 0.14.0): with SUAS_APP_DATABASE_SECRET_ID set, each migrate run then ensures
  * the `suas_app` role the API and job worker connect as, with that secret's password.
  */
@@ -30,13 +33,19 @@ import {
   type CheckInQuestionnaireResult,
 } from '../staging/check-in-questionnaire.js';
 import { seedStagingFixtures, type StagingFixtureSeedResult } from '../staging/fixture-seed.js';
+import {
+  retireStagingFixtures,
+  type RetireStagingFixturesResult,
+} from '../staging/retire-fixtures.js';
 import { readDatabaseCredentials, runtimeConfigSource } from './runtime-secrets.js';
 
 export interface MigrateLambdaEvent {
-  /** `migrate` (the default), `seed-staging-fixtures` or `publish-check-in-questionnaire`. */
+  /** `migrate` (the default) or one of the STAGING actions in `ACTIONS`. */
   readonly action?: string;
   /** Seed only: `[{ "user_id": "<registry user id>", "email": "<synthetic address>" }]`. */
   readonly fixtures?: unknown;
+  /** Retire only: `"<tenant-id>:<user-id>,..."`, in place of SUAS_STAGING_FIXTURE_REGISTRY. */
+  readonly fixture_registry?: unknown;
 }
 
 export interface MigrateLambdaResult {
@@ -60,7 +69,17 @@ export interface QuestionnaireLambdaResult extends CheckInQuestionnaireResult {
   readonly environment: string;
 }
 
-const ACTIONS = ['migrate', 'seed-staging-fixtures', 'publish-check-in-questionnaire'] as const;
+export interface RetireLambdaResult extends RetireStagingFixturesResult {
+  readonly action: 'retire-staging-fixtures';
+  readonly environment: string;
+}
+
+const ACTIONS = [
+  'migrate',
+  'seed-staging-fixtures',
+  'publish-check-in-questionnaire',
+  'retire-staging-fixtures',
+] as const;
 
 /** Ensures the app role from its secret, read with the shared client; it must hold that login. */
 async function ensureAppRoleFromSecret(pool: Pool, source: ConfigSource): Promise<string | null> {
@@ -76,7 +95,9 @@ async function ensureAppRoleFromSecret(pool: Pool, source: ConfigSource): Promis
 
 export async function handler(
   event: MigrateLambdaEvent = {},
-): Promise<MigrateLambdaResult | SeedLambdaResult | QuestionnaireLambdaResult> {
+): Promise<
+  MigrateLambdaResult | SeedLambdaResult | QuestionnaireLambdaResult | RetireLambdaResult
+> {
   const action = event.action ?? 'migrate';
   if (!(ACTIONS as readonly string[]).includes(action)) {
     throw new Error(`Unknown action. Use ${ACTIONS.map((a) => `"${a}"`).join(', ')}.`);
@@ -92,6 +113,10 @@ export async function handler(
     if (action === 'publish-check-in-questionnaire') {
       const published = await publishStagingCheckInQuestionnaire(pool, config);
       return { action, environment: config.environment, ...published };
+    }
+    if (action === 'retire-staging-fixtures') {
+      const retired = await retireStagingFixtures(pool, config, event.fixture_registry);
+      return { action, environment: config.environment, ...retired };
     }
     const result = await runMigrations(pool, {
       mode: 'apply',

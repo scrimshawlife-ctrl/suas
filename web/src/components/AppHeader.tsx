@@ -1,7 +1,6 @@
 import { Link } from 'react-router';
 import { cn } from '../lib/cn';
 import { AvatarMenu } from './AvatarMenu';
-import { EnvChip } from './EnvChip';
 import { ChatIcon, HomeIcon } from './icons';
 import { Logo } from './Logo';
 import { ModeSwitch, type Mode } from './ModeSwitch';
@@ -82,7 +81,6 @@ function AppHeader({
             ) : null}
           </Link>
         </nav>
-        <EnvChip className="max-sm:hidden" />
         <ModeSwitch
           mode={mode}
           tone={harbor ? 'harbor' : 'light'}

@@ -69,7 +69,7 @@ function CreateForm() {
         />
         <TextArea
           label="Template text"
-          helper="What a person agrees to. On staging, say that it is a synthetic test template."
+          helper="What a person agrees to. Have counsel review the wording before publishing."
           rows={8}
           maxLength={MAX_BODY}
           value={body}

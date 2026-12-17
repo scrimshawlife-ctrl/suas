@@ -115,7 +115,7 @@ export const LICENCE_HEADINGS: Readonly<Record<Exclude<LicenceView, 'not_offered
   reader_down: 'Our licence reader is down',
   unreadable: "We couldn't read those photos",
   photos_lost: 'Please send your photos again',
-  not_synthetic: 'This version only reads sample licences',
+  not_synthetic: "We couldn't read this licence",
   awaiting: 'A SUAS admin will check your licence',
   approved: "You're confirmed",
   declined: "We couldn't confirm your Veteran status from your licence",

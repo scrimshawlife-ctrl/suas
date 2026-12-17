@@ -171,6 +171,12 @@ export class VeteranConfirmationRevokedError extends Error {
   }
 }
 
+/*
+ * Lock order P(person) -> U(user row) -> T(tenant): begin P, U FOR SHARE, T (production only);
+ * settle, self-attest P; rename P, U FOR UPDATE; deletion, licence submit U after their own keys.
+ * No path takes P after U and only begin takes T: no cycle (stress test under "lock order").
+ */
+
 /** Serializes one person's confirmation writes; held only inside short transactions. */
 const lockPerson = (tx: Queryable, tenantId: string, userId: string) =>
   tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`va-confirmation:${tenantId}:${userId}`]);
@@ -286,12 +292,18 @@ async function assertProductionAllowed(
 ): Promise<{ identity: KeyedHash; account: KeyedHash | undefined }> {
   assertNameStillMatches(user, input.projection);
   await assertAccountDailyCap(tx, input, limits.accountDailyCap);
+  // R21.13 (SUAS-specs 0.14.0): accounts sharing an email's identity budget hold different person
+  // locks but one tenant, so the budget is counted under the tenant lock too.
+  await lockTenantBudget(tx, input.tenantId);
   const email = user.email === null ? undefined : canonicalAddressSubject(user.email);
   await assertIdentityBudget(tx, keyring, input, email);
   await assertTenantDailyCap(tx, input.tenantId, limits);
   return {
     identity: identityHash(keyring, input.projection),
-    account: email === undefined ? undefined : fingerprint(keyring, VA_ACCOUNT_HASH_LABEL, email),
+    account:
+      email === undefined
+        ? undefined
+        : fingerprint(keyring, VA_ACCOUNT_HASH_LABEL, accountHashValue(input.tenantId, email)),
   };
 }
 
@@ -334,7 +346,11 @@ async function assertIdentityBudget(
   const accountHashes =
     email === undefined
       ? []
-      : fingerprintCandidates(keyring, VA_ACCOUNT_HASH_LABEL, email).map((c) => c.hash);
+      : fingerprintCandidates(
+          keyring,
+          VA_ACCOUNT_HASH_LABEL,
+          accountHashValue(input.tenantId, email),
+        ).map((c) => c.hash);
   const queried = await tx.query<{ query_identity_hash: string }>(
     `SELECT DISTINCT query_identity_hash FROM veteran_verifications
       WHERE tenant_id = $1 AND provider_environment = 'PRODUCTION'
@@ -349,12 +365,15 @@ async function assertIdentityBudget(
   }
 }
 
-/** The tenant's daily budget, counted under a tenant lock; warns at 80% and at the cap. */
-async function assertTenantDailyCap(tx: Queryable, tenantId: string, limits: VaProductionLimits) {
-  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
+/** Serializes a tenant's production attempts; held to commit, so each count sees the last write. */
+const lockTenantBudget = (tx: Queryable, tenantId: string) =>
+  tx.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
     'va-production-cap',
     tenantId,
   ]);
+
+/** The tenant's daily budget, counted under the tenant lock; warns at 80% and at the cap. */
+async function assertTenantDailyCap(tx: Queryable, tenantId: string, limits: VaProductionLimits) {
   const tenant = await tx.query<{ calls: number }>(
     `SELECT count(*)::int AS calls FROM veteran_verifications
       WHERE tenant_id = $1 AND method = 'VA_VETERAN_STATUS' AND provider_environment = 'PRODUCTION'
@@ -438,6 +457,14 @@ export interface VaProductionLimits {
 
 /** HMAC label of the account email that keys the lifetime identity budget (migration 0029). */
 const VA_ACCOUNT_HASH_LABEL = 'suas/va-account/v1';
+
+/**
+ * The value under the account hash: the tenant id with the canonical email (review of #408), so one
+ * email in two tenants stores unlinkable hashes. The budget is per tenant (R21.13 (b)), so nothing
+ * within a tenant changes. Nothing under this label is deployed, so no stored hash needs the old form.
+ */
+const accountHashValue = (tenantId: string, email: string) =>
+  canonicalize({ tenant_id: tenantId, email });
 
 /** Distinct identities (name and birth date) one account may ever send to VA production. */
 const VA_PRODUCTION_MAX_IDENTITIES = 2;

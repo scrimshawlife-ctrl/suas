@@ -10,7 +10,6 @@ import { CodeInput } from '../components/CodeInput';
 import { CrisisPanel } from '../components/CrisisPanel';
 import { CrisisStrip } from '../components/CrisisStrip';
 import { Dialog } from '../components/Dialog';
-import { EnvChip } from '../components/EnvChip';
 import { FieldShell } from '../components/FieldShell';
 import { Footer } from '../components/Footer';
 import {
@@ -292,7 +291,6 @@ export default function ComponentGallery() {
               <StatusChip kind="off">Cancelled</StatusChip>
               <StatusChip kind="stale">Verified Jul 2</StatusChip>
               <StatusChip kind="off">Coming soon</StatusChip>
-              <EnvChip label="Synthetic demo data" />
             </Row>
             <Cap>
               Brand neutrals and Service Blue only. Each chip carries words and a shape. A later

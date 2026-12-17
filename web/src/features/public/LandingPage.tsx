@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useSessionToken } from '../../api/token-store';
 import { Page } from '../../components/Page';
 import { ArrowRightIcon } from '../../components/icons';
@@ -46,12 +46,31 @@ function Choice({ to, title, body, cta, tone }: ChoiceProps) {
   );
 }
 
+/** Navigation state the landing page reads after the delete flow ends the session (R21.4). */
+export interface LandingState {
+  /** `deleted` only after a 204; `signed-out` when a 401 left the outcome unknown. */
+  sessionEnded?: 'deleted' | 'signed-out';
+}
+
+const SESSION_ENDED = {
+  deleted: 'Your account is deleted. You are signed out.',
+  'signed-out':
+    'You are signed out. If you just deleted your account, it is gone. Otherwise, sign in again.',
+} as const;
+
 /** Landing (Main board). Signed-in visitors see the same page with the cards going to their homes. */
 export default function LandingPage() {
   const signedIn = useSessionToken() !== null;
+  const ended = (useLocation().state as LandingState | null)?.sessionEnded;
   return (
     <Page className="gap-14 pt-18 pb-20 max-sm:pt-10">
       <title>SUAS · Veterans helping veterans</title>
+      {ended !== undefined ? (
+        // RouteFocus moves focus here on arrival, so a screen reader reads the notice.
+        <p role="status" data-route-focus className="font-bold">
+          {SESSION_ENDED[ended]}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-10">
         <div className="flex max-w-[760px] flex-[1_1_520px] flex-col gap-5">
           <h1 className="heading max-w-[11ch] [overflow-wrap:anywhere] text-96 leading-[0.98] tracking-[-0.025em] max-sm:text-60">

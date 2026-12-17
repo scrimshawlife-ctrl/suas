@@ -17,7 +17,7 @@ test('the overview shows what this build reports, and every sidebar control goes
   const page = await elevatedAdmin(browser, request);
   await expect(page).toHaveTitle('Overview · SUAS Admin');
   await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
-  await expect(page.getByText('Scope: Local synthetic data.')).toBeVisible();
+  await expect(page.getByText('Scope: Local development.')).toBeVisible();
 
   // Capabilities: rows match what build-info reports for this stack.
   const token = await page.evaluate(() => sessionStorage.getItem('suas.session'));

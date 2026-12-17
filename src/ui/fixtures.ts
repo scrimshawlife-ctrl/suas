@@ -311,7 +311,7 @@ export const VISUAL_FIXTURES: readonly VisualFixture[] = [
           },
         ],
         blockingDecisions: ['D-017 Production transportation adapter'],
-        readiness: 'SPEC-017 implementation. Not authorized for pilot or production operation.',
+        readiness: 'Not a production release. Not authorized for pilot or production operation.',
       }),
     { viewport: 'DESKTOP' },
   ),

@@ -77,30 +77,20 @@ describe('Sign in', () => {
   });
 });
 
-// R16.3 (released in SUAS-specs 0.11.0): the public demo acknowledgement at sign-in.
-describe('Sign in on the public demo', () => {
-  beforeEach(() => {
-    vi.stubEnv('VITE_SUAS_PUBLIC_DEMO', 'enabled');
-    return () => vi.unstubAllEnvs();
-  });
-
-  it('asks for the acknowledgement before calling the API', async () => {
-    renderAt('/sign-in');
-    await userEvent.type(screen.getByLabelText('Email address'), 'marcus@example.invalid');
-    await userEvent.click(screen.getByRole('button', { name: 'Send sign-in code' }));
-    expect(screen.getByText('Tick the box to continue.')).toBeInTheDocument();
-    expect(client.POST).not.toHaveBeenCalled();
-    expect(screen.getByRole('checkbox', { name: /I understand this is a demo/ })).toHaveFocus();
-  });
-
-  it('sends demo_acknowledged once the box is ticked', async () => {
+// R21.3 (SUAS-specs 0.14.0): a passive Terms and Privacy line replaces the R16.3 checkbox.
+describe('Sign in terms line', () => {
+  it('links the Terms and the Privacy Notice and sends no acknowledgement', async () => {
     client.POST.mockResolvedValue({ data: { status: 'accepted' } });
     renderAt('/sign-in');
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+    expect(screen.getByRole('link', { name: 'Privacy Notice' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
     await userEvent.type(screen.getByLabelText('Email address'), 'marcus@example.invalid');
-    await userEvent.click(screen.getByRole('checkbox', { name: /I understand this is a demo/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Send sign-in code' }));
     expect(client.POST).toHaveBeenCalledWith('/api/v0/auth/challenges', {
-      body: { destination: 'marcus@example.invalid', method: 'EMAIL_OTP', demo_acknowledged: true },
+      body: { destination: 'marcus@example.invalid', method: 'EMAIL_OTP' },
     });
   });
 });
