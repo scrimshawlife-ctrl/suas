@@ -86,7 +86,8 @@ renames it early access: `SUAS_EARLY_ACCESS` and the `SUAS_EARLY_ACCESS_*` caps 
 order (SUAS-specs #113) stands; only the owner lifts it.
 
 - Turn it on with `cdk deploy Suas-Staging-Backend -c earlyAccess=true`, and build the web app with
-  `VITE_SUAS_EARLY_ACCESS=enabled`. Deploying without the context turns it off again. The old `publicDemo`,
+  `VITE_SUAS_EARLY_ACCESS=enabled` (noindex and `robots.txt` only; a build with the retired
+  `VITE_SUAS_PUBLIC_DEMO` set fails). Deploying without the context turns it off again. The old `publicDemo`,
   `publicDemoThrottleRate` and `publicDemoThrottleBurst` context keys fail synth, naming the new key (R21.2).
 - Fixtures are retired on early access (R21.5): the stack passes no `SUAS_STAGING_FIXTURE_REGISTRY` or
   `SUAS_STAGING_FIXTURE_MAILBOX` and does not read `/suas/staging/fixture-registry` or

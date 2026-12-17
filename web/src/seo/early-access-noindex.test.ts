@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ROBOTS_TXT, buildEnv, isEarlyAccessBuild, noindex, withNoindexMeta } from './demo-noindex';
+import {
+  ROBOTS_TXT,
+  buildEnv,
+  isEarlyAccessBuild,
+  noindex,
+  withNoindexMeta,
+} from './early-access-noindex';
 
 const HTML =
   '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8" />\n    <title>SUAS</title>\n  </head>\n  <body></body>\n</html>\n';

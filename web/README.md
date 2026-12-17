@@ -43,7 +43,9 @@ Safety copy: `SUAS_SAFETY_COPY_MODE=approved` makes the API serve the released c
 
 Fonts are self-hosted through `@fontsource/public-sans` (600, 700) and `@fontsource/atkinson-hyperlegible` (400, 400 italic, 700), so the app makes no third-party requests and works under a strict CSP.
 
-Optional env: `VITE_SUAS_ENV_LABEL` (shows the EnvChip, for example "Synthetic demo data"), `VITE_SUAS_API_BASE_URL` (API origin when not same-origin), `VITE_SUAS_PUBLIC_DEMO=enabled` (the sign-in acknowledgement, matching the API's `SUAS_PUBLIC_DEMO`, and a noindex build; R16.3, released in SUAS-specs 0.11.0; the R16.4 demo banner is retired under R20.1 (D-074), released in SUAS-specs 0.13.0), `SUAS_API_PORT` (dev proxy target).
+Optional env: `VITE_SUAS_API_BASE_URL` (API origin when not same-origin), `VITE_SUAS_EARLY_ACCESS=enabled` (a noindex build with a `robots.txt` of `Disallow: /`, set with the API's `SUAS_EARLY_ACCESS`; R21.2, SUAS-specs 0.14.0), `SUAS_API_PORT` (dev proxy target). The build fails if the retired `VITE_SUAS_PUBLIC_DEMO` is set; the environment chip and its `VITE_SUAS_ENV_LABEL` are gone (R21.2).
+
+`/privacy` and `/terms` render the draft privacy notice and terms of use (R21.8) from `src/features/legal/`. The operator sets `OPERATOR_NAME`, `CONTACT_EMAIL` and `LAST_UPDATED` in `src/features/legal/legal-identity.ts` before a deploy; with no contact email the pages name no contact channel and point to Settings → Delete account.
 
 `/dev/components` is the component gallery. It exists in dev builds only.
 
@@ -53,7 +55,7 @@ Optional env: `VITE_SUAS_ENV_LABEL` (shows the EnvChip, for example "Synthetic d
 src/api/        client, token store, ApiError, query keys, idempotency, shared hooks
 src/app/        router, route guards, layouts (chrome), mode store, paths, query client
 src/components/ shared components, one file each (see the gallery)
-src/features/   <area>/<Screen>Page.tsx: public, verify, request, support, serve, chat, licence, admin
+src/features/   <area>/<Screen>Page.tsx: public, verify, request, support, serve, chat, licence, legal, admin
 src/lib/        small framework-free helpers (class names, single-flight, unique-by)
 src/dev/        component gallery
 src/test/       Vitest setup
