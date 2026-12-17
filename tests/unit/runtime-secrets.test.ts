@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationError } from '../../src/config/index.js';
 import { readRuntimeSecrets, type SecretReader } from '../../src/aws/runtime-secrets.js';
+import { validEnv } from '../helpers/env.js';
 
 const SESSION = 's'.repeat(64);
 const DB_LOGIN = JSON.stringify({ username: 'suas_app', password: 'p@ss:w/rd%' });
@@ -99,7 +100,9 @@ describe('readRuntimeSecrets', () => {
 
 describe('runtimeConfigSource', () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.doUnmock('@aws-sdk/client-secrets-manager');
+    vi.doUnmock('../../src/db/index.js');
     vi.resetModules();
   });
 
@@ -149,6 +152,58 @@ describe('runtimeConfigSource', () => {
     ).resolves.toMatchObject({ SUAS_SESSION_SECRET: 'bbbb'.repeat(16) });
     expect(send).toHaveBeenCalledTimes(2);
   });
+
+  // R21.15 (d): the one-zone Secrets Manager endpoint is down. A cold start fails closed with
+  // only the id variable named and never falls back to the bare DATABASE_URL; a warm container
+  // keeps what it already read.
+  it('fails a cold start closed while the endpoint is unreachable, and keeps a warm container', async () => {
+    const unreachable = Object.assign(new Error('connect ETIMEDOUT 10.0.0.9:443'), {
+      name: 'TimeoutError',
+    });
+    const send = vi.fn().mockRejectedValue(unreachable);
+    const { runtimeConfigSource } = await withMockedClient(send);
+    const error = await runtimeConfigSource(AWS_ENV).catch((e: unknown) => e as Error);
+    // The module is reloaded per test, so its ConfigurationError is another class instance.
+    expect(error.name).toBe('ConfigurationError');
+    const message = String(error.message);
+    expect(message).toMatch(/SUAS_\w+_SECRET_ID: the secret could not be read \(TimeoutError\)/);
+    expect(message).not.toContain('10.0.0.9');
+
+    const values: Record<string, string> = {
+      'arn:session': SESSION,
+      'arn:fingerprint': 'f'.repeat(64),
+      'arn:scry': 't'.repeat(64),
+      'arn:db': DB_LOGIN,
+    };
+    send.mockImplementation((command: { input: { SecretId: string } }) =>
+      Promise.resolve({ SecretString: values[command.input.SecretId] }),
+    );
+    const warm = await runtimeConfigSource(AWS_ENV);
+    const reads = send.mock.calls.length;
+    send.mockRejectedValue(unreachable);
+    await expect(runtimeConfigSource(AWS_ENV)).resolves.toEqual(warm);
+    expect(send).toHaveBeenCalledTimes(reads);
+  });
+
+  // The handler path, not only the loader. Importing its module graph afresh is slow under load.
+  it('stops the job worker before it builds a pool when its secrets cannot be read', async () => {
+    const createPool = vi.fn();
+    vi.doMock('../../src/db/index.js', () => ({ createPool }));
+    await withMockedClient(() =>
+      Promise.reject(Object.assign(new Error('unreachable'), { name: 'TimeoutError' })),
+    );
+    const { handler } = await import('../../src/aws/job-worker-lambda.js');
+    // Only the secret ids: the plain values the suite's setup may export are cleared.
+    for (const [name, value] of Object.entries(validEnv(AWS_ENV))) vi.stubEnv(name, value);
+    for (const name of ['SUAS_SESSION_SECRET', 'SUAS_FINGERPRINT_KEY', 'SUAS_SCRY_API_TOKEN']) {
+      vi.stubEnv(name, undefined);
+    }
+    await expect(handler({})).rejects.toMatchObject({
+      name: 'ConfigurationError',
+      message: expect.stringContaining('the secret could not be read (TimeoutError)'),
+    });
+    expect(createPool).not.toHaveBeenCalled();
+  }, 90_000);
 
   // A down endpoint must fail the cold start quickly, not hang until the function times out.
   it('bounds each read with short connect and request timeouts and one retry', async () => {

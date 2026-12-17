@@ -76,7 +76,7 @@ const WEB_ADAPTER_LAYER_PUBLISHER = '753240598075';
 const LICENCE_REVIEWS_PREFIX = 'licence-reviews/';
 /**
  * Stored beside every keyed hash (VA_CONFIRMATION_FLOW.md §2.1). Change it whenever the key
- * changes, and move the old pair to the `_PREVIOUS` variables.
+ * changes; rotation follows docs/runbooks/early-access-operations.md §4 (R21.12: no plain keys).
  */
 const FINGERPRINT_KEY_ID = 'staging-1';
 // R14.1 (SUAS-specs #100): nominal active-pool budget, requiring live session qualification:
