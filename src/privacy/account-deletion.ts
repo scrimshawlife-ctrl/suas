@@ -156,11 +156,12 @@ export async function deleteAccount(
                                         AND (lower(destination) = lower($3) OR destination = $4)))`,
     [tenantId, userId, contact.email, contact.phone],
   );
-  // The CHECK needs an invite channel, so the address becomes a per-row placeholder.
+  // The CHECK needs an invite channel, so the address becomes a per-row placeholder. The label is
+  // free text that may hold a name, so it becomes a fixed placeholder (NOT NULL; R21.15 (g)).
   await tx.query(
     `UPDATE trusted_contacts
         SET invite_email = 'removed-' || trusted_contact_id || '@scrubbed.invalid',
-            invite_phone = NULL, status = 'REMOVED',
+            invite_phone = NULL, relationship_label = 'removed', status = 'REMOVED',
             ended_at = COALESCE(ended_at, now()), updated_at = now()
       WHERE tenant_id = $1 AND (veteran_user_id = $2 OR contact_user_id = $2)`,
     [tenantId, userId],
