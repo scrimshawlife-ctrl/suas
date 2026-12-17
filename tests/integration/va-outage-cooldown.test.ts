@@ -10,7 +10,7 @@ import { startApp, type StartedApp } from '../../src/app.js';
 import { createServer } from '../../src/http/server.js';
 import {
   VA_CONFIRMATION_MAX_ATTEMPTS,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
   type VeteranConfirmationPort,
   type VeteranConfirmationResult,
 } from '../../src/identity/index.js';
@@ -125,7 +125,7 @@ const confirm = (headers: Record<string, string>) =>
       city: 'Exampleton',
       state: 'CA',
       zipCode: '00001',
-      noticeVersion: VA_NOTICE_V1,
+      noticeVersion: VA_NOTICE_V2,
     },
   });
 

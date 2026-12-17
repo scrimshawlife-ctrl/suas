@@ -433,7 +433,7 @@ export function renderVeteranHome(model: VeteranHomeViewModel): string {
           p(
             { class: 'muted' },
             'Answer the published questionnaire. This is not a diagnosis. ' +
-              'Fixture Support Signal scoring is not a clinical score.',
+              'Support Signal scoring is not a clinical score.',
           ),
         ),
     model.notificationsHref === undefined
@@ -953,7 +953,7 @@ export function renderCheckInStart(model: CheckInStartViewModel): string {
     p(
       { class: 'muted' },
       model.supportSignalMode === 'disabled'
-        ? 'Support Signal scoring is disabled in this environment. That is not a clinical score.'
+        ? 'Support Signal scoring is not available yet. That is not a clinical score.'
         : 'Support Signal scoring in this environment is fixture mode. That is not a clinical score.',
     ),
     inProgress

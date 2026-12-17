@@ -1,6 +1,5 @@
 import { Link } from 'react-router';
 import { Button } from './Button';
-import { EnvChip } from './EnvChip';
 import { Logo } from './Logo';
 
 export interface PublicHeaderProps {
@@ -10,7 +9,7 @@ export interface PublicHeaderProps {
   hideSignIn?: boolean;
 }
 
-/** Header for signed-out and onboarding screens: logo, optional env chip, Sign in. */
+/** Header for signed-out and onboarding screens: logo, Sign in. */
 export function PublicHeader({ onSignOut, hideSignIn = false }: PublicHeaderProps) {
   return (
     <header className="border-b border-line bg-white">
@@ -18,7 +17,6 @@ export function PublicHeader({ onSignOut, hideSignIn = false }: PublicHeaderProp
         <Link to="/" aria-label="SUAS home" className="inline-flex min-h-11 items-center">
           <Logo />
         </Link>
-        <EnvChip />
         {onSignOut ? (
           <Button variant="secondary" size="small" className="ml-auto" onClick={onSignOut}>
             Sign out

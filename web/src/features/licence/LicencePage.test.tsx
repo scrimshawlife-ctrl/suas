@@ -276,10 +276,7 @@ describe('Licence page states (L4, L6)', () => {
     [{ status: 'UNREADABLE', failure_class: 'NOT_A_LICENCE' }, "We couldn't read those photos"],
     [{ status: 'UNREADABLE', failure_class: 'PHOTOS_EXPIRED' }, 'Please send your photos again'],
     [{ status: 'UNREADABLE', failure_class: 'PHOTOS_GONE' }, 'Please send your photos again'],
-    [
-      { status: 'UNREADABLE', failure_class: 'NOT_SYNTHETIC' },
-      'This version only reads sample licences',
-    ],
+    [{ status: 'UNREADABLE', failure_class: 'NOT_SYNTHETIC' }, "We couldn't read this licence"],
     [
       { status: 'DECLINED', decline_reason: 'EXPIRED' },
       "We couldn't confirm your Veteran status from your licence",
@@ -290,6 +287,16 @@ describe('Licence page states (L4, L6)', () => {
     renderLicence();
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expectCrisisAndHelp();
+  });
+
+  // R21.6 (SUAS-specs 0.14.0): no shipped copy mentions sample licences or "this version".
+  it('the not-synthetic view says only that the licence could not be read', async () => {
+    serve({ status: 'UNREADABLE', failure_class: 'NOT_SYNTHETIC' });
+    renderLicence();
+    expect(
+      await screen.findByText('Your photos were deleted without being read.'),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/sample|this version/i);
   });
 
   it('the reader-down view uses the spec words, is not counted, and offers a retry', async () => {

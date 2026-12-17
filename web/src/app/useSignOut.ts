@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useLogout } from '../api/auth';
-import { tokenStore } from '../api/token-store';
-import { openDraft } from '../features/request/open-draft';
+import { clearLocalSession } from './session';
 
 /**
  * Sign out: revoke the session (failure is fine: it may already be gone), then drop the token
@@ -20,9 +19,7 @@ export function useSignOut(): () => Promise<void> {
     } catch {
       // Server unreachable or session already expired: still sign out here.
     }
-    tokenStore.signOut();
-    openDraft.clear();
-    queryClient.clear();
+    clearLocalSession(queryClient);
     await navigate('/', { replace: true });
   };
 }

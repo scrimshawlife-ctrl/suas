@@ -25,7 +25,7 @@ import {
   VA_CONFIRMATION_FINGERPRINT_LABEL,
   VA_CONFIRMATION_FIXTURE_ZIPS,
   VA_CONFIRMATION_MAX_CALLS,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
   VaIdentityAlreadyVerifiedError,
   VaNameMismatchError,
   VeteranConfirmationAttemptLimitError,
@@ -90,7 +90,7 @@ const projectionFields = (zipCode: string) => ({
   state: 'CA',
   zipCode,
 });
-const body = (zipCode: string) => ({ ...projectionFields(zipCode), noticeVersion: VA_NOTICE_V1 });
+const body = (zipCode: string) => ({ ...projectionFields(zipCode), noticeVersion: VA_NOTICE_V2 });
 
 /** A signed-in person in their own tenant (or `tenantId`), named to match `body`. */
 async function person(
@@ -128,7 +128,7 @@ async function person(
     tenantId,
     userId: user.userId,
     projection: { ...projectionFields(zip), country: 'USA' },
-    noticeVersion: VA_NOTICE_V1,
+    noticeVersion: VA_NOTICE_V2,
     idempotencyKey,
     providerEnvironment: 'NONE',
   });
@@ -313,7 +313,7 @@ describe('confirm and the gate', () => {
     const canonical = {
       ...projectionFields(VA_CONFIRMATION_FIXTURE_ZIPS.NOT_TITLE_38),
       country: 'USA',
-      notice_version: VA_NOTICE_V1,
+      notice_version: VA_NOTICE_V2,
       actor_id: user.userId,
     };
     const [stored] = await rows();
@@ -1279,7 +1279,12 @@ describe('pre-call notice (owner M6, R9.1 D6)', () => {
     const { noticeVersion: _omitted, ...withoutNotice } = body(
       VA_CONFIRMATION_FIXTURE_ZIPS.VERIFIED,
     );
-    for (const payload of [withoutNotice, { ...withoutNotice, noticeVersion: 'va-notice-v0' }]) {
+    // R21.6: v2 drops the test-service sentence; VA_CONFIRMATION_FLOW §4.1 refuses any other version.
+    for (const payload of [
+      withoutNotice,
+      { ...withoutNotice, noticeVersion: 'va-notice-v0' },
+      { ...withoutNotice, noticeVersion: 'va-notice-v1' },
+    ]) {
       const response = await confirm(headers, payload);
       expect(response.statusCode).toBe(400);
       expect(errorCode(response)).toBe('VA_NOTICE_VERSION_REQUIRED');
@@ -1287,7 +1292,7 @@ describe('pre-call notice (owner M6, R9.1 D6)', () => {
     expect(await rows()).toEqual([]);
 
     await confirm(headers, body(VA_CONFIRMATION_FIXTURE_ZIPS.VERIFIED));
-    expect((await rows()).map((row) => row.notice_version)).toEqual([VA_NOTICE_V1]);
+    expect((await rows()).map((row) => row.notice_version)).toEqual(['va-notice-v2']);
   });
 });
 
@@ -1593,7 +1598,7 @@ describe('projection values are never kept (R9.1 storage rule, D035 §13)', () =
           method: 'POST',
           url: '/api/v0/veterans/me/verification/va/confirm',
           headers: { ...headers, 'idempotency-key': randomUUID() },
-          payload: { ...payload, noticeVersion: VA_NOTICE_V1 },
+          payload: { ...payload, noticeVersion: VA_NOTICE_V2 },
         });
       // A refused body (unknown key) and an accepted one both carry the sentinels.
       const refused = await post({ ...sentinel, extra: sentinel.lastName });

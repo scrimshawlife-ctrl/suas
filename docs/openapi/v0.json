@@ -41,6 +41,9 @@
     },
     {
       "name": "chat"
+    },
+    {
+      "name": "me"
     }
   ],
   "paths": {
@@ -3339,7 +3342,7 @@
         "tags": ["veterans"],
         "summary": "Confirm Veteran status with VA (one attempt; suas-specs #72 R9.1)",
         "operationId": "postVeteransMeVerificationVaConfirm",
-        "description": "Sends the VA_CONFIRMATION_V1_REQUIRED_ONLY projection to VA Veteran Confirmation once and returns only the normalized result. SUAS never stores, logs or audits the projection values; the attempt row keeps the result, the notice version, a keyed request fingerprint and, when VA answered, a keyed identity hash (HMAC under SUAS_FINGERPRINT_KEY, with its key id). Any signed-in person may call it; in production mode only allowlisted accounts are served (see below). The body must carry noticeVersion va-notice-v1, the pre-call notice the person saw (400 VA_NOTICE_VERSION_REQUIRED otherwise). The typed first and last name must match the account display name (\"First Last\" or \"First L.\", ignoring case, accents and punctuation); otherwise 409 VA_NAME_MISMATCH with no VA call and no attempt counted. A VA VERIFIED standing is returned with no VA call; a REVOKED standing is refused (403). At most 5 VA-answered attempts (VERIFIED, NOT_CONFIRMED, or an identity conflict) per person in the last 24 hours (429 VERIFICATION_ATTEMPT_LIMIT, with Retry-After); UNAVAILABLE results (outages and VA 400s) never count. A backstop cap of 20 VA calls per person in the last 24 hours counts the same rows (same 429). In production mode (R21.6 and R21.13, early-access STAGING) both daily caps count production attempts of every status, outages and VA 400s included, in the last 24 hours: SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP per account (default 5; 429 with Retry-After) and SUAS_VA_CONFIRMATION_DAILY_CAP per tenant (default 200; 503 ID_VERIFICATION_UNAVAILABLE). An account, together with every other account in the tenant, live or deleted, whose email has the same canonical address as for the sign-in caps (trimmed, lower-cased, +tag removed; for Gmail, dots removed and googlemail.com read as gmail.com), may send at most 2 distinct identities (name and birth date) ever; an identity the group already sent still proceeds, and a third gets 503 ID_VERIFICATION_UNAVAILABLE. Over any of these limits there is no VA call and no attempt. Production mode serves only accounts on SUAS_VA_PRODUCTION_ALLOWLIST until a possession factor exists; any other account gets 503 ID_VERIFICATION_UNAVAILABLE, as when VA is off, with no VA call and no attempt. The same Idempotency-Key within 24 hours replays an answer VA gave; after an UNAVAILABLE result, or after a fingerprint key rotation, it is a new attempt. No database lock is held during the VA call; a second attempt while one is in flight gets 409 IDEMPOTENCY_CONFLICT. NOT_CONFIRMED is not a finding that the person never served. UNAVAILABLE means VA did not answer: failure_class REQUEST_INVALID (VA refused the request, e.g. HTTP 400) means the person may correct the details and retry; other classes mean try again later. After 3 VA transport outages in a row (HTTP 5xx, timeout or network failure; a VA answer in between restarts the count) nobody's request calls VA for 60 seconds: each gets UNAVAILABLE / PROVIDER_UNAVAILABLE with no VA call and no attempt written; then one request is let through to probe VA, a VA answer ends the pause and another outage restarts it. A VA 400 or a VA answer of ERROR for one lookup never counts (suas #287; VA_CONFIRMATION_FLOW W6 item 7, released in 0.10.0). Neither UNAVAILABLE nor NOT_CONFIRMED blocks a request: the person may self-attest instead.",
+        "description": "Sends the VA_CONFIRMATION_V1_REQUIRED_ONLY projection to VA Veteran Confirmation once and returns only the normalized result. SUAS never stores, logs or audits the projection values; the attempt row keeps the result, the notice version, a keyed request fingerprint and, when VA answered, a keyed identity hash (HMAC under SUAS_FINGERPRINT_KEY, with its key id). Any signed-in person may call it; in production mode only allowlisted accounts are served (see below). The body must carry noticeVersion va-notice-v2, the pre-call notice the person saw (400 VA_NOTICE_VERSION_REQUIRED otherwise; va-notice-v1 is refused, R21.6). The typed first and last name must match the account display name (\"First Last\" or \"First L.\", ignoring case, accents and punctuation); otherwise 409 VA_NAME_MISMATCH with no VA call and no attempt counted. A VA VERIFIED standing is returned with no VA call; a REVOKED standing is refused (403). At most 5 VA-answered attempts (VERIFIED, NOT_CONFIRMED, or an identity conflict) per person in the last 24 hours (429 VERIFICATION_ATTEMPT_LIMIT, with Retry-After); UNAVAILABLE results (outages and VA 400s) never count. A backstop cap of 20 VA calls per person in the last 24 hours counts the same rows (same 429). In production mode (R21.6 and R21.13, early-access STAGING) both daily caps count production attempts of every status, outages and VA 400s included, in the last 24 hours: SUAS_VA_CONFIRMATION_ACCOUNT_DAILY_CAP per account (default 5; 429 with Retry-After) and SUAS_VA_CONFIRMATION_DAILY_CAP per tenant (default 200; 503 ID_VERIFICATION_UNAVAILABLE). An account, together with every other account in the tenant, live or deleted, whose email has the same canonical address as for the sign-in caps (trimmed, lower-cased, +tag removed; for Gmail, dots removed and googlemail.com read as gmail.com), may send at most 2 distinct identities (name and birth date) ever; an identity the group already sent still proceeds, and a third gets 503 ID_VERIFICATION_UNAVAILABLE. Over any of these limits there is no VA call and no attempt. Production mode serves only accounts on SUAS_VA_PRODUCTION_ALLOWLIST until a possession factor exists; any other account gets 503 ID_VERIFICATION_UNAVAILABLE, as when VA is off, with no VA call and no attempt. The same Idempotency-Key within 24 hours replays an answer VA gave; after an UNAVAILABLE result, or after a fingerprint key rotation, it is a new attempt. No database lock is held during the VA call; a second attempt while one is in flight gets 409 IDEMPOTENCY_CONFLICT. NOT_CONFIRMED is not a finding that the person never served. UNAVAILABLE means VA did not answer: failure_class REQUEST_INVALID (VA refused the request, e.g. HTTP 400) means the person may correct the details and retry; other classes mean try again later. After 3 VA transport outages in a row (HTTP 5xx, timeout or network failure; a VA answer in between restarts the count) nobody's request calls VA for 60 seconds: each gets UNAVAILABLE / PROVIDER_UNAVAILABLE with no VA call and no attempt written; then one request is let through to probe VA, a VA answer ends the pause and another outage restarts it. A VA 400 or a VA answer of ERROR for one lookup never counts (suas #287; VA_CONFIRMATION_FLOW W6 item 7, released in 0.10.0). Neither UNAVAILABLE nor NOT_CONFIRMED blocks a request: the person may self-attest instead.",
         "security": [
           {
             "bearerAuth": []
@@ -3372,7 +3375,7 @@
             }
           },
           "400": {
-            "description": "VALIDATION_FAILED: a field does not match the VA pattern, an unknown field was sent, or the Idempotency-Key header is missing; the message names fields only, never values. VA_NOTICE_VERSION_REQUIRED: noticeVersion is missing or not va-notice-v1.",
+            "description": "VALIDATION_FAILED: a field does not match the VA pattern, an unknown field was sent, or the Idempotency-Key header is missing; the message names fields only, never values. VA_NOTICE_VERSION_REQUIRED: noticeVersion is missing or not va-notice-v2.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3415,7 +3418,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: VA confirmation is not offered in this environment (SUAS_VA_CONFIRMATION_MODE=disabled), or on STAGING to an account that is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). Not an outage; self-attestation stays available.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4488,6 +4491,89 @@
         }
       }
     },
+    "/api/v0/me/commands/delete-account": {
+      "post": {
+        "tags": ["me"],
+        "summary": "Delete the signed-in user's own account (R21.4, SUAS-specs 0.14.0)",
+        "operationId": "postMeDeleteAccount",
+        "description": "Records one DELETION_REQUEST Audit Event (actor USER; payload fulfillment USER_DELETE_ACCOUNT and automatic_event_purge false; no address, name or phone) and, in the same transaction, soft-deletes the user (REVOKED), ends every session including the one that sent the request, blanks email, phone and display name, deletes the user's sign-in challenges, nulls the user's notification destinations, and ends and scrubs Trusted Contact invitations (PRIVACY.md §10). Audit Events and Domain Events are kept. The body is empty or {}. A replay after success answers 401, since the session has ended. The session must come from a sign-in in the last 10 minutes (R21.10); an older one answers 403 REAUTHENTICATION_REQUIRED before any write, whatever Idempotency-Key it sends. Rows linked to another user stay theirs: an invitation another Veteran sent to this address is unchanged. Unowned sign-in challenges and notifications for the address lose it too.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The account is deleted and every session of the user has ended"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: a field was sent, or the Idempotency-Key header is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "description": "REAUTHENTICATION_REQUIRED: the session's sign-in is more than 10 minutes old; sign in again, then retry (R21.10, SUAS-specs 0.14.0)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": {
+                    "code": "REAUTHENTICATION_REQUIRED",
+                    "message": "Sign in again to delete this account."
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACCOUNT_DELETION_BLOCKED: a VA confirmation try or licence submission of this user is still inside its 24-hour limit window, so deletion would reset that limit; Retry-After gives the wait. IDEMPOTENCY_CONFLICT: the key is in flight or reused with another request.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until deletion is allowed (ACCOUNT_DELETION_BLOCKED only)",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v0/veterans/me/profile": {
       "put": {
         "tags": ["veterans"],
@@ -4571,7 +4657,7 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0).",
+            "description": "ID_VERIFICATION_UNAVAILABLE: on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4647,7 +4733,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4756,7 +4842,7 @@
             }
           },
           "503": {
-            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal, early access included (R16.1, released in SUAS-specs 0.11.0; R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
+            "description": "ID_VERIFICATION_UNAVAILABLE: the licence reader is disabled here or its circuit breaker is open, or on STAGING the account is not a registered fixture principal: the fixture gate (R16.5(a), released in SUAS-specs 0.11.0), which early access does not lift (R21.2, SUAS-specs 0.14.0). That last check runs before the body is read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6447,8 +6533,8 @@
           },
           "noticeVersion": {
             "type": "string",
-            "enum": ["va-notice-v1"],
-            "description": "The pre-call notice version (VA_NOTICE_V1). It is stored on the attempt, not sent to VA."
+            "enum": ["va-notice-v2"],
+            "description": "The pre-call notice version (VA_NOTICE_V2). It is stored on the attempt, not sent to VA."
           }
         }
       },

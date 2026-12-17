@@ -4,10 +4,11 @@ import type { components } from '../../api/schema';
 export type VaConfirmBody = components['schemas']['VaConfirmationRequest'];
 
 /**
- * The notice shown above the form (VA_CONFIRMATION_FLOW §4.1, `VA_NOTICE_V1`). Every confirm
- * body names it, and the API stores it on the attempt; change both when the wording changes.
+ * The notice shown above the form (VA_CONFIRMATION_FLOW §4.1; `VA_NOTICE_V2`, v1 without the
+ * test service sentence, R21.6). Every confirm body names it, and the API stores it on the
+ * attempt; change both when the wording changes.
  */
-export const VA_NOTICE_VERSION = 'va-notice-v1';
+export const VA_NOTICE_VERSION = 'va-notice-v2';
 
 /** What the person types. Kept only in component state, never stored or put in the URL. */
 export interface VerifyFormValues {
