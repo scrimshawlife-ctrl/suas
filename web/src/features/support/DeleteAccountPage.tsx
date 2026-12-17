@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { GATE_CODES, hasApiCode } from '../../api/errors';
 import { useDeleteAccount } from '../../api/me';
 import { paths } from '../../app/paths';
-import { clearLocalSession } from '../../app/useSignOut';
+import { expireLocalSession } from '../../app/session';
 import { BackLink } from '../../components/BackLink';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -16,20 +17,30 @@ import { errorSentence } from './errors';
 export default function DeleteAccountPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const remove = useDeleteAccount();
+  // The hook forgets the session after this; the landing notice says how it ended.
+  const remove = useDeleteAccount(async (outcome) => {
+    const state: LandingState = { sessionEnded: outcome };
+    await navigate(paths.landing, { replace: true, state });
+  });
   const [confirming, setConfirming] = useState(false);
 
-  const confirm = () => {
-    remove.mutate(undefined, {
-      onSuccess: async (outcome) => {
-        // The session has ended either way. Leave the signed-in screens first, so the guards do
-        // not redirect on the dropped token, then forget the whole session in this tab.
-        const state: LandingState = { sessionEnded: outcome };
-        await navigate(paths.landing, { replace: true, state });
-        clearLocalSession(queryClient);
-      },
-    });
+  // The sign-in is too old to delete with. Sign-in brings the person back here; no session-ended
+  // notice, since the account is untouched and only this tab's session is dropped.
+  const signInAgain = () => {
+    expireLocalSession(queryClient);
+    void navigate(paths.signIn, { replace: true, state: { from: paths.deleteAccount } });
   };
+  const action = hasApiCode(remove.error, GATE_CODES.reauthenticationRequired)
+    ? {
+        label: 'Sign in again',
+        error: 'For your security, sign in again to delete your account.',
+        onConfirm: signInAgain,
+      }
+    : {
+        label: 'Delete account',
+        error: remove.isError ? errorSentence(remove.error, 'delete your account') : undefined,
+        onConfirm: () => remove.mutate(),
+      };
 
   return (
     <Page width="narrow">
@@ -65,11 +76,11 @@ export default function DeleteAccountPage() {
       <ConfirmDialog
         open={confirming}
         title="Delete your account?"
-        confirmLabel="Delete account"
+        confirmLabel={action.label}
         cancelLabel="Keep my account"
         pending={remove.isPending}
-        error={remove.isError ? errorSentence(remove.error, 'delete your account') : undefined}
-        onConfirm={confirm}
+        error={action.error}
+        onConfirm={action.onConfirm}
         onClose={() => {
           setConfirming(false);
           remove.reset();

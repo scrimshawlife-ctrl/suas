@@ -1,8 +1,7 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useLogout } from '../api/auth';
-import { tokenStore } from '../api/token-store';
-import { openDraft } from '../features/request/open-draft';
+import { clearLocalSession } from './session';
 
 /**
  * Sign out: revoke the session (failure is fine: it may already be gone), then drop the token
@@ -23,14 +22,4 @@ export function useSignOut(): () => Promise<void> {
     clearLocalSession(queryClient);
     await navigate('/', { replace: true });
   };
-}
-
-/**
- * Forgets the session in this tab, as a chosen sign-out: the token (so the guards go to "/"),
- * the open draft and every cached answer. Shared by sign-out and account deletion.
- */
-export function clearLocalSession(queryClient: QueryClient): void {
-  tokenStore.signOut();
-  openDraft.clear();
-  queryClient.clear();
 }

@@ -38,13 +38,13 @@ async function onSettledHome(
 }
 
 // M6: sessions live in sessionStorage, so a duplicated tab holds the same session. Signing
-// out in one revokes it on the server; the other tab's next read is a 401.
+// out in one revokes it on the server and tells the other tab, which drops it as an expiry.
 test('a session signed out in another tab sends this tab to sign in, then back where it was', async ({
   browser,
   request,
   allow,
 }) => {
-  // Provoked on purpose: the browser logs each refused load.
+  // The followed tab's own logout finds the session already revoked: a 401 in the console.
   allow.push(/status of 401/);
   const { page, email } = await onSettledHome(browser, request, 'two-tabs', 'Uli G.');
   const token = await page.evaluate(() => sessionStorage.getItem('suas.session'));
@@ -59,19 +59,16 @@ test('a session signed out in another tab sends this tab to sign in, then back w
   await signOutFromAvatar(other, 'Uli');
   await expect(other).toHaveURL(LANDING);
 
-  // The first tab still shows Home; moving to Serve in the app reads with the revoked session.
-  await expect(page.getByText(/Good (morning|afternoon|evening), Uli\./)).toBeVisible();
-  const refused = nextResponse(page, 'GET', /\/api\/v0\//);
-  await page.getByRole('link', { name: 'Serve' }).first().click();
-  expect((await refused).status()).toBe(401);
+  // The first tab hears the sign-out at once: the guards send it to sign in, remembering Home.
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByText('Uli')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('suas.session'))).toBeNull();
 
   await page.getByLabel('Email address').fill(email);
   await page.getByRole('button', { name: 'Send sign-in code' }).click();
   await expect(page).toHaveURL(/\/sign-in\/code$/);
   await enterCode(page, await readSignInCode(request, email));
-  await expect(page).toHaveURL(/\/serve$/);
+  await expect(page).toHaveURL(/\/home$/);
 });
 
 // G11 / R12.6 (decision O8 a): there is no SUSPENDED screen. Session resolution refuses a
