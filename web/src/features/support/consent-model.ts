@@ -1,8 +1,25 @@
 import type { ConsentGrant, TrustedContact } from './api';
 
+/**
+ * Grants that only a Support Signal result can act on. Early-access STAGING runs Support Signal
+ * `disabled` (R21.9(c), SUAS-specs 0.14.0) and the mode is not readable outside the admin build
+ * info, so these say "not available yet" rather than promise a notice that cannot come.
+ */
+const SIGNAL_DRIVEN = new Set([
+  'can_receive:RED',
+  'can_receive:ORANGE',
+  'can_receive:YELLOW',
+  'can_view:support_signal',
+]);
+
 /** What the grant lets the other person do, in plain words. */
 export function describeWhat(grant: Pick<ConsentGrant, 'permission' | 'scope'>): string {
   const key = `${grant.permission}:${grant.scope}`;
+  const what = grantWords(key);
+  return SIGNAL_DRIVEN.has(key) ? `${what} (not available yet)` : what;
+}
+
+function grantWords(key: string): string {
   switch (key) {
     case 'can_receive:RED':
       return 'Get a notice from SUAS after a Check-In shows you need support right away';
