@@ -20,8 +20,11 @@ export interface EmailRelayProps {
   readonly logRetention: logs.RetentionDays;
   /** SUAS_EMAIL_FROM: the Resend sender, an operator setting with no default. */
   readonly fromAddress: string;
-  /** SUAS_STAGING_FIXTURE_MAILBOX: the relay's own copy of the last-hop allowlist (r263 F2). */
-  readonly fixtureMailbox: string;
+  /**
+   * SUAS_STAGING_FIXTURE_MAILBOX: the relay's own copy of the last-hop allowlist (r263 F2).
+   * Absent under early access (R21.5), where SUAS_EARLY_ACCESS opens the allowlist instead.
+   */
+  readonly fixtureMailbox?: string | undefined;
 }
 
 export class EmailRelay extends Construct {
@@ -68,7 +71,9 @@ export class EmailRelay extends Construct {
       environment: {
         SUAS_EMAIL_SECRET_ID: this.secret.secretArn,
         SUAS_EMAIL_FROM: props.fromAddress,
-        SUAS_STAGING_FIXTURE_MAILBOX: props.fixtureMailbox,
+        ...(props.fixtureMailbox !== undefined
+          ? { SUAS_STAGING_FIXTURE_MAILBOX: props.fixtureMailbox }
+          : {}),
       },
     });
   }

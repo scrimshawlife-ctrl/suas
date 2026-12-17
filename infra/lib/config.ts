@@ -46,16 +46,17 @@ export interface EnvironmentConfig {
    */
   readonly vaSandbox: boolean;
   /**
-   * R16.1 (released in SUAS-specs 0.11.0): `-c publicDemo=true` sets SUAS_EARLY_ACCESS=enabled
-   * (R21.2, SUAS-specs 0.14.0) and throttles the sign-in route. Off by default, and the
-   * template is then unchanged.
+   * R16.1 (released in SUAS-specs 0.11.0), R21.2 (SUAS-specs 0.14.0): `-c earlyAccess=true` sets
+   * SUAS_EARLY_ACCESS=enabled, throttles the sign-in routes and sets the early-access values.
+   * Off by default: no SUAS_EARLY_ACCESS, no route throttle, and the synthetic STAGING values.
    */
-  readonly publicDemo: boolean;
+  readonly earlyAccess: boolean;
   /**
-   * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363: the challenge-route throttle used with
-   * publicDemo, from `publicDemoThrottleRate` (rps, default 2) and `publicDemoThrottleBurst` (5).
+   * R16.2 (released in SUAS-specs 0.11.0) / owner review on #363, R21.2: the challenge-route
+   * throttle used with earlyAccess, from `earlyAccessThrottleRate` (rps, default 2) and
+   * `earlyAccessThrottleBurst` (5).
    */
-  readonly publicDemoThrottle: { readonly rateLimit: number; readonly burstLimit: number };
+  readonly earlyAccessThrottle: { readonly rateLimit: number; readonly burstLimit: number };
   /** Model inference through the outside-VPC relay (R17.1/R17.3, released in 0.11.0). */
   readonly modelInference: ModelInferenceConfig;
   /**
@@ -183,11 +184,6 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
     );
   }
 
-  const safety = text(node, 'safetyCopyMode') ?? 'placeholder_test_only';
-  if (safety !== 'placeholder_test_only' && safety !== 'approved') {
-    throw new Error('Context "safetyCopyMode" must be placeholder_test_only or approved.');
-  }
-
   const tenant = text(node, 'browserTenantId') ?? '00000000-0000-4000-8000-000000000001';
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenant)) {
     throw new Error('Context "browserTenantId" must be a UUID.');
@@ -209,11 +205,19 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
   }
 
   const vaSandbox = trueOrFalse(node, 'vaSandbox', 'false');
-  const publicDemo = trueOrFalse(node, 'publicDemo', 'false');
-  const publicDemoThrottle = {
-    rateLimit: positiveInteger(node, 'publicDemoThrottleRate', 2),
-    burstLimit: positiveInteger(node, 'publicDemoThrottleBurst', 5),
+  refuseRenamedContext(node);
+  const earlyAccess = trueOrFalse(node, 'earlyAccess', 'false');
+  const earlyAccessThrottle = {
+    rateLimit: positiveInteger(node, 'earlyAccessThrottleRate', 2),
+    burstLimit: positiveInteger(node, 'earlyAccessThrottleBurst', 5),
   };
+  // R21.6 (SUAS-specs 0.14.0): early-access STAGING refuses SUAS_VA_CONFIRMATION_MODE=sandbox.
+  if (earlyAccess && vaSandbox) {
+    throw new Error(
+      'Context "vaSandbox=true" is refused with earlyAccess=true: early-access STAGING refuses the VA sandbox (R21.6, SUAS-specs 0.14.0).',
+    );
+  }
+  const safety = safetyCopyMode(node, earlyAccess);
 
   return {
     name: 'staging',
@@ -242,11 +246,46 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
       git(['show', '-s', '--format=%cI', 'HEAD']) ??
       'unknown',
     vaSandbox,
-    publicDemo,
-    publicDemoThrottle,
+    earlyAccess,
+    earlyAccessThrottle,
     modelInference,
     chatAssist,
   };
+}
+
+/**
+ * R21.9(d) (SUAS-specs 0.14.0): early access defaults to the approved crisis copy and refuses the
+ * placeholder, since real users must see real crisis destinations.
+ */
+function safetyCopyMode(node: Node, earlyAccess: boolean): EnvironmentConfig['safetyCopyMode'] {
+  const safety =
+    text(node, 'safetyCopyMode') ?? (earlyAccess ? 'approved' : 'placeholder_test_only');
+  if (safety !== 'placeholder_test_only' && safety !== 'approved') {
+    throw new Error('Context "safetyCopyMode" must be placeholder_test_only or approved.');
+  }
+  if (earlyAccess && safety !== 'approved') {
+    throw new Error(
+      'Context "safetyCopyMode=placeholder_test_only" is refused with earlyAccess=true: real users must see the approved crisis copy (R21.9, SUAS-specs 0.14.0).',
+    );
+  }
+  return safety;
+}
+
+/** R21.2 (SUAS-specs 0.14.0): the public demo context keys, renamed with no alias. */
+const RENAMED_CONTEXT_KEYS = [
+  ['publicDemo', 'earlyAccess'],
+  ['publicDemoThrottleRate', 'earlyAccessThrottleRate'],
+  ['publicDemoThrottleBurst', 'earlyAccessThrottleBurst'],
+] as const;
+
+function refuseRenamedContext(node: Node): void {
+  for (const [oldKey, newKey] of RENAMED_CONTEXT_KEYS) {
+    if (node.tryGetContext(oldKey) !== undefined) {
+      throw new Error(
+        `Context "${oldKey}" is refused: it was renamed "${newKey}" (R21.2, SUAS-specs 0.14.0), with no alias.`,
+      );
+    }
+  }
 }
 
 /**

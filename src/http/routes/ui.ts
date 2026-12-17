@@ -1076,7 +1076,7 @@ export function registerUiRoutes(app: FastifyInstance, deps: UiRouteDependencies
           },
         ],
         blockingDecisions: ['D-017 to D-020 production provider adapters'],
-        readiness: 'SPEC-017 implementation. Not authorized for pilot or production operation.',
+        readiness: 'Not a production release. Not authorized for pilot or production operation.',
       }),
     );
   });

@@ -13,7 +13,7 @@ import {
   GUARDRAIL_CONTENT_FILTERS,
   guardrailFingerprint,
 } from '../lib/backend-stack.js';
-import { resolveForValidation, synthesize, type Synthesized } from './helpers.js';
+import { synthesize, validationEnv, type Synthesized } from './helpers.js';
 
 type Resource = { Type: string; Properties?: Record<string, any> };
 type Template = Synthesized['backend'];
@@ -229,7 +229,7 @@ describe('inference relay', () => {
     expect(ofType(on.backend, 'AWS::Lambda::Url')).toEqual([]);
   });
 
-  it('gives the API a configuration the application accepts, with inference through the relay', () => {
+  it('gives the API a configuration the application accepts, with inference through the relay', async () => {
     const [fnId] = functionByHandler(on.backend, 'inference-relay.handler') ?? [];
     const variables = apiVariables(on.backend);
     expect(variables).toMatchObject({
@@ -240,10 +240,7 @@ describe('inference relay', () => {
       SUAS_MODEL_INFERENCE_RELAY_FUNCTION: { Ref: fnId },
     });
     const resources = { ...resourcesOf(on.backend), ...parametersOf(on.backend) };
-    const env = Object.fromEntries(
-      Object.entries(variables).map(([k, v]) => [k, resolveForValidation(v, resources)]),
-    );
-    const result = tryLoadConfig(env);
+    const result = tryLoadConfig(await validationEnv(variables, resources));
     expect(result.ok ? [] : result.issues).toEqual([]);
     if (result.ok) {
       expect(result.config.modelInference.mode).toBe('bedrock');
@@ -306,11 +303,12 @@ describe('inference relay', () => {
     }
   });
 
-  it('adds no Bedrock VPC endpoint: the VPC still reaches only S3 and Lambda', () => {
+  it('adds no Bedrock VPC endpoint: the VPC reaches only the endpoints the stack builds anyway', () => {
     const services = ofType(on.backend, 'AWS::EC2::VPCEndpoint').map(([, r]) =>
       JSON.stringify(r.Properties?.ServiceName),
     );
-    expect(services).toHaveLength(2);
+    const without = ofType(off.backend, 'AWS::EC2::VPCEndpoint');
+    expect(services).toHaveLength(without.length);
     expect(services.join(' ')).not.toMatch(/bedrock/);
   });
 

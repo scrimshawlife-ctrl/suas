@@ -12,7 +12,12 @@
 import type { Pool, PoolClient, QueryConfig } from 'pg';
 import type { MigrationsMode } from '../config/index.js';
 import { loadMigrationFiles, type MigrationFile } from './migration-files.js';
-import { EXPECTED_SCHEMA_VERSION, MIGRATION_LOCK_KEY, MIGRATIONS_TABLE } from './schema-version.js';
+import {
+  EXPECTED_SCHEMA_VERSION,
+  MIGRATION_LOCK_KEY,
+  MIGRATIONS_TABLE,
+  SCHEMA_METADATA_TABLE,
+} from './schema-version.js';
 
 /** Raised when the database schema state is one this build cannot safely operate against. */
 export class SchemaStateError extends Error {
@@ -153,12 +158,13 @@ async function readSchemaProvenance(
   db: Pick<Pool, 'query'> | PoolClient,
 ): Promise<SchemaProvenance | undefined> {
   const exists = await db.query<{ present: boolean }>(
-    `SELECT to_regclass('suas_schema_metadata') IS NOT NULL AS present`,
+    `SELECT to_regclass($1) IS NOT NULL AS present`,
+    [SCHEMA_METADATA_TABLE],
   );
   if (exists.rows[0]?.present !== true) return undefined;
 
   const result = await db.query<{ spec_version: string; release_manifest: string }>(
-    `SELECT spec_version, release_manifest FROM suas_schema_metadata WHERE singleton`,
+    `SELECT spec_version, release_manifest FROM ${SCHEMA_METADATA_TABLE} WHERE singleton`,
   );
   const row = result.rows[0];
   return row === undefined
@@ -168,7 +174,7 @@ async function readSchemaProvenance(
 
 async function writeSchemaProvenance(db: PoolClient, provenance: SchemaProvenance): Promise<void> {
   await db.query(
-    `INSERT INTO suas_schema_metadata (singleton, spec_version, release_manifest)
+    `INSERT INTO ${SCHEMA_METADATA_TABLE} (singleton, spec_version, release_manifest)
      VALUES (true, $1, $2)
      ON CONFLICT (singleton) DO UPDATE
        SET spec_version = EXCLUDED.spec_version,

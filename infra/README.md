@@ -79,29 +79,46 @@ Bootstrap, OIDC roles and parameters: [`docs/runbooks/aws-staging-bootstrap.md`]
 
 Pass with `-c name=value` (or in `cdk.json`). Defaults are the values the user confirmed on 2026-11-05.
 
-| Context                   | Default                                | Meaning                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rootDomain`              | `suasqrf.com`                          | Domain of the hosted zone                                                                                                                                                                                                                                                                                                                                                                |
-| `webHostname`             | `staging.suasqrf.com`                  | Web app (CloudFront)                                                                                                                                                                                                                                                                                                                                                                     |
-| `apiHostname`             | `api.staging.suasqrf.com`              | HTTP API                                                                                                                                                                                                                                                                                                                                                                                 |
-| `modelInference`          | `disabled`                             | `bedrock` builds the inference relay and its guardrail (R17, released in 0.11.0). See "Model inference".                                                                                                                                                                                                                                                                                 |
-| `bedrockModelId`          | none                                   | Required with `modelInference=bedrock`, refused without it. One of the allowed on-demand base model ids: `qwen.qwen3-32b-v1:0`.                                                                                                                                                                                                                                                          |
-| `allowPlaceholderModel`   | refused                                | Passing it fails synth. It does not select a model and it does not mark a deployable template.                                                                                                                                                                                                                                                                                           |
-| `chatAssist`              | `false`                                | `true` sets `SUAS_CHAT_ASSIST_MODE=enabled` on the API (R18.7, released in SUAS-specs 0.11.0). Needs `modelInference=bedrock`.                                                                                                                                                                                                                                                           |
-| `safetyCopyMode`          | `placeholder_test_only`                | `SUAS_SAFETY_COPY_MODE`. Matches the retired Worker staging; set `approved` to show the D-012 crisis copy. **Owner call.**                                                                                                                                                                                                                                                               |
-| `browserTenantId`         | `00000000-0000-4000-8000-000000000001` | `SUAS_BROWSER_TENANT_ID`, the tenant new sign-ups join (same value the retired Worker used)                                                                                                                                                                                                                                                                                              |
-| `availabilityZones`       | first two from `Fn::GetAZs`            | Comma list of zones in `region`, if an endpoint service is missing in one                                                                                                                                                                                                                                                                                                                |
-| `webAdapterLayerVersion`  | `30`                                   | Version of the AWS-published Lambda Web Adapter layer                                                                                                                                                                                                                                                                                                                                    |
-| `vaSandbox`               | `false`                                | `true` builds the VA verify function and sets `SUAS_VA_CONFIRMATION_MODE=sandbox` on the API. See "VA confirmation".                                                                                                                                                                                                                                                                     |
-| `publicDemo`              | `false`                                | R16.1/R16.2, released in SUAS-specs 0.11.0. `true` sets `SUAS_EARLY_ACCESS=enabled` (R21.2, SUAS-specs 0.14.0) on the API, worker, migrate and relay functions (and `SUAS_ENV=STAGING` on the relay) and throttles the challenge routes `POST /api/v0/auth/challenges` and `POST /app/auth/challenges` (best effort; the app's own limits are the hard bound). See the fixtures runbook. |
-| `publicDemoThrottleRate`  | `2`                                    | With `publicDemo=true`: the challenge-route throttle rate (requests per second, positive integer).                                                                                                                                                                                                                                                                                       |
-| `publicDemoThrottleBurst` | `5`                                    | With `publicDemo=true`: the challenge-route throttle burst (positive integer).                                                                                                                                                                                                                                                                                                           |
-| `region`                  | `us-west-2`                            | Region of the Dns, Backend and Web stacks. The WebCert stack stays in `us-east-1`.                                                                                                                                                                                                                                                                                                       |
-| `customDomains`           | `true`                                 | `false`: no Dns or WebCert stack, no certificates, custom domains or DNS records. See "Region-restricted accounts".                                                                                                                                                                                                                                                                      |
-| `webOrigin`               | none                                   | Only with `customDomains=false`. The `WebUrl` origin (`https://<id>.cloudfront.net`), set as `SUAS_CORS_ALLOWED_ORIGINS`.                                                                                                                                                                                                                                                                |
-| `webCertificateArn`       | none                                   | Only with `customDomains=true`. A `us-east-1` ACM certificate ARN for CloudFront; replaces the WebCert stack.                                                                                                                                                                                                                                                                            |
+| Context                    | Default                                                     | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rootDomain`               | `suasqrf.com`                                               | Domain of the hosted zone                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `webHostname`              | `staging.suasqrf.com`                                       | Web app (CloudFront)                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `apiHostname`              | `api.staging.suasqrf.com`                                   | HTTP API                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `modelInference`           | `disabled`                                                  | `bedrock` builds the inference relay and its guardrail (R17, released in 0.11.0). See "Model inference".                                                                                                                                                                                                                                                                                                                                    |
+| `bedrockModelId`           | none                                                        | Required with `modelInference=bedrock`, refused without it. One of the allowed on-demand base model ids: `qwen.qwen3-32b-v1:0`.                                                                                                                                                                                                                                                                                                             |
+| `allowPlaceholderModel`    | refused                                                     | Passing it fails synth. It does not select a model and it does not mark a deployable template.                                                                                                                                                                                                                                                                                                                                              |
+| `chatAssist`               | `false`                                                     | `true` sets `SUAS_CHAT_ASSIST_MODE=enabled` on the API (R18.7, released in SUAS-specs 0.11.0). Needs `modelInference=bedrock`.                                                                                                                                                                                                                                                                                                              |
+| `safetyCopyMode`           | `placeholder_test_only`; `approved` with `earlyAccess=true` | `SUAS_SAFETY_COPY_MODE`. Set `approved` to show the D-012 crisis copy. With `earlyAccess=true` it defaults to `approved` and `placeholder_test_only` fails synth (R21.9, SUAS-specs 0.14.0): real users see real crisis copy.                                                                                                                                                                                                               |
+| `browserTenantId`          | `00000000-0000-4000-8000-000000000001`                      | `SUAS_BROWSER_TENANT_ID`, the tenant new sign-ups join (same value the retired Worker used)                                                                                                                                                                                                                                                                                                                                                 |
+| `availabilityZones`        | first two from `Fn::GetAZs`                                 | Comma list of zones in `region`, if an endpoint service is missing in one                                                                                                                                                                                                                                                                                                                                                                   |
+| `webAdapterLayerVersion`   | `30`                                                        | Version of the AWS-published Lambda Web Adapter layer                                                                                                                                                                                                                                                                                                                                                                                       |
+| `vaSandbox`                | `false`                                                     | `true` builds the VA verify function and sets `SUAS_VA_CONFIRMATION_MODE=sandbox` on the API. See "VA confirmation". Refused with `earlyAccess=true` (R21.6, SUAS-specs 0.14.0).                                                                                                                                                                                                                                                            |
+| `earlyAccess`              | `false`                                                     | R16.1/R16.2, released in SUAS-specs 0.11.0; renamed by R21.2 (SUAS-specs 0.14.0). `true` sets `SUAS_EARLY_ACCESS=enabled` on the API, worker, migrate and relay functions (and `SUAS_ENV=STAGING` on the relay) and throttles the challenge routes `POST /api/v0/auth/challenges` and `POST /app/auth/challenges` (best effort; the app's own limits are the hard bound). It also sets the early-access runtime values: see "Early access". |
+| `earlyAccessThrottleRate`  | `2`                                                         | With `earlyAccess=true`: the challenge-route throttle rate (requests per second, positive integer).                                                                                                                                                                                                                                                                                                                                         |
+| `earlyAccessThrottleBurst` | `5`                                                         | With `earlyAccess=true`: the challenge-route throttle burst (positive integer).                                                                                                                                                                                                                                                                                                                                                             |
+| `region`                   | `us-west-2`                                                 | Region of the Dns, Backend and Web stacks. The WebCert stack stays in `us-east-1`.                                                                                                                                                                                                                                                                                                                                                          |
+| `customDomains`            | `true`                                                      | `false`: no Dns or WebCert stack, no certificates, custom domains or DNS records. See "Region-restricted accounts".                                                                                                                                                                                                                                                                                                                         |
+| `webOrigin`                | none                                                        | Only with `customDomains=false`. The `WebUrl` origin (`https://<id>.cloudfront.net`), set as `SUAS_CORS_ALLOWED_ORIGINS`.                                                                                                                                                                                                                                                                                                                   |
+| `webCertificateArn`        | none                                                        | Only with `customDomains=true`. A `us-east-1` ACM certificate ARN for CloudFront; replaces the WebCert stack.                                                                                                                                                                                                                                                                                                                               |
 
 Hostnames must be inside `rootDomain`, because certificates are validated in the zone this app owns.
+
+The old keys `publicDemo`, `publicDemoThrottleRate` and `publicDemoThrottleBurst` fail synth with a message naming
+the new key; there is no alias (R21.2, SUAS-specs 0.14.0).
+
+### Early access (R21.1 to R21.9, SUAS-specs 0.14.0)
+
+With `-c earlyAccess=true` the stack also sets what early-access STAGING needs for real users
+(ENVIRONMENT.md §3 rule 6):
+
+- `SUAS_SAFETY_COPY_MODE=approved` (refusing the placeholder) and no VA sandbox (`vaSandbox=true` fails synth).
+- `SUAS_SUPPORT_SIGNAL_MODE=disabled` (R21.9(c)), in place of `fixture`.
+- `SUAS_TRANSPORTATION_ADAPTER_MODE`, `SUAS_SHELTER_ADAPTER_MODE` and `SUAS_FOOD_ADAPTER_MODE` = `manual`. The
+  `fake` adapter reports `PROVIDER_ACCEPTED` for work nobody does (`src/fulfillment/adapters.ts`), so real users get
+  manual coordination.
+- No fixture registry or mailbox (R21.5): neither `SUAS_STAGING_FIXTURE_*` variable is set and the stack does not
+  read `/suas/staging/fixture-registry` or `/suas/staging/fixture-mailbox`, so those SSM parameters may be absent.
+  `SUAS_EARLY_ACCESS` opens the relay's recipient allowlist instead. `/suas/staging/email-from` is still required.
 
 ### Region-restricted accounts and default URLs
 
@@ -243,9 +260,15 @@ creates it if applicable. The relay role has no Marketplace permission, so it ca
   zone fails, email relay invokes fail until it recovers. The sender treats a lost connection as ambiguous
   (`src/notifications/lambda-relay-sender.ts`), so those sends settle `UNDELIVERABLE` (`relay_ambiguous_ack`), not
   retried.
+- The Secrets Manager interface endpoint follows the same one-zone rule (R21.9). If that zone fails, a cold start
+  cannot read its secrets and the function fails closed until it recovers; warm containers keep theirs. Its
+  endpoint policy allows one thing: `secretsmanager:GetSecretValue` on the five secrets the in-VPC functions read
+  (session, fingerprint key, reader token, admin and `suas_app` database logins), with `aws:PrincipalAccount` and
+  `aws:ResourceAccount` equal to this account and `aws:PrincipalArn` one of the API, job worker and migrate roles.
+  So code in the VPC cannot use it for other secrets, other calls or another account.
 - Security groups: the Lambda group (API, job worker) and the migrate group to RDS on 5432, nothing else into the
   database group. Lambda egress is otherwise HTTPS only, and only the endpoint security group accepts it. The
-  database is not public.
+  migrate group's only other egress is HTTPS to the endpoint group, to read its secrets. The database is not public.
 - The licence reader (suas-specs R10.1, proposal) would need the job worker to reach the reader's host, which is
   outside AWS. That egress waits on the owner's R9.2 decision (question 8) and is not built here: no NAT, no
   `SUAS_SCRY_BASE_URL`, and `SUAS_LICENCE_READER_MODE=disabled` on every function. Before staging turns the reader
@@ -259,15 +282,15 @@ does not select it and creates no `execute-api` endpoint (R6.12 is not accepted)
 (`src/inference/bedrock-inference.ts`) runs only in the inference relay, outside the VPC, so there is no
 `bedrock-runtime` endpoint either (R17.3, released in 0.11.0).
 
-| Service             | SDK client               | Code that uses it                                                                       | Endpoint           |
-| ------------------- | ------------------------ | --------------------------------------------------------------------------------------- | ------------------ |
-| AWS Lambda (Invoke) | `@aws-sdk/client-lambda` | `src/notifications/lambda-relay-sender.ts` (`InvokeCommand`, the email relay)           | interface `lambda` |
-| AWS Lambda (Invoke) | `@aws-sdk/client-lambda` | `src/identity/va-confirmation-lambda-relay.ts` (the VA verify function, vaSandbox only) | interface `lambda` |
-| AWS Lambda (Invoke) | `@aws-sdk/client-lambda` | `src/inference/lambda-relay-inference.ts` (the inference relay, modelInference=bedrock) | interface `lambda` |
-| Amazon S3           | `@aws-sdk/client-s3`     | `src/storage/s3-object-storage.ts` (put, get, delete)                                   | gateway `s3`       |
+| Service             | SDK client                        | Code that uses it                                                                       | Endpoint                   |
+| ------------------- | --------------------------------- | --------------------------------------------------------------------------------------- | -------------------------- |
+| AWS Lambda (Invoke) | `@aws-sdk/client-lambda`          | `src/notifications/lambda-relay-sender.ts` (`InvokeCommand`, the email relay)           | interface `lambda`         |
+| AWS Lambda (Invoke) | `@aws-sdk/client-lambda`          | `src/identity/va-confirmation-lambda-relay.ts` (the VA verify function, vaSandbox only) | interface `lambda`         |
+| AWS Lambda (Invoke) | `@aws-sdk/client-lambda`          | `src/inference/lambda-relay-inference.ts` (the inference relay, modelInference=bedrock) | interface `lambda`         |
+| Amazon S3           | `@aws-sdk/client-s3`              | `src/storage/s3-object-storage.ts` (put, get, delete)                                   | gateway `s3`               |
+| AWS Secrets Manager | `@aws-sdk/client-secrets-manager` | `src/aws/runtime-secrets.ts` (`GetSecretValue` at cold start, R21.9)                    | interface `secretsmanager` |
 
-Not needed: **Secrets Manager** inside the VPC (the in-VPC code reads configuration from environment variables;
-only the relays, outside the VPC, read their secrets), **CloudWatch Logs** (the code never calls it; Lambda logging does not use the VPC), **STS/KMS**
+Not needed: **CloudWatch Logs** (the code never calls it; Lambda logging does not use the VPC), **STS/KMS**
 (credentials come from the Lambda role).
 
 ### Assets bucket
@@ -284,7 +307,18 @@ decision.
 
 PostgreSQL 17, `db.t4g.micro`, single-AZ, 20 GB gp3, encrypted, 7-day backups, deletion protection, final
 snapshot on delete. `rds.force_ssl=1`. Credentials are generated into Secrets Manager (URL-safe
-characters).
+characters): the admin login `suas_admin` and the app login `suas_app` (R21.9(b)).
+
+The API and job worker connect as **`suas_app`**; the migrate function keeps `suas_admin`. After applying
+migrations, every migrate run ensures the role (`src/db/app-role.ts`): it creates it or resets its password and
+attributes (`LOGIN NOCREATEDB NOCREATEROLE`), then grants `CONNECT` on the database, `USAGE` on schema `public`,
+`SELECT, INSERT, UPDATE, DELETE` on every table, `USAGE, SELECT` on every sequence, and the same through
+`ALTER DEFAULT PRIVILEGES` for tables and sequences later migrations add. It revokes everything else on tables and
+sequences, `CREATE` on `public`, and `INSERT, UPDATE, DELETE, TRUNCATE` on the migration bookkeeping
+(`suas_schema_migrations`, `suas_schema_metadata`), which startup only reads. So the role runs no DDL, `TRUNCATE`,
+`REFERENCES` or `TRIGGER`. The password reaches PostgreSQL only as a SCRAM-SHA-256 verifier computed in Node and
+bound as a transaction-local setting; a failure reports its SQLSTATE only. Functions need no grant: every function
+in the schema is a trigger function, executable by `PUBLIC` by default. Advisory locks need no grant either.
 
 There is **no RDS Proxy** (R14.1 proposal, lean synthetic STAGING). The API, job worker and migrate functions all
 connect to the instance endpoint directly, with `DATABASE_SSL_MODE=verify` (the certificate chain and the host name,
@@ -311,6 +345,8 @@ See "Known risks".
 Rough monthly estimates in `us-west-2` from the R14.1 proposal, not checked against an AWS bill: about **$55/mo as
 first designed** versus about **$26/mo lean**. The difference is RDS Proxy (about $22/mo, billed at its 2-vCPU
 minimum) and the Lambda interface endpoint's second zone (about $7.30/mo per zone). See "Before production".
+The Secrets Manager interface endpoint (R21.9) adds about $7.30/mo (one zone), plus Secrets Manager's per-call
+charge for one read per secret per cold start.
 
 ### Lambda package
 
@@ -335,58 +371,72 @@ failure so the invocation fails.
 
 ### Secrets
 
-The application reads configuration from environment variables only (`src/config/schema.ts`). The session secret
-(64 generated characters) and the database credentials are in Secrets Manager and are injected as CloudFormation
-dynamic references (`{{resolve:secretsmanager:...}}`), resolved at deploy time. **The template never contains the
-values, but the resolved values are visible to anyone who can read the Lambda configuration** (for example
-`lambda:GetFunctionConfiguration`). The owner accepted this for synthetic staging data. See "Before production".
-Two more secrets follow the same pattern. `SUAS_FINGERPRINT_KEY` (64 generated letters and digits, valid base64 of
-48 bytes) keys the VA identity and licence hashes (VA_CONFIRMATION_FLOW.md §2.1). It goes to the API and job
-worker, with its id `SUAS_FINGERPRINT_KEY_ID=staging-1` as a plain value. To rotate it, move the pair to
-`SUAS_FINGERPRINT_KEY_PREVIOUS` / `_PREVIOUS_ID`, set a new key and id, and deploy. `SUAS_SCRY_API_TOKEN` (64
-generated characters) is the licence reader's bearer token and goes to the job worker only; the same value is set
-on the reader. No role has `secretsmanager:GetSecretValue`.
-Rotating a secret needs a redeploy. The API, job worker and migrate functions all connect to the instance as the
-generated master user (`suas_admin`, an `rds_superuser`).
+R21.9(a) (SUAS-specs 0.14.0): **no Lambda environment holds a secret value or a CloudFormation dynamic reference.**
+Each in-VPC function's environment holds only secret ARNs (`*_SECRET_ID`), and `src/aws/runtime-secrets.ts` reads
+the values from Secrets Manager once per container, before configuration loads. A secret that cannot be read, is
+empty or is malformed stops startup with an error naming the id variable, never the value. LOCAL and TEST set no
+`*_SECRET_ID` and keep plain variables.
+
+| Variable                         | Secret                                                             | Fills                                        | Functions                |
+| -------------------------------- | ------------------------------------------------------------------ | -------------------------------------------- | ------------------------ |
+| `SUAS_SESSION_SECRET_ID`         | `SessionSecret` (64 generated characters)                          | `SUAS_SESSION_SECRET`                        | API, job worker, migrate |
+| `SUAS_FINGERPRINT_KEY_SECRET_ID` | `FingerprintKeySecret` (64 letters and digits, base64 of 48 bytes) | `SUAS_FINGERPRINT_KEY`                       | API, job worker          |
+| `SUAS_SCRY_API_TOKEN_SECRET_ID`  | `ScryApiTokenSecret` (64 generated characters)                     | `SUAS_SCRY_API_TOKEN`                        | job worker               |
+| `SUAS_DATABASE_SECRET_ID`        | `AppDatabaseSecret` (`suas_app`); the admin secret on migrate      | the login on `DATABASE_URL`                  | API, job worker, migrate |
+| `SUAS_APP_DATABASE_SECRET_ID`    | `AppDatabaseSecret`                                                | the `suas_app` password the migrate run sets | migrate                  |
+
+`DATABASE_URL` in the environment names the instance and database only (`postgresql://<instance address>:5432/suas`);
+the loader adds the secret's login. Each role has `secretsmanager:GetSecretValue` on exactly the secrets in its
+row, nothing else (see "IAM"). `SUAS_FINGERPRINT_KEY_ID=staging-1` stays a plain value. To rotate the fingerprint
+key, move the pair to `SUAS_FINGERPRINT_KEY_PREVIOUS` / `_PREVIOUS_ID` (plain variables today), set a new key and id,
+and deploy. The reader token's value is also set on the reader.
+
+Rotating a secret: put the new value, then start new containers (a deploy, or a configuration change); warm
+containers keep the old value. For `AppDatabaseSecret`, run the migrate function first so the role takes the new
+password. The bootstrap boundary (`SuasStagingRuntimeBoundary`) allows these reads in its own statement,
+`RuntimeSecretsInVpc`: `GetSecretValue` only, on these five generated secrets by name, and `GeneratedSecrets` lists
+`AppDatabaseSecret`. Update the bootstrap stack from the administrator identity before the first deploy that needs
+it; until then CloudFormation cannot create the app secret and the functions fail closed at startup
+([`docs/runbooks/aws-staging-bootstrap.md`](../docs/runbooks/aws-staging-bootstrap.md)).
 
 ### Environment variables (API function)
 
-All values are plain except the three marked secret. Other functions get the subset they need (see `lib/backend-stack.ts`);
+All values are plain; secrets appear only as ARNs (see "Secrets"). Other functions get the subset they need (see `lib/backend-stack.ts`);
 each function's environment is checked against the application's own config validator in the tests.
 
-| Variable                                                                                        | Value                                                                                                                                |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `SUAS_ENV`                                                                                      | `STAGING`                                                                                                                            |
-| `SUAS_SPEC_VERSION`, `SUAS_RELEASE_MANIFEST`                                                    | from `src/release/pins.ts` (so a re-pin follows automatically)                                                                       |
-| `SUAS_ALLOW_REAL_EXTERNAL_EFFECTS`                                                              | `false`                                                                                                                              |
-| `SUAS_SESSION_SECRET`                                                                           | secret (Secrets Manager)                                                                                                             |
-| `SUAS_FINGERPRINT_KEY`, `SUAS_FINGERPRINT_KEY_ID`                                               | secret (Secrets Manager), `staging-1`; API and job worker only                                                                       |
-| `DATABASE_URL`                                                                                  | secret: `postgresql://user:password@<instance address>:5432/suas` on every in-VPC function (no RDS Proxy, R14.1 proposal)            |
-| `DATABASE_SSL_MODE`, `DATABASE_SSL_CA_FILE`, `DATABASE_POOL_MAX`                                | `verify`, `/var/task/rds-global-bundle.crt`, `3` on the API and job worker; the migrate function sets `DATABASE_POOL_MAX` to `1`     |
-| `SUAS_MIGRATIONS_MODE`                                                                          | `validate` (the migrate function uses `apply`; the job worker uses `off`)                                                            |
-| `SUAS_BROWSER_AUTH_MODE`, `SUAS_BROWSER_TENANT_ID`                                              | `email_otp`, the `browserTenantId` context                                                                                           |
-| `SUAS_EMAIL_MODE`, `SUAS_EMAIL_RELAY_FUNCTION`                                                  | `resend`, the relay function name (API and job worker). `RESEND_API_KEY` and `SUAS_EMAIL_FROM` are set on the relay only.            |
-| `SUAS_VA_CONFIRMATION_MODE`, `SUAS_VA_CONFIRMATION_RELAY_FUNCTION`                              | unset (`disabled`); with `vaSandbox=true`, `sandbox` and the verify function name (API only). No VA key or base URL on the API.      |
-| `SUAS_SMS_MODE`                                                                                 | `sink` (as today's staging)                                                                                                          |
-| `SUAS_AWS_REGION`                                                                               | the `region` context (default `us-west-2`)                                                                                           |
-| `SUAS_MODEL_INFERENCE_MODE`                                                                     | the `modelInference` context (default `disabled`). See "Model inference".                                                            |
-| `SUAS_BEDROCK_MODEL_ID`, `SUAS_BEDROCK_GUARDRAIL_ID`, `SUAS_BEDROCK_GUARDRAIL_VERSION`          | unset; with `modelInference=bedrock`, the `bedrockModelId` context and the guardrail's id and version (API and relay).               |
-| `SUAS_MODEL_INFERENCE_RELAY_FUNCTION`                                                           | unset; with `modelInference=bedrock`, the inference relay function name (API only).                                                  |
-| `SUAS_CHAT_ASSIST_MODE`                                                                         | unset (`disabled`); with `chatAssist=true`, `enabled` (API only). See "Model inference".                                             |
-| `SUAS_OBJECT_STORAGE_MODE`, `SUAS_S3_BUCKET`                                                    | `s3`, the assets bucket (API and job worker)                                                                                         |
-| `SUAS_ID_VERIFICATION_MODE`                                                                     | `disabled` (no provider chosen). `fake` is refused on STAGING (D-052).                                                               |
-| `SUAS_LICENCE_READER_MODE`                                                                      | `disabled` on every function (R10.1 proposal; reader egress undecided, R9.2). `SUAS_SCRY_BASE_URL` is not set.                       |
-| `SUAS_CHAT_PUSH_MODE`                                                                           | `disabled`. R6.12 is not accepted. `SUAS_CHAT_WS_ENDPOINT` and `SUAS_CHAT_WS_PUBLIC_URL` are not set.                                |
-| `SUAS_CORS_ALLOWED_ORIGINS`                                                                     | `https://<webHostname>` (`https://staging.suasqrf.com`), API function only (R11.3, D-038). See "Cross-origin web client".            |
-| `SUAS_STAGING_FIXTURE_REGISTRY`                                                                 | the SSM parameter `/suas/staging/fixture-registry`, resolved at deploy; also on the job worker and migrate functions (R11.5, D-052). |
-| `SUAS_STAGING_FIXTURE_MAILBOX`                                                                  | the SSM parameter `/suas/staging/fixture-mailbox` (one real mailbox), resolved at deploy; same three functions (R11.7).              |
-| `SUAS_TRANSPORTATION_ADAPTER_MODE`, `SUAS_SHELTER_ADAPTER_MODE`, `SUAS_FOOD_ADAPTER_MODE`       | `fake`                                                                                                                               |
-| `SUAS_PEER_SUPPORT_ADAPTER_MODE`                                                                | `manual`                                                                                                                             |
-| `SUAS_SUPPORT_SIGNAL_MODE`, `SUAS_SAFETY_COPY_MODE`, `SUAS_SENSITIVE_AGGREGATE_REPORTING`       | `fixture`, the `safetyCopyMode` context, `disabled`                                                                                  |
-| `SUAS_HTTP_HOST`, `SUAS_HTTP_PORT`                                                              | `0.0.0.0`, `8080`                                                                                                                    |
-| `SUAS_LOG_LEVEL`                                                                                | `info`                                                                                                                               |
-| `SUAS_BUILD_COMMIT`, `SUAS_BUILD_TIMESTAMP`                                                     | stamped at synth                                                                                                                     |
-| `AWS_LAMBDA_EXEC_WRAPPER`, `AWS_LWA_PORT`, `AWS_LWA_READINESS_CHECK_PATH`, `AWS_LWA_ASYNC_INIT` | `/opt/bootstrap`, `8080`, `/api/v0/health`, `true` (Lambda Web Adapter)                                                              |
+| Variable                                                                                        | Value                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUAS_ENV`                                                                                      | `STAGING`                                                                                                                                                                                                                                            |
+| `SUAS_SPEC_VERSION`, `SUAS_RELEASE_MANIFEST`                                                    | from `src/release/pins.ts` (so a re-pin follows automatically)                                                                                                                                                                                       |
+| `SUAS_ALLOW_REAL_EXTERNAL_EFFECTS`                                                              | `false`                                                                                                                                                                                                                                              |
+| `SUAS_SESSION_SECRET_ID`                                                                        | ARN of the session secret, read at startup (see "Secrets")                                                                                                                                                                                           |
+| `SUAS_FINGERPRINT_KEY_SECRET_ID`, `SUAS_FINGERPRINT_KEY_ID`                                     | ARN of the fingerprint key secret, `staging-1`; API and job worker only                                                                                                                                                                              |
+| `DATABASE_URL`, `SUAS_DATABASE_SECRET_ID`                                                       | `postgresql://<instance address>:5432/suas` with no login, and the ARN of the `suas_app` secret whose login the loader adds (no RDS Proxy, R14.1 proposal). The migrate function names the admin secret and also gets `SUAS_APP_DATABASE_SECRET_ID`. |
+| `DATABASE_SSL_MODE`, `DATABASE_SSL_CA_FILE`, `DATABASE_POOL_MAX`                                | `verify`, `/var/task/rds-global-bundle.crt`, `3` on the API and job worker; the migrate function sets `DATABASE_POOL_MAX` to `1`                                                                                                                     |
+| `SUAS_MIGRATIONS_MODE`                                                                          | `validate` (the migrate function uses `apply`; the job worker uses `off`)                                                                                                                                                                            |
+| `SUAS_BROWSER_AUTH_MODE`, `SUAS_BROWSER_TENANT_ID`                                              | `email_otp`, the `browserTenantId` context                                                                                                                                                                                                           |
+| `SUAS_EMAIL_MODE`, `SUAS_EMAIL_RELAY_FUNCTION`                                                  | `resend`, the relay function name (API and job worker). `RESEND_API_KEY` and `SUAS_EMAIL_FROM` are set on the relay only.                                                                                                                            |
+| `SUAS_VA_CONFIRMATION_MODE`, `SUAS_VA_CONFIRMATION_RELAY_FUNCTION`                              | unset (`disabled`); with `vaSandbox=true`, `sandbox` and the verify function name (API only). No VA key or base URL on the API.                                                                                                                      |
+| `SUAS_SMS_MODE`                                                                                 | `sink` (as today's staging)                                                                                                                                                                                                                          |
+| `SUAS_AWS_REGION`                                                                               | the `region` context (default `us-west-2`)                                                                                                                                                                                                           |
+| `SUAS_MODEL_INFERENCE_MODE`                                                                     | the `modelInference` context (default `disabled`). See "Model inference".                                                                                                                                                                            |
+| `SUAS_BEDROCK_MODEL_ID`, `SUAS_BEDROCK_GUARDRAIL_ID`, `SUAS_BEDROCK_GUARDRAIL_VERSION`          | unset; with `modelInference=bedrock`, the `bedrockModelId` context and the guardrail's id and version (API and relay).                                                                                                                               |
+| `SUAS_MODEL_INFERENCE_RELAY_FUNCTION`                                                           | unset; with `modelInference=bedrock`, the inference relay function name (API only).                                                                                                                                                                  |
+| `SUAS_CHAT_ASSIST_MODE`                                                                         | unset (`disabled`); with `chatAssist=true`, `enabled` (API only). See "Model inference".                                                                                                                                                             |
+| `SUAS_OBJECT_STORAGE_MODE`, `SUAS_S3_BUCKET`                                                    | `s3`, the assets bucket (API and job worker)                                                                                                                                                                                                         |
+| `SUAS_ID_VERIFICATION_MODE`                                                                     | `disabled` (no provider chosen). `fake` is refused on STAGING (D-052).                                                                                                                                                                               |
+| `SUAS_LICENCE_READER_MODE`                                                                      | `disabled` on every function (R10.1 proposal; reader egress undecided, R9.2). `SUAS_SCRY_BASE_URL` is not set.                                                                                                                                       |
+| `SUAS_CHAT_PUSH_MODE`                                                                           | `disabled`. R6.12 is not accepted. `SUAS_CHAT_WS_ENDPOINT` and `SUAS_CHAT_WS_PUBLIC_URL` are not set.                                                                                                                                                |
+| `SUAS_CORS_ALLOWED_ORIGINS`                                                                     | `https://<webHostname>` (`https://staging.suasqrf.com`), API function only (R11.3, D-038). See "Cross-origin web client".                                                                                                                            |
+| `SUAS_STAGING_FIXTURE_REGISTRY`                                                                 | the SSM parameter `/suas/staging/fixture-registry`, resolved at deploy; also on the job worker and migrate functions (R11.5, D-052). Not set with `earlyAccess=true` (R21.5).                                                                        |
+| `SUAS_STAGING_FIXTURE_MAILBOX`                                                                  | the SSM parameter `/suas/staging/fixture-mailbox` (one real mailbox), resolved at deploy; same three functions and the relay (R11.7). Not set with `earlyAccess=true` (R21.5).                                                                       |
+| `SUAS_TRANSPORTATION_ADAPTER_MODE`, `SUAS_SHELTER_ADAPTER_MODE`, `SUAS_FOOD_ADAPTER_MODE`       | `fake`; `manual` with `earlyAccess=true` (ruling R5)                                                                                                                                                                                                 |
+| `SUAS_PEER_SUPPORT_ADAPTER_MODE`                                                                | `manual`                                                                                                                                                                                                                                             |
+| `SUAS_SUPPORT_SIGNAL_MODE`, `SUAS_SAFETY_COPY_MODE`, `SUAS_SENSITIVE_AGGREGATE_REPORTING`       | `fixture` (`disabled` with `earlyAccess=true`, R21.9(c)), the `safetyCopyMode` context, `disabled`                                                                                                                                                   |
+| `SUAS_HTTP_HOST`, `SUAS_HTTP_PORT`                                                              | `0.0.0.0`, `8080`                                                                                                                                                                                                                                    |
+| `SUAS_LOG_LEVEL`                                                                                | `info`                                                                                                                                                                                                                                               |
+| `SUAS_BUILD_COMMIT`, `SUAS_BUILD_TIMESTAMP`                                                     | stamped at synth                                                                                                                                                                                                                                     |
+| `AWS_LAMBDA_EXEC_WRAPPER`, `AWS_LWA_PORT`, `AWS_LWA_READINESS_CHECK_PATH`, `AWS_LWA_ASYNC_INIT` | `/opt/bootstrap`, `8080`, `/api/v0/health`, `true` (Lambda Web Adapter)                                                                                                                                                                              |
 
 `SUAS_DEMO_FIXED_CODE` is not set. `RESEND_API_KEY` is not used.
 
@@ -404,8 +454,9 @@ the trust boundary is the staging web origin only. Changing `webHostname` change
 STAGING admits only the `tenant-id:user-id` pairs in `SUAS_STAGING_FIXTURE_REGISTRY` (D-052); an empty registry
 admits nobody. The stack reads the registry from the SSM String parameter `/suas/staging/fixture-registry`.
 CloudFormation resolves it at each deploy, so no function reads SSM at run time and none has an `ssm:` grant;
-change the value, then redeploy `Suas-Staging-Backend`. The parameter must exist before the first deploy. The
-registry holds identifiers only.
+change the value, then redeploy `Suas-Staging-Backend`. The parameter must exist before the first deploy without
+`earlyAccess`; with `earlyAccess=true` the stack reads neither fixture parameter (R21.5). The registry holds
+identifiers only.
 
 Sign-in on STAGING is an emailed code, which a synthetic address never receives. So a fixture address may also be
 a plus address `local+tag@domain` of the one mailbox in `/suas/staging/fixture-mailbox` (R11.7, contributor
@@ -418,7 +469,8 @@ template. Steps:
 ### IAM
 
 Each function has its own role with no managed policies: write to its own log group, plus the ENI actions Lambda
-needs in a VPC (not scopable). Added grants: `lambda:InvokeFunction` on the email relay only (API and job worker);
+needs in a VPC (not scopable). Added grants: `secretsmanager:GetSecretValue` on exactly the secrets the
+function's environment names (R21.9; see "Secrets"); `lambda:InvokeFunction` on the email relay only (API and job worker);
 S3 get/put/delete on the assets bucket objects plus `s3:ListBucket` on the bucket itself (API; without it a
 missing key returns AccessDenied instead of NoSuchKey). This covers the licence images too: submit, the admin image
 route and deletion. The job worker gets S3 get/delete on `licence-reviews/*` only, plus `s3:ListBucket` on the
@@ -471,7 +523,7 @@ Private bucket (block public access, SSL enforced), CloudFront with Origin Acces
 not set yet. **Build the SPA for staging before deploying the web stack:**
 `cd web && VITE_SUAS_API_BASE_URL=https://api.staging.suasqrf.com npm run build`. The `web/dist` that
 `web npm run check` produces has no API URL and is wrong for deployment. With the backend deployed with
-`-c publicDemo=true`, also set `VITE_SUAS_EARLY_ACCESS=enabled` so the build is noindex with a `robots.txt` of
+`-c earlyAccess=true`, also set `VITE_SUAS_EARLY_ACCESS=enabled` so the build is noindex with a `robots.txt` of
 `Disallow: /`; that is all the flag does (R21.2, SUAS-specs 0.14.0). The build fails if the retired
 `VITE_SUAS_PUBLIC_DEMO` is set. The web app shows no sign-in acknowledgement (R21.3) and no environment chip (R21.2).
 
@@ -528,10 +580,13 @@ the owner releases R17 and gives the written OK:
    step is not in the template.
 4. **Run the migrate function** after every deploy that adds migrations. From a shell with credentials:
    `aws lambda invoke --function-name <MigrateFunctionName output> --cli-binary-format raw-in-base64-out out.json`
-   and read `out.json` (`schema_version`, `applied_now`). Until it has run, the API fails closed at startup
-   because `SUAS_MIGRATIONS_MODE=validate` finds pending migrations.
+   and read `out.json` (`schema_version`, `applied_now`, `app_role`). Until it has run, the API fails closed at
+   startup because `SUAS_MIGRATIONS_MODE=validate` finds pending migrations. The first deploy with `suas_app`
+   (R21.9) needs this run too, before the API and job worker take traffic: they log in as `suas_app`, which the run
+   creates (`app_role: "suas_app"`). The deploy workflow already migrates while they are held at concurrency 0.
 5. Accept the AWS BAA in AWS Artifact before any real Veteran data (plan §7). Staging stays synthetic.
-6. **Create the fixture registry before the first backend deploy, and seed it after migrating.** Pick up to ten
+6. **Create the fixture registry before the first backend deploy, and seed it after migrating** (synthetic STAGING
+   only; skip with `earlyAccess=true`, which retires the fixtures, R21.5). Pick up to ten
    new user ids (`uuidgen | tr A-Z a-z`) and write them under the browser tenant:
    `aws ssm put-parameter --name /suas/staging/fixture-registry --type String --value "00000000-0000-4000-8000-000000000001:<user id>,..."`.
    Also store the mailbox that receives fixture codes (it must exist before the first deploy):
@@ -602,13 +657,12 @@ owner decision.
 
 ## Before production
 
-Not needed for synthetic staging, required before any real Veteran data (plan §7 gates also apply):
+Not done. Early-access STAGING runs without them, as risks recorded in R21.9(e) (SUAS-specs 0.14.0); all are
+required before production (plan §7 gates also apply):
 
-- Fetch secrets at run time (needs application code), or use RDS Proxy IAM authentication. Today the session
-  secret and the database credentials are CloudFormation dynamic references, visible in the Lambda configuration.
-- A least-privilege `suas_app` database role for the API, WebSocket and job worker functions. Today they use the
-  generated master user, which is an `rds_superuser`. Only the migrate function needs schema-change rights.
-- Secret rotation: a rotation needs a redeploy while secrets are injected as environment variables.
+- Secret rotation: none is configured. A new value reaches new containers only (see "Secrets").
+- The WebSocket function (not deployed) still reads plain environment variables; give it the runtime secret loader
+  and the `suas_app` login before it is deployed.
 - A notification target for the alarms, and a CSP on the web distribution.
 - Restore RDS Proxy (or an equivalent connection pooler) for the API and job worker, and place the Lambda interface
   endpoint in every zone the functions run in. Lean synthetic STAGING removed both (R14.1 proposal).

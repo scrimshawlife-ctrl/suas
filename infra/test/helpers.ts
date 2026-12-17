@@ -1,5 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
+import { readRuntimeSecrets } from '../../src/aws/runtime-secrets.js';
+import type { ConfigSource } from '../../src/config/index.js';
 import type { DnsStack } from '../lib/dns-stack.js';
 import { createStagingApp, type StagingStacks } from '../lib/staging.js';
 import type { WebCertStack } from '../lib/web-cert-stack.js';
@@ -82,19 +84,29 @@ export function resolveForValidation(
   }
   if ('Fn::Join' in node) {
     const [sep, parts] = node['Fn::Join'] as [string, Json[]];
-    const secretRef = parts[1] as Record<string, Json> | undefined;
-    if (
-      parts.length === 3 &&
-      parts[0] === '{{resolve:secretsmanager:' &&
-      parts[2] === ':SecretString:::}}' &&
-      secretRef !== undefined &&
-      'Ref' in secretRef
-    ) {
-      // A whole generated secret: 64 letters and digits, distinct per secret, like the real one.
-      const seed = String(secretRef.Ref).replace(/[^A-Za-z0-9]/g, '');
-      return seed.repeat(Math.ceil(64 / seed.length)).slice(0, 64);
-    }
     return parts.map((part) => resolveForValidation(part, resources)).join(sep);
   }
   throw new Error(`Unhandled intrinsic: ${JSON.stringify(value)}`);
+}
+
+/**
+ * A function's environment as the application loads it on AWS (R21.9): each value resolved, then
+ * its `*_SECRET_ID` secrets read through the real loader from sample values. A database secret
+ * gets a login; any other gets 64 letters and digits, distinct per secret like the real ones.
+ */
+export async function validationEnv(
+  variables: Record<string, unknown>,
+  resources: Record<string, { Type: string }>,
+): Promise<ConfigSource> {
+  const env = Object.fromEntries(
+    Object.entries(variables).map(([k, v]) => [k, resolveForValidation(v, resources)]),
+  );
+  const sample = (secretId: string): string => {
+    if (secretId === env.SUAS_DATABASE_SECRET_ID) {
+      return JSON.stringify({ username: 'suas_app', password: 'sample-password' });
+    }
+    const seed = secretId.replace(/[^A-Za-z0-9]/g, '');
+    return seed.repeat(Math.ceil(64 / seed.length)).slice(0, 64);
+  };
+  return { ...env, ...(await readRuntimeSecrets(env, (id) => Promise.resolve(sample(id)))) };
 }

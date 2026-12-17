@@ -256,7 +256,12 @@ describe('staging privilege boundary', () => {
       const { byName, statements: all } = loadPolicies(parameters);
       const generated = all.filter((s) => s.Sid === 'GeneratedSecrets');
       expect(generated).toHaveLength(1);
-      const runtime = byName.SuasStagingRuntimeBoundary!.find((s) => s.Sid === 'RuntimeSecrets');
+      const boundary = byName.SuasStagingRuntimeBoundary!;
+      const relayRuntime = boundary.find((s) => s.Sid === 'RuntimeSecrets');
+      const inVpcRuntime = boundary.find((s) => s.Sid === 'RuntimeSecretsInVpc');
+      // R21.9: the in-VPC functions only ever call GetSecretValue (src/aws/runtime-secrets.ts).
+      expect([inVpcRuntime?.Action].flat()).toEqual(['secretsmanager:GetSecretValue']);
+      const runtime = { Resource: [...patterns(relayRuntime), ...patterns(inVpcRuntime)] };
       for (const pattern of [...patterns(generated[0]), ...patterns(runtime)]) {
         expect(pattern).not.toMatch(/secret:\*?$/);
       }
@@ -269,15 +274,21 @@ describe('staging privilege boundary', () => {
         expect(patterns(generated[0]).some((p) => globMatches(p, sampleArn(logicalId)))).toBe(true);
       }
 
-      // The email relay reads its key at run time, so the boundary must allow that one secret.
-      const relay = Object.values(s.backend.findResources('AWS::Lambda::Function')).find(
-        (f: any) => f.Properties.Environment?.Variables?.SUAS_EMAIL_SECRET_ID !== undefined,
+      // The functions read the secrets their `*_SECRET_ID` variables name at run time (the email
+      // relay; R21.9 for the in-VPC functions), so the boundary allows exactly those.
+      const attachments = s.backend.findResources('AWS::SecretsManager::SecretTargetAttachment');
+      const secretOf = (ref: string): string => attachments[ref]?.Properties.SecretId.Ref ?? ref;
+      const readAtRunTime = new Set(
+        Object.values<any>(s.backend.findResources('AWS::Lambda::Function')).flatMap((f) =>
+          Object.entries<any>(f.Properties.Environment?.Variables ?? {})
+            .filter(([name, value]) => name.endsWith('_SECRET_ID') && value?.Ref !== undefined)
+            .map(([, value]) => secretOf(String(value.Ref))),
+        ),
       );
-      const relaySecret = relay!.Properties.Environment.Variables.SUAS_EMAIL_SECRET_ID.Ref;
-      expect(Object.keys(secrets)).toContain(relaySecret);
-      expect(patterns(runtime).some((p) => globMatches(p, sampleArn(relaySecret)))).toBe(true);
-      for (const other of Object.keys(secrets).filter((id) => id !== relaySecret)) {
-        expect(patterns(runtime).some((p) => globMatches(p, sampleArn(other)))).toBe(false);
+      expect(readAtRunTime.size).toBeGreaterThanOrEqual(6);
+      for (const id of Object.keys(secrets)) {
+        const allowed = patterns(runtime).some((p) => globMatches(p, sampleArn(id)));
+        expect(allowed, id).toBe(readAtRunTime.has(id));
       }
     }
   });
