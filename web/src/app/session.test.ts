@@ -105,6 +105,26 @@ describe('followSignOutElsewhere', () => {
     stop();
   });
 
+  // Any same-origin script can post on the channel, so a message naming someone else (with extra
+  // fields, repeated) must never end this tab's session, call logout, or be relayed onward.
+  it("ignores a forged sign-out naming another account's userId", async () => {
+    const queryClient = signedInTab('user-2');
+    const stop = followSignOutElsewhere(queryClient);
+    const bystander = openTab();
+    const forger = openTab();
+    for (let i = 0; i < 3; i += 1) {
+      forger.channel.postMessage({ type: 'signed-out', userId: 'user-1', force: true });
+    }
+    await vi.advanceTimersByTimeAsync(LOGOUT_RETRY_MS * 2);
+    expect(post).not.toHaveBeenCalled();
+    expect(tokenStore.getToken()).toBe('tok-here');
+    expect(tokenStore.isSignedOut()).toBe(false);
+    expect(openDraft.get()).toBe('draft-1');
+    expect(queryClient.getQueryData(queryKeys.me)).toEqual({ user_id: 'user-2' });
+    expect(bystander.received).toHaveLength(3);
+    stop();
+  });
+
   it('still forgets the session here when the server logout fails', async () => {
     post.mockRejectedValue(new Error('offline'));
     const queryClient = signedInTab('user-1');
@@ -122,6 +142,23 @@ describe('followSignOutElsewhere', () => {
     sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     sender.channel.postMessage({ type: 'signed-out', userId: 'user-1' });
     expect(post).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  // A same-origin script can post the message in a loop. Once the token is gone the tab has no
+  // session left to end, so a burst costs one logout (and its one retry), not one per message.
+  it('sends at most one logout for a burst of sign-out messages, even when the logout fails', async () => {
+    post.mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'down'));
+    const queryClient = signedInTab('user-1');
+    const stop = followSignOutElsewhere(queryClient);
+    const sender = openTab();
+    for (let i = 0; i < 50; i += 1) {
+      sender.channel.postMessage({ type: 'signed-out', userId: i % 2 === 0 ? 'user-1' : null });
+    }
+    await vi.advanceTimersByTimeAsync(LOGOUT_RETRY_MS * 3);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledOnce();
+    expectSessionGone(queryClient);
     stop();
   });
 
@@ -203,6 +240,37 @@ describe('endSnapshotSession', () => {
     expect(leave).not.toHaveBeenCalled();
     expect(tokenStore.getToken()).toBe('tok-newer');
     expect(openDraft.get()).toBe('draft-1');
+    expect(tab.received).toEqual([{ type: 'signed-out', userId: 'user-1' }]);
+  });
+
+  // `leave` yields, so a new sign-in can land while it runs; the second compare must keep it.
+  it('when a newer session arrives while leaving: keeps it and only tells the other tabs', async () => {
+    const queryClient = signedInTab('user-1');
+    const snapshot = snapshotSession(queryClient);
+    const tab = openTab();
+    const leave = vi.fn(async () => {
+      await Promise.resolve();
+      tokenStore.setToken('tok-newer');
+    });
+    await endSnapshotSession(queryClient, snapshot, leave);
+    expect(leave).toHaveBeenCalledOnce();
+    expect(tokenStore.getToken()).toBe('tok-newer');
+    expect(tokenStore.isSignedOut()).toBe(false);
+    expect(openDraft.get()).toBe('draft-1');
+    expect(tab.received).toEqual([{ type: 'signed-out', userId: 'user-1' }]);
+  });
+
+  // The server already ended the session, so a failed `leave` must not leave its token here.
+  it('still signs out here and tells the other tabs when leaving throws, then reports the failure', async () => {
+    const queryClient = signedInTab('user-1');
+    const snapshot = snapshotSession(queryClient);
+    const tab = openTab();
+    const leave = vi.fn(() => Promise.reject(new Error('navigation failed')));
+    await expect(endSnapshotSession(queryClient, snapshot, leave)).rejects.toThrow(
+      'navigation failed',
+    );
+    expectSessionGone(queryClient);
+    expect(tokenStore.isSignedOut()).toBe(true);
     expect(tab.received).toEqual([{ type: 'signed-out', userId: 'user-1' }]);
   });
 });

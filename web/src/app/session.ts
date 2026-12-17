@@ -33,6 +33,7 @@ export function snapshotSession(queryClient: QueryClient): SessionSnapshot {
 /**
  * Ends the snapshot's session after the server ended it. If this tab still holds it: `leave`,
  * then a full sign-out here. If a newer session replaced it: only the other tabs are told.
+ * The sign-out happens even when `leave` throws; its error is then passed on.
  */
 export async function endSnapshotSession(
   queryClient: QueryClient,
@@ -40,14 +41,15 @@ export async function endSnapshotSession(
   leave: () => Promise<void>,
 ): Promise<void> {
   const stillHeld = () => snapshot.token !== null && tokenStore.getToken() === snapshot.token;
-  if (stillHeld()) await leave();
-  // No check-then-act gap: this compare and the sign-out after it run in one synchronous task
-  // (after `leave`'s await, never across it), so nothing can swap the token in between.
-  if (!stillHeld()) {
-    announceSignOut(snapshot.userId);
-    return;
+  try {
+    if (stillHeld()) await leave();
+  } finally {
+    // `await leave()` yields, so the token may change while leaving; this second compare catches
+    // that. The compare and the sign-out after it run in one synchronous step after the await,
+    // so nothing can swap the token between them.
+    if (stillHeld()) signOutHere(queryClient, snapshot.userId);
+    else announceSignOut(snapshot.userId);
   }
-  signOutHere(queryClient, snapshot.userId);
 }
 
 /**

@@ -183,13 +183,17 @@ describe('Delete account', () => {
 
   // The server wants a recent sign-in: sign in again and come back here; the account is untouched.
   it('asks for a fresh sign-in on REAUTHENTICATION_REQUIRED and returns here after it', async () => {
-    client.POST.mockRejectedValueOnce(new ApiError(403, 'REAUTHENTICATION_REQUIRED', 'old'));
+    const serverText = 'Session issued 20 minutes ago; recent sign-in required.';
+    client.POST.mockRejectedValueOnce(new ApiError(403, 'REAUTHENTICATION_REQUIRED', serverText));
     const tab = otherTab();
     const router = renderPage();
     await confirmDelete();
+    // Fixed copy only: the server's text and code stay off the page.
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'For your security, sign in again to delete your account.',
+      /^For your security, sign in again to delete your account\.$/,
     );
+    expect(screen.queryByText(serverText, { exact: false })).toBeNull();
+    expect(screen.queryByText('REAUTHENTICATION_REQUIRED', { exact: false })).toBeNull();
     expect(tokenStore.getToken()).toBe('tok');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     expect(await screen.findByText('sign in')).toBeInTheDocument();
