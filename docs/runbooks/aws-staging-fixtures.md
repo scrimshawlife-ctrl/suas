@@ -134,6 +134,8 @@ order (SUAS-specs #113) stands; only the owner lifts it.
 
   It answers `409 ACCOUNT_DELETION_BLOCKED` with `Retry-After` while a VA confirmation try or licence submission of
   the user is inside its 24-hour window, since those limits count per user id and a new sign-up would reset them.
+  It answers `403 REAUTHENTICATION_REQUIRED` unless the session comes from a sign-in in the last 10 minutes
+  (R21.10), so the user of an older session signs in again first.
   Audit, Domain and consent events are kept. The R16.5(b) `staging_demo_retention` sweep is retired. Its housekeeping
   stays as the `auth_challenge_housekeeping` worker sweep on STAGING (`src/auth/challenge-housekeeping.ts`): it
   deletes challenges with no account (refused or over-cap sign-ups) older than 7 days and rate-limit windows older

@@ -19,6 +19,41 @@ export interface AccountDeletionRecord {
   readonly correlationId?: string;
 }
 
+/** A user's own deletion needs a session from a sign-in this recent (R21.10, SUAS-specs 0.14.0). */
+const ACCOUNT_DELETION_RECENT_AUTH_SECONDS = 600;
+
+/** The session is older than the recent sign-in window; signing in again allows the deletion. */
+export class ReauthenticationRequiredError extends Error {
+  readonly code = 'REAUTHENTICATION_REQUIRED';
+  readonly httpStatus = 403;
+
+  constructor() {
+    // Generic on purpose: naming the window would let a stolen session's age be probed.
+    super('Sign in again to delete this account.');
+    this.name = 'ReauthenticationRequiredError';
+  }
+}
+
+/**
+ * A stolen session alone must not delete the account (R21.10 (d)). The age is read on the database
+ * clock that wrote `issued_at` (`createSession`), so instances agree; unknown or future is refused.
+ */
+export async function assertRecentSignInForDeletion(
+  db: Queryable,
+  session: { readonly issuedAt: Date | null },
+): Promise<void> {
+  const result = await db.query<{ now: Date }>('SELECT now() AS now');
+  const now = result.rows[0]?.now;
+  const ageMs =
+    now === undefined || session.issuedAt === null
+      ? Number.NaN
+      : now.getTime() - session.issuedAt.getTime();
+  // NaN fails both comparisons, so an unknown age is refused too.
+  if (!(ageMs >= 0 && ageMs <= ACCOUNT_DELETION_RECENT_AUTH_SECONDS * 1000)) {
+    throw new ReauthenticationRequiredError();
+  }
+}
+
 /** Hours a VA try or licence submission counts toward its per-user limit (R9.1 D3, L8.3). */
 const VERIFICATION_LIMIT_WINDOW_HOURS = 24;
 
