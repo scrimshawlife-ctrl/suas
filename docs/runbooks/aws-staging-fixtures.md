@@ -85,8 +85,14 @@ renames it early access: `SUAS_EARLY_ACCESS` and the `SUAS_EARLY_ACCESS_*` caps 
 `SUAS_PUBLIC_DEMO_*`, and startup refuses any of the old names. Do not deploy it while the STAGING maintenance
 order (SUAS-specs #113) stands; only the owner lifts it.
 
-- Turn it on with `cdk deploy Suas-Staging-Backend -c publicDemo=true`, and build the web app with
-  `VITE_SUAS_PUBLIC_DEMO=enabled`. Deploying without the context turns it off again.
+- Turn it on with `cdk deploy Suas-Staging-Backend -c earlyAccess=true`, and build the web app with
+  `VITE_SUAS_EARLY_ACCESS=enabled`. Deploying without the context turns it off again. The old `publicDemo`,
+  `publicDemoThrottleRate` and `publicDemoThrottleBurst` context keys fail synth, naming the new key (R21.2).
+- Fixtures are retired on early access (R21.5): the stack passes no `SUAS_STAGING_FIXTURE_REGISTRY` or
+  `SUAS_STAGING_FIXTURE_MAILBOX` and does not read `/suas/staging/fixture-registry` or
+  `/suas/staging/fixture-mailbox`, so those SSM parameters may be emptied or deleted. The seed steps above are for
+  synthetic STAGING only. The same context also sets the approved crisis copy, `SUAS_SUPPORT_SIGNAL_MODE=disabled`,
+  `manual` food, shelter and transportation adapters, and refuses `vaSandbox` (infra/README.md "Early access").
 - Anyone can sign up with their own address and receive a code; the fixture registry and the plus-address rule no
   longer limit who signs in or who receives mail. Registered fixture users and their sessions keep working.
 - `demo_acknowledged` on `POST /api/v0/auth/challenges` is deprecated and ignored for one release (R21.3, SUAS-specs
@@ -94,7 +100,7 @@ order (SUAS-specs #113) stands; only the owner lifts it.
 - The `/app` HTML sign-in is off: `POST /app/auth/challenges` and `POST /app/auth/verify` answer `503` with a page
   that points to the web app, and create no challenge. Sign-in and sign-up go through the web app only.
 - Abuse bounds (owner review on #363). API Gateway throttles `POST /api/v0/auth/challenges` and
-  `POST /app/auth/challenges` at `-c publicDemoThrottleRate` rps (default 2) and `-c publicDemoThrottleBurst`
+  `POST /app/auth/challenges` at `-c earlyAccessThrottleRate` rps (default 2) and `-c earlyAccessThrottleBurst`
   (default 5) each, as best-effort defence in depth. The app then enforces its own settings, each a positive integer
   (an invalid value stops startup):
 
@@ -120,7 +126,7 @@ order (SUAS-specs #113) stands; only the owner lifts it.
   routes, and `GET`/`POST /api/v0/veterans/me/verification/licence` and its `commands/dispute`. On the licence
   uploads the refusal comes before the body is read. Self-attestation still works.
 - The email relay opens its allowlist only with both `SUAS_EARLY_ACCESS=enabled` and `SUAS_ENV=STAGING`; the
-  `publicDemo` context sets both on it.
+  `earlyAccess` context sets both on it.
 - Real email addresses are then stored in the STAGING database. Since R21.4 (SUAS-specs 0.14.0) accounts are kept
   until the user deletes them with `POST /api/v0/me/commands/delete-account` (`src/http/routes/me.ts`,
   `src/privacy/account-deletion.ts`). In one transaction it:

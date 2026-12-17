@@ -11,7 +11,7 @@ import { tryLoadConfig } from '../../src/config/index.js';
 import { VA_VERIFY_INVOKE_TIMEOUT_MS } from '../../src/identity/va-confirmation-lambda-relay.js';
 import { OUTBOUND_FETCH_TIMEOUT_MS } from '../../src/resilience/outbound-fetch.js';
 import { createStagingApp } from '../lib/staging.js';
-import { resolveForValidation, synthesize, type Synthesized } from './helpers.js';
+import { synthesize, validationEnv, type Synthesized } from './helpers.js';
 
 type Resource = { Type: string; Properties?: Record<string, any> };
 type Template = Synthesized['backend'];
@@ -200,7 +200,7 @@ describe('VA verify function', () => {
     expect(ofType(on.backend, 'AWS::Lambda::Url')).toEqual([]);
   });
 
-  it('gives every in-VPC function a configuration the application accepts, VA through the relay', () => {
+  it('gives every in-VPC function a configuration the application accepts, VA through the relay', async () => {
     const resources = { ...resourcesOf(on.backend), ...parametersOf(on.backend) };
     const inVpc = ofType(on.backend, 'AWS::Lambda::Function').filter(
       ([, r]) => r.Properties?.VpcConfig !== undefined,
@@ -210,10 +210,7 @@ describe('VA verify function', () => {
       const variables = fn.Properties?.Environment.Variables as Record<string, unknown>;
       expect(variables).not.toHaveProperty('SUAS_VA_CONFIRMATION_API_KEY');
       expect(variables).not.toHaveProperty('SUAS_VA_CONFIRMATION_BASE_URL');
-      const env = Object.fromEntries(
-        Object.entries(variables).map(([k, v]) => [k, resolveForValidation(v, resources)]),
-      );
-      const result = tryLoadConfig(env);
+      const result = tryLoadConfig(await validationEnv(variables, resources));
       expect(result.ok ? [] : result.issues, name).toEqual([]);
       if (!result.ok) continue;
       const api = fn.Properties?.Handler === 'run.sh';

@@ -17,9 +17,14 @@
  *
  * `{"action": "retire-staging-fixtures", "fixture_registry": "..."}` removes those fixtures again
  * (R21.5, SUAS-specs 0.14.0; src/staging/retire-fixtures.ts) before early access.
+ *
+ * R21.9(b) (SUAS-specs 0.14.0): with SUAS_APP_DATABASE_SECRET_ID set, each migrate run then ensures
+ * the `suas_app` role the API and job worker connect as, with that secret's password.
  */
 
-import { loadConfig } from '../config/index.js';
+import type { Pool } from 'pg';
+import { loadConfig, type ConfigSource } from '../config/index.js';
+import { APP_DATABASE_ROLE, ensureAppRole } from '../db/app-role.js';
 import { createPool } from '../db/index.js';
 import { runMigrations } from '../db/migrator.js';
 import { RELEASE_MANIFEST, SPEC_VERSION } from '../release/pins.js';
@@ -32,6 +37,7 @@ import {
   retireStagingFixtures,
   type RetireStagingFixturesResult,
 } from '../staging/retire-fixtures.js';
+import { readDatabaseCredentials, runtimeConfigSource } from './runtime-secrets.js';
 
 export interface MigrateLambdaEvent {
   /** `migrate` (the default) or one of the STAGING actions in `ACTIONS`. */
@@ -49,6 +55,8 @@ export interface MigrateLambdaResult {
   readonly expected_schema_version: number;
   readonly applied_now: unknown;
   readonly spec_stack_drift: boolean;
+  /** The least-privilege role this run ensured, or null when no app secret is configured. */
+  readonly app_role: string | null;
 }
 
 export interface SeedLambdaResult extends StagingFixtureSeedResult {
@@ -73,6 +81,18 @@ const ACTIONS = [
   'retire-staging-fixtures',
 ] as const;
 
+/** Ensures the app role from its secret, read with the shared client; it must hold that login. */
+async function ensureAppRoleFromSecret(pool: Pool, source: ConfigSource): Promise<string | null> {
+  const secretId = source.SUAS_APP_DATABASE_SECRET_ID;
+  if (secretId === undefined || secretId === '') return null;
+  const login = await readDatabaseCredentials('SUAS_APP_DATABASE_SECRET_ID', secretId);
+  if (login.username !== APP_DATABASE_ROLE) {
+    throw new Error(`SUAS_APP_DATABASE_SECRET_ID must hold the ${APP_DATABASE_ROLE} login.`);
+  }
+  await ensureAppRole(pool, login);
+  return APP_DATABASE_ROLE;
+}
+
 export async function handler(
   event: MigrateLambdaEvent = {},
 ): Promise<
@@ -82,7 +102,8 @@ export async function handler(
   if (!(ACTIONS as readonly string[]).includes(action)) {
     throw new Error(`Unknown action. Use ${ACTIONS.map((a) => `"${a}"`).join(', ')}.`);
   }
-  const config = loadConfig(process.env);
+  const source = await runtimeConfigSource(process.env);
+  const config = loadConfig(source);
   const pool = createPool(config);
   try {
     if (action === 'seed-staging-fixtures') {
@@ -101,6 +122,7 @@ export async function handler(
       mode: 'apply',
       provenance: { specVersion: SPEC_VERSION, releaseManifest: RELEASE_MANIFEST },
     });
+    const appRole = await ensureAppRoleFromSecret(pool, source);
     return {
       mode: 'apply',
       environment: config.environment,
@@ -108,6 +130,7 @@ export async function handler(
       expected_schema_version: result.expectedSchemaVersion,
       applied_now: result.appliedNow,
       spec_stack_drift: result.specStackDrift,
+      app_role: appRole,
     };
   } finally {
     await pool.end();

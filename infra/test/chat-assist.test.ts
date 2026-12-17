@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { tryLoadConfig } from '../../src/config/index.js';
-import { resolveForValidation, synthesize, type Synthesized } from './helpers.js';
+import { synthesize, validationEnv, type Synthesized } from './helpers.js';
 
 type Resource = { Type: string; Properties?: Record<string, any> };
 const variablesOf = (t: Synthesized['backend'], handler: string): Record<string, unknown> => {
@@ -27,7 +27,7 @@ describe('chat assist', () => {
     }
   });
 
-  it('enables it on the API, not the job worker, with modelInference=bedrock', () => {
+  it('enables it on the API, not the job worker, with modelInference=bedrock', async () => {
     const { backend } = synthesize({ ...BEDROCK, chatAssist: 'true' });
     expect(variablesOf(backend, 'run.sh')).toMatchObject({
       SUAS_CHAT_ASSIST_MODE: 'enabled',
@@ -37,13 +37,7 @@ describe('chat assist', () => {
     // The API's real startup check accepts the synthesized environment.
     const json = backend.toJSON();
     const resources = { ...json.Resources, ...(json.Parameters ?? {}) };
-    const env = Object.fromEntries(
-      Object.entries(variablesOf(backend, 'run.sh')).map(([k, v]) => [
-        k,
-        resolveForValidation(v, resources),
-      ]),
-    );
-    const result = tryLoadConfig(env);
+    const result = tryLoadConfig(await validationEnv(variablesOf(backend, 'run.sh'), resources));
     expect(result.ok ? [] : result.issues).toEqual([]);
     if (result.ok) expect(result.config.chatAssist.mode).toBe('enabled');
   });

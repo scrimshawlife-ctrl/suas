@@ -14,6 +14,7 @@
 import { loadConfig } from '../config/index.js';
 import { createPool } from '../db/index.js';
 import { runJobWorker } from '../jobs/worker.js';
+import { runtimeConfigSource } from './runtime-secrets.js';
 
 const DEFAULT_LIMIT = 10;
 
@@ -29,7 +30,7 @@ export async function handler(
     typeof event.limit === 'number' && Number.isInteger(event.limit) && event.limit > 0
       ? event.limit
       : DEFAULT_LIMIT;
-  const config = loadConfig(process.env);
+  const config = loadConfig(await runtimeConfigSource(process.env));
   const pool = createPool(config);
   try {
     await runJobWorker({
