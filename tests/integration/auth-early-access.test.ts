@@ -22,7 +22,7 @@ import { LICENCE_BODY_LIMIT_BYTES } from '../../src/http/routes/licence-reviews.
 import { createServer } from '../../src/http/server.js';
 import {
   FixtureVeteranConfirmation,
-  VA_NOTICE_V1,
+  VA_NOTICE_V2,
   type VeteranConfirmationPort,
 } from '../../src/identity/index.js';
 import { FixtureLicenceReader } from '../../src/identity/licence-reader-fixture.js';
@@ -440,7 +440,7 @@ describe('STAGING early access VA confirmation', () => {
       url: `${API_PREFIX}/veterans/me/verification/va/confirm`,
       headers: { authorization: `Bearer ${session.credential}`, 'idempotency-key': randomUUID() },
       payload: {
-        noticeVersion: VA_NOTICE_V1,
+        noticeVersion: VA_NOTICE_V2,
         firstName: 'Nomatch',
         lastName: 'Person',
         birthDate: '1960-02-29',

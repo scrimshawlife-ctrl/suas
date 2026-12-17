@@ -248,7 +248,9 @@ export default function VerifyPage() {
             <p>
               The result, the reason VA gave, when you checked, which version of the notice you saw,
               and a keyed fingerprint of your details. The fingerprint can't be turned back into
-              your details. We don't keep the name, birth date or address you type here.
+              your details. We don't keep the name, birth date or address you type here. For every
+              VA check we also keep keyed one-way fingerprints of the details checked and of your
+              account email, even after you delete your account, to limit repeated checks.
             </p>
           </Card>
           <VerifyCrisisCard />

@@ -136,7 +136,7 @@ describe('Verify page start', () => {
     expect(text838255).toHaveClass('inline-flex', 'min-h-11', 'min-w-11');
   });
 
-  it('gives the va-notice-v1 notice before the form, and no ID scan or selfie', async () => {
+  it('gives the va-notice-v2 notice before the form, and no ID scan or selfie', async () => {
     renderVerify();
     const notice = await screen.findByRole('region', { name: 'Before you send anything to VA' });
     const form = screen.getByRole('form', { name: 'Your details for VA' });
@@ -148,7 +148,14 @@ describe('Verify page start', () => {
     expect(notice).toHaveTextContent(/not a finding that you didn't serve/);
     expect(notice).toHaveTextContent(/Checking with VA is your choice\./);
     expect(notice).toHaveTextContent(/a keyed fingerprint of your details/);
+    // Every VA check leaves fingerprints of the details and the account email, kept after deletion.
+    const kept =
+      /keyed one-way fingerprints of the details checked and of your account email, even after you delete your account/;
+    expect(notice).toHaveTextContent(kept);
+    expect(document.querySelector('[aria-labelledby="keep"]')).toHaveTextContent(kept);
     expect(notice).toHaveTextContent(/Helping other Veterans needs no check\./);
+    // R21.6 (SUAS-specs 0.14.0): no user-facing string names the VA sandbox or test service.
+    expect(document.body.textContent).not.toMatch(/test service|sandbox|this version of SUAS/i);
     expect(document.body.textContent).not.toMatch(/nothing (you entered )?(was )?kept/i);
     expect(screen.queryByText(/selfie|ID scan|card photo|camera|upload/i)).toBeNull();
     expect(screen.getByText('Your current address or where you get mail.')).toBeInTheDocument();
@@ -232,7 +239,7 @@ describe('Verify sending', () => {
         state: 'CA',
         zipCode: '00002',
         country: 'USA',
-        noticeVersion: 'va-notice-v1',
+        noticeVersion: 'va-notice-v2',
       },
       params: { header: { 'Idempotency-Key': expect.stringMatching(/^[0-9a-f-]{36}$/) as string } },
     });
@@ -356,7 +363,8 @@ describe('Verify results', () => {
     },
   );
 
-  it('a 200 UNAVAILABLE outage: not counted, try again, Serve, crisis and self-attest', async () => {
+  // A production attempt always counts, so no VA outage or refusal says it did not.
+  it('a 200 UNAVAILABLE outage: try again, Serve, crisis and self-attest', async () => {
     const user = userEvent.setup();
     client.POST.mockResolvedValue(answer('UNAVAILABLE', 'ERROR', 'PROVIDER_UNAVAILABLE'));
     renderVerify();
@@ -364,7 +372,7 @@ describe('Verify results', () => {
     expect(
       await screen.findByRole('heading', { name: "VA can't be reached right now" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/This didn't use one of your tries\./)).toBeInTheDocument();
+    expect(screen.queryByText(/didn't use one of your tries/)).toBeNull();
     expect(document.body.textContent).not.toMatch(/nothing (you entered )?(was )?kept/i);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tell us you served' })).toBeInTheDocument();
@@ -386,23 +394,23 @@ describe('Verify results', () => {
       name: "We couldn't send your details to VA",
     });
     await waitFor(() => expect(heading).toHaveFocus());
-    expect(
-      screen.getByText("Check them and try again. This didn't use one of your tries."),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Check them and try again.')).toBeInTheDocument();
     expect(screen.queryByText(/can't be reached/)).toBeNull();
     expect(screen.getByLabelText('First name')).toHaveValue('Synthetic');
     expect(screen.getByRole('button', { name: 'Send to VA' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tell us you served' })).toBeInTheDocument();
   });
 
-  it('503 ID_VERIFICATION_UNAVAILABLE: the VA check is off here, not an outage', async () => {
+  it('503 ID_VERIFICATION_UNAVAILABLE: confirming with VA is off, not an outage', async () => {
     const user = userEvent.setup();
     client.POST.mockRejectedValue(new ApiError(503, 'ID_VERIFICATION_UNAVAILABLE', 'off'));
     renderVerify();
     await sendWith(user);
     expect(
-      await screen.findByRole('heading', { name: 'The VA check is off here' }),
+      await screen.findByRole('heading', { name: "Confirming with VA isn't available right now" }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Tell us you served to continue.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/this version of SUAS|test service/i);
     expect(screen.queryByText(/can't be reached/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Tell us you served' })).toBeInTheDocument();

@@ -126,10 +126,7 @@ export function LicenceMessage(props: LicenceMessageProps) {
         <>
           <div className="flex flex-col gap-3">
             {heading}
-            <p>
-              This version of SUAS reads sample licences only, so your photos were deleted without
-              being read.
-            </p>
+            <p>Your photos were deleted without being read.</p>
             {notCounted}
           </div>
           {actions(null)}
