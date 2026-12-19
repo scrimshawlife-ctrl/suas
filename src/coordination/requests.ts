@@ -26,7 +26,12 @@ import { appendAuditEvent, appendDomainEvent, type DomainEventType } from '../ev
 import type { JsonObject } from '../jobs/index.js';
 import { findCase, CaseNotFoundError } from './cases.js';
 import { closeChatThreadInTx } from './chat-threads.js';
-import { assertNeededBy, neededByPartSchema, pacificDate } from './needed-by.js';
+import {
+  assertNeededBy,
+  NeededByIncompleteError,
+  neededByPartSchema,
+  pacificDate,
+} from './needed-by.js';
 import {
   assertServiceCategory,
   resolveRequestTransition,
@@ -151,17 +156,23 @@ export function assertDestinationAllowed(
 }
 
 /**
- * R22.2: the needed-by keys of `details` are both set or both absent, and the date is within
- * today..today + 14 in Pacific time at `now`. Run on every create and edit.
+ * R22.2: the needed-by keys of `details` are both set or both absent and, unless `range` is
+ * false, the date is within today..today + 14 in Pacific time at `now`.
  */
-export function assertNeededByDetails(details: JsonObject, now: Date): void {
-  const date = details.needed_by_date;
-  const part = neededByPartSchema.safeParse(details.needed_by_part);
-  assertNeededBy(
-    typeof date === 'string' ? date : null,
-    part.success ? part.data : null,
-    pacificDate(now),
-  );
+export function assertNeededByDetails(
+  details: JsonObject,
+  now: Date,
+  options: { readonly range?: boolean } = {},
+): void {
+  const raw = details.needed_by_date;
+  const parsedPart = neededByPartSchema.safeParse(details.needed_by_part);
+  const date = typeof raw === 'string' ? raw : null;
+  const part = parsedPart.success ? parsedPart.data : null;
+  if (options.range === false) {
+    if ((date === null) !== (part === null)) throw new NeededByIncompleteError();
+    return;
+  }
+  assertNeededBy(date, part, pacificDate(now));
 }
 
 export class ClosedCaseError extends Error {

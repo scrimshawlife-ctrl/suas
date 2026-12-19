@@ -105,8 +105,11 @@ export async function editServiceRequestInTx(
   }
 
   const details = applyChanges(current.details, input.changes);
-  // On the merged pair, so a half-clear or a stored date that has passed is refused (R22.2).
-  assertNeededByDetails(details, input.now ?? new Date());
+  // The merged pair must be whole; the range only when this edit sends needed-by, so a stored
+  // day that has passed does not block changing the summary (R22.2).
+  const sendsNeededBy =
+    input.changes.neededByDate !== undefined || input.changes.neededByPart !== undefined;
+  assertNeededByDetails(details, input.now ?? new Date(), { range: sendsNeededBy });
   await tx.query(
     `UPDATE service_requests SET details = $3::jsonb, updated_at = now()
       WHERE tenant_id = $1 AND service_request_id = $2`,

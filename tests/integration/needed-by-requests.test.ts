@@ -210,4 +210,34 @@ describe('needed-by on the requester edit', () => {
       needed_by_part: null,
     });
   });
+
+  it('changes only the summary even when the stored needed-by day has passed', async () => {
+    const vet = await veteran();
+    const created = await plainForm(vet, {
+      ...FOOD,
+      needed_by_date: today(),
+      needed_by_part: 'MORNING',
+    });
+    const id = created.json().service_request_id as string;
+    // The day passes while the request is still open: store yesterday directly.
+    const yesterday = shiftDate(today(), -1);
+    await appPool(app).query(
+      `UPDATE service_requests SET details = details || jsonb_build_object('needed_by_date', $3::text)
+        WHERE tenant_id = $1 AND service_request_id = $2`,
+      [vet.tenantId, id, yesterday],
+    );
+
+    const edited = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${id}/commands/edit`,
+      headers: keyed(vet),
+      payload: { summary: 'Groceries for two' },
+    });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json()).toMatchObject({
+      summary: 'Groceries for two',
+      needed_by_date: yesterday,
+      needed_by_part: 'MORNING',
+    });
+  });
 });
