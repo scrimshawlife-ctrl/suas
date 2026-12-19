@@ -31,10 +31,40 @@ const TIMING_WORDS = [
   'sunday',
 ];
 
-function intakeTextOf(request: ModelTurnRequest): string {
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+function firstMessageOf(request: ModelTurnRequest): string {
   const first = request.messages[0]?.parts[0];
-  const raw = first?.type === 'text' ? first.text : '';
+  return first?.type === 'text' ? first.text : '';
+}
+
+function intakeTextOf(raw: string): string {
   return (/<intake_text>\n([\s\S]*?)\n<\/intake_text>/.exec(raw)?.[1] ?? '').toLowerCase();
+}
+
+/** Read from the today line the assistant writes, so the fake run goes through that path. */
+function todayOf(raw: string): string | undefined {
+  return /^Today is \w+ (\d{4}-\d{2}-\d{2}) \(Pacific time\)\./.exec(raw)?.[1];
+}
+
+function addDays(date: string, days: number): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
+/** "tonight", "tomorrow" and weekday names (the next one after today); nothing else. */
+function neededByOf(text: string, today: string | undefined): Record<string, string> {
+  if (today === undefined) return {};
+  if (text.includes('tonight')) return { needed_by_date: today, needed_by_part: 'EVENING' };
+  if (text.includes('tomorrow')) {
+    const part = text.includes('morning') ? 'MORNING' : 'ANY_TIME';
+    return { needed_by_date: addDays(today, 1), needed_by_part: part };
+  }
+  const weekday = WEEKDAYS.findIndex((day) => text.includes(day));
+  if (weekday === -1) return {};
+  const ahead = (weekday - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7 || 7;
+  return { needed_by_date: addDays(today, ahead), needed_by_part: 'ANY_TIME' };
 }
 
 function respond(request: ModelTurnRequest): ModelTurnResult {
@@ -46,7 +76,8 @@ function respond(request: ModelTurnRequest): ModelTurnResult {
       toolCalls: [],
     };
   }
-  const text = intakeTextOf(request);
+  const raw = firstMessageOf(request);
+  const text = intakeTextOf(raw);
   const category = CATEGORY_WORDS.find(([, words]) =>
     words.some((word) => text.includes(word)),
   )?.[0];
@@ -61,6 +92,7 @@ function respond(request: ModelTurnRequest): ModelTurnResult {
         category,
         summary: text.slice(0, 200),
         ...(timing !== undefined ? { timing } : {}),
+        ...neededByOf(text, todayOf(raw)),
       },
     });
   }
