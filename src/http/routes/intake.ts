@@ -56,6 +56,7 @@ import {
   NeededByIncompleteError,
   neededByDateSchema,
   neededByPartSchema,
+  pacificDate,
 } from '../../coordination/index.js';
 import {
   draftDetailsInput,
@@ -72,6 +73,8 @@ export interface IntakeRouteDeps extends RouteContext {
   readonly modelInference: ModelInferencePort;
   /** Picks the crisis notice, as for `GET /immediate-resources` (D-012). */
   readonly safetyCopyMode: SafetyCopyMode;
+  /** `SUAS_INTAKE_NEEDED_BY_EXTRACTION=enabled`: the model may propose needed-by (R22.3). */
+  readonly neededByExtraction: boolean;
 }
 
 /** One Veteran message. The bound keeps a prompt, and a stored draft, small. */
@@ -151,6 +154,10 @@ function turnView(run: IntakeRun, draft: ServiceRequestDraft | undefined, mode: 
 }
 
 export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps): void {
+  // Read per turn, so "today" is the Pacific date when the Veteran writes.
+  const neededBy = () =>
+    deps.neededByExtraction ? { neededBy: { today: pacificDate(new Date()) } } : {};
+
   // R19.9 (D-073, released in 0.12.0): each turn that reaches the model spends one of the
   // Veteran's own budget; crisis turns and the plain-form fallback never do (see `beforeModel`).
   const spendTurn = (context: AuthContext) => () =>
@@ -180,7 +187,12 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
     const run = await runIntakeAssistant(
       deps.modelInference,
       createDatabaseIntakeHost(deps.pool, context.tenantId),
-      { intakeText: body.text, draft: EMPTY_DRAFT_FIELDS, beforeModel: spendTurn(context) },
+      {
+        intakeText: body.text,
+        draft: EMPTY_DRAFT_FIELDS,
+        beforeModel: spendTurn(context),
+        ...neededBy(),
+      },
     );
     // The model did not answer, or crisis copy comes first: store nothing, offer the form.
     if (storesNothing(run)) return turnView(run, undefined, deps.safetyCopyMode);
@@ -214,6 +226,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
         intakeText,
         draft: draft.fields,
         beforeModel: spendTurn(context),
+        ...neededBy(),
         // R18.4 (released in SUAS-specs 0.11.0): model text only; never returned or logged.
         ...(draft.lastAssistantMessage !== null
           ? { lastAssistantMessage: draft.lastAssistantMessage }

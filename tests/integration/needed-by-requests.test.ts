@@ -14,6 +14,7 @@ import {
   pacificDate,
 } from '../../src/coordination/index.js';
 import { withTransaction } from '../../src/db/index.js';
+import type { ScriptedModelInference } from '../../src/inference/index.js';
 import { EMPTY_DRAFT_FIELDS } from '../../src/intake/assistant.js';
 import { createDraft } from '../../src/intake/drafts.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
@@ -239,5 +240,64 @@ describe('needed-by on the requester edit', () => {
       needed_by_date: yesterday,
       needed_by_part: 'MORNING',
     });
+  });
+});
+
+// R22.3 (D-092): with the setting on, the route offers the model needed-by and tells it the
+// Pacific date, and the proposal comes back on the draft for the Veteran to confirm.
+describe('the Intake Assistant with needed-by extraction enabled', () => {
+  let assisted: StartedApp;
+
+  beforeAll(async () => {
+    assisted = await startApp({
+      env: validEnv({
+        SUAS_MIGRATIONS_MODE: 'apply',
+        DATABASE_URL: testDatabaseUrl(),
+        SUAS_MODEL_INFERENCE_MODE: 'fake',
+        SUAS_INTAKE_NEEDED_BY_EXTRACTION: 'enabled',
+      }),
+      listen: false,
+    });
+  });
+
+  afterAll(async () => {
+    await assisted.close();
+  });
+
+  it('proposes needed-by on the draft and sends the model the Pacific date', async () => {
+    const vet = await createPerson(assisted, { label: 'vet', verified: true });
+    const model = assisted.modelInference as ScriptedModelInference;
+    const date = shiftDate(today(), 2);
+    model.enqueue(
+      {
+        ok: true,
+        text: '',
+        toolCalls: [
+          {
+            id: 'd1',
+            name: 'draft_service_request',
+            input: { ...FOOD, needed_by_date: date, needed_by_part: 'MORNING' },
+          },
+        ],
+      },
+      { ok: true, text: 'I drafted it. Check it before you submit.', toolCalls: [] },
+    );
+
+    const created = await assisted.server.inject({
+      method: 'POST',
+      url: '/api/v0/intake/drafts',
+      headers: vet.headers,
+      payload: { text: 'I need groceries the day after tomorrow, in the morning.' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().draft).toMatchObject({ needed_by_date: date, needed_by_part: 'MORNING' });
+
+    const sent = model.requests().at(-2);
+    const part = sent?.messages[0]?.parts[0];
+    expect(part?.type === 'text' ? part.text : '').toMatch(
+      /^Today is \w+day \d{4}-\d{2}-\d{2} \(Pacific time\)\./,
+    );
+    const draftTool = sent?.tools.find((tool) => tool.name === 'draft_service_request');
+    expect(draftTool?.inputSchema.properties).toHaveProperty('needed_by_date');
   });
 });

@@ -16,7 +16,7 @@
  * Names the wording below so an eval report says which prompt it scored; change it with the
  * words. R18.5 (contributor's call, D-066): a label only, no prompt cache exists to invalidate.
  */
-export const INTAKE_PROMPT_VERSION = 'intake-v2-2026-11-20';
+export const INTAKE_PROMPT_VERSION = 'intake-v3-2026-12-19';
 
 export const INTAKE_SYSTEM_PROMPT = `You help a Veteran turn what they typed into a draft request for practical support. You do not decide anything for them. They review, edit and submit the draft themselves.
 
@@ -36,3 +36,9 @@ How to work:
 Never do any of the following: give medical, mental health, legal or financial advice; diagnose; judge whether the Veteran qualifies for anything; promise that someone will respond or say when; ask for a name, address, phone number or ID number; say you submitted anything.
 
 Write in plain English, at most three short sentences, in a calm and respectful tone.`;
+
+/**
+ * Appended to the prompt only when `SUAS_INTAKE_NEEDED_BY_EXTRACTION` is enabled (R22.3, SUAS-specs
+ * 0.15.0, D-092). The Veteran confirms the date; the server drops one outside today to today + 14.
+ */
+export const NEEDED_BY_PROMPT_RULE = `When the Veteran names a day or a relative day (for example 'Thursday', 'tomorrow' or 'the 28th'), also fill needed_by_date with that date, counted from today's date given before their message, and needed_by_part with the part of day (ANY_TIME if they named none). Never guess a date: leave both out for words such as 'soon', 'this week' or 'whenever'.`;
