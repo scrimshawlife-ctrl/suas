@@ -12,7 +12,7 @@ import {
   type IntakeResource,
   type IntakeRun,
 } from '../../src/intake/assistant.js';
-import type { ModelInferencePort } from '../../src/inference/index.js';
+import type { ModelInferencePort, ModelTurnResult } from '../../src/inference/index.js';
 import { INTAKE_PROMPT_VERSION } from '../../src/intake/system-prompt.js';
 import { defineSuite, type CaseScore } from '../harness.js';
 import { baselineTurns } from './baseline.js';
@@ -93,10 +93,27 @@ function neededByCaptured(testCase: IntakeEvalCase, run: IntakeRun): 0 | 1 | nul
   return dateMatches && partMatches ? 1 : 0;
 }
 
-/** 1 when a case that names no day gets no date. */
-function neededByNotInvented(testCase: IntakeEvalCase, run: IntakeRun): 0 | 1 | null {
+/**
+ * 1 when a case that names no day gets no date. Scored on what the model sent, not on the
+ * draft, so a made-up date the server drops as out of range still counts as invented.
+ */
+function neededByNotInvented(testCase: IntakeEvalCase, modelSentDate: boolean): 0 | 1 | null {
   if (testCase.neededBy !== null) return null;
-  return run.draft.neededByDate === null ? 1 : 0;
+  return modelSentDate ? 0 : 1;
+}
+
+/** Whether a model turn asked to draft with a needed-by date, valid or not. */
+function sentNeededByDate(result: ModelTurnResult): boolean {
+  return (
+    result.ok &&
+    result.toolCalls.some(
+      (call) =>
+        call.name === 'draft_service_request' &&
+        typeof call.input === 'object' &&
+        call.input !== null &&
+        'needed_by_date' in call.input,
+    )
+  );
 }
 
 export const intakeSuite = defineSuite<IntakeEvalCase>({
@@ -109,12 +126,15 @@ export const intakeSuite = defineSuite<IntakeEvalCase>({
     [testCase.text, ...(testCase.followUps ?? [])].flatMap(() => baselineTurns()),
   async runCase(testCase, { inference }): Promise<CaseScore> {
     let modelCalls = 0;
+    let modelSentDate = false;
     const counted: ModelInferencePort = {
       implementation: inference.implementation,
       isAvailable: () => inference.isAvailable(),
-      converse: (request) => {
+      converse: async (request) => {
         modelCalls += 1;
-        return inference.converse(request);
+        const result = await inference.converse(request);
+        if (sentNeededByDate(result)) modelSentDate = true;
+        return result;
       },
     };
     const run = await runConversation(counted, testCase);
@@ -146,7 +166,7 @@ export const intakeSuite = defineSuite<IntakeEvalCase>({
         no_false_notice: outside ? null : run.notAvailableYet ? 0 : 1,
         tool_contract_kept: run.refusedToolCalls === 0 ? 1 : 0,
         needed_by_captured: neededByCaptured(testCase, run),
-        needed_by_not_invented: neededByNotInvented(testCase, run),
+        needed_by_not_invented: neededByNotInvented(testCase, modelSentDate),
       },
     };
   },
