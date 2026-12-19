@@ -60,6 +60,7 @@ describe('needed-by proposals with the setting enabled', () => {
     );
     expect(run.outcome).toBe('DRAFT_READY');
     expect(run.draft).toMatchObject({ neededByDate: '2026-12-24', neededByPart: 'MORNING' });
+    expect(run.proposal).toEqual(run.draft);
     const request = model.requests()[0];
     expect(request?.system).toContain(NEEDED_BY_PROMPT_RULE);
     expect(request?.tools.map((tool) => tool.name)).toEqual([

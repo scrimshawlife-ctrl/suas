@@ -171,7 +171,7 @@ export async function createDraft(
     readonly intakeText: string;
     readonly fields: IntakeDraftFields;
     readonly lastAssistantMessage?: string | null;
-    /** Set by an assistant turn only (R22.4). */
+    /** Set only by an assistant turn in which the model drafted (R22.4). */
     readonly modelFields?: IntakeDraftFields;
   },
 ): Promise<ServiceRequestDraft> {
@@ -226,8 +226,9 @@ export async function findOwnedDraft(
  *
  * `ifUnchanged` saves only if the row is still the version `draft` was read at, so two
  * slow assistant turns on one draft cannot overwrite each other's message (409 instead).
- * An assistant turn also sets `lastAssistantMessage` (null clears it) and `modelFields` in the
- * same write; the Veteran's edit passes neither, so it never changes the proposal (R22.4).
+ * An assistant turn also sets `lastAssistantMessage` (null clears it), and `modelFields` when the
+ * model drafted, in the same write; the Veteran's edit passes neither, so it never changes the
+ * proposal (R22.4).
  */
 export async function saveDraftContent(
   db: Queryable,

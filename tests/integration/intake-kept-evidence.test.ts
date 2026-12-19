@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
+import { pacificDate } from '../../src/coordination/index.js';
 import type { ModelToolCall, ScriptedModelInference } from '../../src/inference/index.js';
 import { findOwnedDraft } from '../../src/intake/drafts.js';
 import { appPool, createPerson } from '../helpers/actors.js';
@@ -38,6 +39,9 @@ const draftTurn = (input: Record<string, unknown>) => {
     { ok: true, text: 'I drafted it. Check it before you submit.', toolCalls: [] },
   );
 };
+
+/** A turn where the model only asks a question and drafts nothing. */
+const questionTurn = () => model.enqueue({ ok: true, text: 'When do you need it?', toolCalls: [] });
 
 const GROCERIES = { category: 'FOOD', summary: 'Groceries for the week', timing: 'tomorrow' };
 /** FOOD needs a meeting place to submit; the person adds it, so it stays out of `kept`. */
@@ -149,6 +153,66 @@ describe('R22.4 kept-or-changed evidence', () => {
     expect((await auditRows(serviceRequestId))[0]?.payload).toEqual({
       draft_id: draftId,
       kept: null,
+    });
+  });
+  it('keeps the proposal through a turn where the model only asks a question', async () => {
+    const { headers, tenantId, user, draftId } = await draftedBy(GROCERIES);
+    const stored = () => findOwnedDraft(appPool(app), tenantId, user.userId, draftId);
+    await inject('PATCH', `/intake/drafts/${draftId}`, headers, { summary: 'Diapers' });
+    const before = (await stored()).modelFields;
+
+    questionTurn();
+    const next = await inject('POST', `/intake/drafts/${draftId}/messages`, headers, {
+      text: 'Can it wait?',
+    });
+    expect(next.statusCode).toBe(200);
+    expect((await stored()).modelFields).toEqual(before);
+    expect(before?.summary).toBe('Groceries for the week');
+  });
+
+  it('records kept as null when the model never drafted', async () => {
+    const { headers, tenantId, user } = await createPerson(app, { label: 'vet', verified: true });
+    questionTurn();
+    const created = await inject('POST', '/intake/drafts', headers, { text: 'I need help.' });
+    expect(created.statusCode).toBe(201);
+    const draftId = created.json<{ draft: { draft_id: string } }>().draft.draft_id;
+    expect((await findOwnedDraft(appPool(app), tenantId, user.userId, draftId)).modelFields).toBe(
+      null,
+    );
+
+    await inject('PATCH', `/intake/drafts/${draftId}`, headers, {
+      category: 'FOOD',
+      summary: 'Groceries',
+      ...PLACE,
+    });
+    const serviceRequestId = await submit({ ...headers, 'idempotency-key': randomUUID() }, draftId);
+    expect((await auditRows(serviceRequestId))[0]?.payload).toEqual({
+      draft_id: draftId,
+      kept: null,
+    });
+  });
+
+  it('never counts a needed-by the person set as proposed while extraction is off', async () => {
+    const { headers, tenantId, user, draftId } = await draftedBy(GROCERIES);
+    const today = Date.parse(`${pacificDate(new Date())}T00:00:00Z`);
+    const tomorrow = new Date(today + 86_400_000).toISOString().slice(0, 10);
+    await inject('PATCH', `/intake/drafts/${draftId}`, headers, {
+      needed_by_date: tomorrow,
+      needed_by_part: 'MORNING',
+      ...PLACE,
+    });
+
+    // With extraction off the re-draft keeps the person's date in the draft, not the proposal.
+    draftTurn({ ...GROCERIES, ...PLACE });
+    await inject('POST', `/intake/drafts/${draftId}/messages`, headers, { text: 'Same please.' });
+    const stored = await findOwnedDraft(appPool(app), tenantId, user.userId, draftId);
+    expect(stored.fields).toMatchObject({ neededByDate: tomorrow, neededByPart: 'MORNING' });
+    expect(stored.modelFields).toMatchObject({ neededByDate: null, neededByPart: null });
+
+    const serviceRequestId = await submit({ ...headers, 'idempotency-key': randomUUID() }, draftId);
+    expect((await auditRows(serviceRequestId))[0]?.payload).toEqual({
+      draft_id: draftId,
+      kept: { category: true, summary: true, timing: true, meeting_place: true },
     });
   });
 });
