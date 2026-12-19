@@ -101,6 +101,31 @@ describe('the two-tool contract', () => {
       timing: 'Friday',
       meetingPlace: null,
       destination: null,
+      neededByDate: null,
+      neededByPart: null,
+    });
+  });
+
+  // R22.2 before R22.3: the model cannot set needed-by, so a redraft must not clear the person's.
+  it('keeps the needed-by the person chose when the model redrafts', async () => {
+    const port = new ScriptedModelInference().enqueue(
+      calls(draftCall({ category: 'FOOD', summary: 'Groceries for two' })),
+      say('Updated.'),
+    );
+    const result = await runIntakeAssistant(port, host(), {
+      intakeText: 'Make it groceries for two.',
+      draft: {
+        ...EMPTY_DRAFT_FIELDS,
+        category: 'FOOD',
+        summary: 'Groceries',
+        neededByDate: '2026-12-24',
+        neededByPart: 'MORNING',
+      },
+    });
+    expect(result.draft).toMatchObject({
+      summary: 'Groceries for two',
+      neededByDate: '2026-12-24',
+      neededByPart: 'MORNING',
     });
   });
 
