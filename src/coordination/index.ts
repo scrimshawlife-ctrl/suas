@@ -73,6 +73,21 @@ export {
   type RecordContactResult,
 } from './contact.js';
 export {
+  assertNeededBy,
+  NEEDED_BY_HORIZON_DAYS,
+  NEEDED_BY_PARTS,
+  NEEDED_BY_TIME_ZONE,
+  NeededByIncompleteError,
+  neededByDateSchema,
+  neededByInRange,
+  NeededByOutOfRangeError,
+  neededByPartSchema,
+  pacificDate,
+  readNeededBy,
+  type NeededBy,
+  type NeededByPart,
+} from './needed-by.js';
+export {
   editServiceRequestInTx,
   RequestNotEditableError,
   type RequestEditChanges,
