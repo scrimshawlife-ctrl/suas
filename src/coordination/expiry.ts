@@ -8,6 +8,10 @@
  *   expected-status check still applies.
  * - AGENTS.md rules 8-9: state is shared and persistent, and the job is replay-safe.
  *
+ * - R22.2 (d) (SUAS-specs 0.15.0, D-091): a request with a needed-by date waits for the end of
+ *   that day in `America/Los_Angeles` too, so it expires at whichever is later. A stored date
+ *   that is not a real day, or has no valid part, falls back to the TTL alone.
+ *
  * The TTL is the `request_expiry_hours` setting (migration 0020). Each request expires
  * in its own transaction that locks the case, then the request, re-checks it is still
  * due (a release or accept in between makes it not due), and runs `EXPIRE` through the
@@ -19,6 +23,7 @@
 import type { Pool } from 'pg';
 import { withTransaction, type Queryable } from '../db/transaction.js';
 import { appendAuditEvent } from '../events/index.js';
+import { NEEDED_BY_TIME_ZONE, readableNeededByDateSql } from './needed-by.js';
 import { notifyRequester, REQUEST_EXPIRED_REASON } from './request-notices.js';
 import { executeServiceRequestCommandInTx } from './requests.js';
 import { EXPIRABLE_REQUEST_STATUSES, type ServiceRequestStatus } from './request-transitions.js';
@@ -47,15 +52,21 @@ export async function readRequestExpiryHours(db: Queryable): Promise<number> {
   return value;
 }
 
+const NEEDED_BY_DATE = readableNeededByDateSql('r.details');
+
 /**
- * Due: still waiting for an accept, no holder, and submitted at or before the cutoff.
- * `$1` is the cutoff (the clock minus the TTL) and `$2` the waiting statuses. A release
- * keeps `submitted_at`, so a released request expires on its original clock (R8.4, D-061).
+ * Due: still waiting for an accept, no holder, submitted at or before the cutoff, and past the
+ * end of any readable needed-by day (R22.2 (d)). `$1` is the cutoff (the clock minus the TTL),
+ * `$2` the waiting statuses and `$3` the clock. A release keeps `submitted_at`, so a released
+ * request expires on its original clock (R8.4, D-061).
  */
 const DUE_CONDITIONS = `
   r.status = ANY($2::suas_service_request_status[])
   AND r.accepted_by_user_id IS NULL
-  AND r.submitted_at <= $1::timestamptz`;
+  AND r.submitted_at <= $1::timestamptz
+  AND (${NEEDED_BY_DATE} IS NULL
+       OR ((${NEEDED_BY_DATE} + 1)::timestamp AT TIME ZONE '${NEEDED_BY_TIME_ZONE}')
+          <= $3::timestamptz)`;
 
 export interface ExpiredRequest {
   readonly tenantId: string;
@@ -101,11 +112,12 @@ async function expireOne(
 
     const due = await tx.query<{ status: ServiceRequestStatus }>(
       `SELECT r.status FROM service_requests r
-        WHERE r.tenant_id = $3 AND r.service_request_id = $4 AND ${DUE_CONDITIONS}
+        WHERE r.tenant_id = $4 AND r.service_request_id = $5 AND ${DUE_CONDITIONS}
         FOR UPDATE`,
       [
         cutoff.toISOString(),
         [...EXPIRABLE_REQUEST_STATUSES],
+        now.toISOString(),
         candidate.tenant_id,
         candidate.service_request_id,
       ],
@@ -145,8 +157,8 @@ async function expireOne(
 }
 
 /**
- * Expire every request that has waited out the TTL. Safe to run on any schedule and from
- * several workers at once.
+ * Expire every request that has waited out the TTL and its needed-by day. Safe to run on any
+ * schedule and from several workers at once.
  */
 export async function expireDueRequests(
   pool: Pool,
@@ -165,8 +177,8 @@ export async function expireDueRequests(
          FROM service_requests r
         WHERE ${DUE_CONDITIONS}
         ORDER BY r.submitted_at, r.service_request_id
-        LIMIT $3`,
-      [cutoff.toISOString(), [...EXPIRABLE_REQUEST_STATUSES], batchSize],
+        LIMIT $4`,
+      [cutoff.toISOString(), [...EXPIRABLE_REQUEST_STATUSES], now.toISOString(), batchSize],
     );
 
     let expiredInBatch = 0;

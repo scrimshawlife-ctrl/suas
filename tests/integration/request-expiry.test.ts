@@ -17,6 +17,7 @@ import {
   InvalidRequestExpiryError,
   readRequestExpiryHours,
 } from '../../src/coordination/expiry.js';
+import { pacificDate } from '../../src/coordination/needed-by.js';
 import { repairMissedRequestNotices } from '../../src/coordination/request-notices.js';
 import type { Queryable } from '../../src/db/transaction.js';
 import { appPool, createPerson, keyed } from '../helpers/actors.js';
@@ -215,6 +216,106 @@ describe('the 72-hour boundary', () => {
       [due],
     );
     expect(audit.rowCount).toBe(1);
+  });
+});
+
+describe('the needed-by day (R22.2 (d))', () => {
+  const HOUR = 3_600_000;
+
+  /** Calendar arithmetic on `YYYY-MM-DD`, at UTC midnight so DST never shifts the day. */
+  function shiftDate(date: string, days: number): string {
+    const day = new Date(`${date}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + days);
+    return day.toISOString().slice(0, 10);
+  }
+
+  /** Writes the stored keys straight into `details`, bypassing the API checks. */
+  async function storeNeededBy(serviceRequestId: string, keys: Record<string, string>) {
+    await appPool(app).query(
+      `UPDATE service_requests SET details = details || $2::jsonb WHERE service_request_id = $1`,
+      [serviceRequestId, JSON.stringify(keys)],
+    );
+  }
+
+  async function submittedAt(requester: Person, at: Date): Promise<string> {
+    const id = await submittedRequest(requester, 0);
+    await appPool(app).query(
+      `UPDATE service_requests SET submitted_at = $2 WHERE service_request_id = $1`,
+      [id, at.toISOString()],
+    );
+    return id;
+  }
+
+  /** The most recent Pacific midnight: the end of yesterday in `America/Los_Angeles`. */
+  async function lastPacificMidnight(): Promise<Date> {
+    const result = await appPool(app).query<{ at: Date }>(
+      `SELECT ((now() AT TIME ZONE 'America/Los_Angeles')::date)::timestamp
+                AT TIME ZONE 'America/Los_Angeles' AS at`,
+    );
+    return result.rows[0]!.at;
+  }
+
+  it('waits past the TTL for the end of a later needed-by day', async () => {
+    const requester = await person(randomUUID(), 'requester');
+    // Submitted about noon Pacific, five days before the day that ended at the last midnight.
+    const endOfDay = await lastPacificMidnight();
+    const submitted = new Date(endOfDay.getTime() - (5 * 24 + 12) * HOUR);
+    const neededBy = shiftDate(pacificDate(submitted), 5);
+    expect(neededBy).toBe(shiftDate(pacificDate(new Date()), -1));
+    const id = await submittedAt(requester, submitted);
+    await storeNeededBy(id, { needed_by_date: neededBy, needed_by_part: 'ANY_TIME' });
+
+    const sweepAt = (now: Date) => expireDueRequests(appPool(app), { now });
+    await sweepAt(new Date(submitted.getTime() + 73 * HOUR));
+    expect((await statusOf(id))?.status).toBe('SUBMITTED');
+    await sweepAt(new Date(endOfDay.getTime() - 60_000));
+    expect((await statusOf(id))?.status).toBe('SUBMITTED');
+    await sweepAt(endOfDay);
+    expect((await statusOf(id))?.status).toBe('EXPIRED');
+  });
+
+  it('still expires on the TTL when the needed-by day ends inside it', async () => {
+    const requester = await person(randomUUID(), 'requester');
+    const submitted = new Date(Date.now() - 80 * HOUR);
+    const id = await submittedAt(requester, submitted);
+    await storeNeededBy(id, {
+      needed_by_date: shiftDate(pacificDate(submitted), 1),
+      needed_by_part: 'MORNING',
+    });
+
+    const ttlEnd = submitted.getTime() + 72 * HOUR;
+    await expireDueRequests(appPool(app), { now: new Date(ttlEnd - 60_000) });
+    expect((await statusOf(id))?.status).toBe('SUBMITTED');
+    await expireDueRequests(appPool(app), { now: new Date(ttlEnd) });
+    expect((await statusOf(id))?.status).toBe('EXPIRED');
+  });
+
+  it('ignores an unreadable needed_by_date and still expires the rest of the run', async () => {
+    const requester = await person(randomUUID(), 'requester');
+    const unreadable = await submittedRequest(requester, 73);
+    await storeNeededBy(unreadable, { needed_by_date: '2026-02-30', needed_by_part: 'MORNING' });
+    const normal = await submittedRequest(requester, 73);
+
+    const result = await expireDueRequests(appPool(app));
+
+    const expired = result.expired.map((item) => item.serviceRequestId);
+    expect(expired).toEqual(expect.arrayContaining([unreadable, normal]));
+    expect((await statusOf(unreadable))?.status).toBe('EXPIRED');
+    expect((await statusOf(normal))?.status).toBe('EXPIRED');
+  });
+
+  it('falls back to the TTL for a date stored without a valid part', async () => {
+    const requester = await person(randomUUID(), 'requester');
+    const later = shiftDate(pacificDate(new Date()), 10);
+    const badPart = await submittedRequest(requester, 73);
+    await storeNeededBy(badPart, { needed_by_date: later, needed_by_part: 'NOON' });
+    const noPart = await submittedRequest(requester, 73);
+    await storeNeededBy(noPart, { needed_by_date: later });
+
+    await expireDueRequests(appPool(app));
+
+    expect((await statusOf(badPart))?.status).toBe('EXPIRED');
+    expect((await statusOf(noPart))?.status).toBe('EXPIRED');
   });
 });
 
