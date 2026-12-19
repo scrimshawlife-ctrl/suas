@@ -1,5 +1,10 @@
 import { hasApiCode, isApiError } from '../../api/errors';
-import type { County, ServiceCategory, ServiceRequestListItem } from '../../api/types';
+import type {
+  County,
+  NeededByPart,
+  ServiceCategory,
+  ServiceRequestListItem,
+} from '../../api/types';
 import { NEEDS } from '../../components/needs';
 import { countyName } from '../../lib/people';
 
@@ -25,6 +30,28 @@ export function summaryOrCategory(summary: string | null, category: ServiceCateg
   return text ? text : NEEDS[category].label;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PART_WORDS: Readonly<Record<NeededByPart, string | null>> = {
+  MORNING: 'morning',
+  AFTERNOON: 'afternoon',
+  EVENING: 'evening',
+  ANY_TIME: null,
+};
+
+/**
+ * "Thu 24 Dec, morning", or "Thu 24 Dec" for any time; null with no date. The `YYYY-MM-DD` is
+ * read at UTC midnight, so the browser's time zone cannot move it to another day.
+ */
+export function neededByText(date: string | null, part: NeededByPart | null): string | null {
+  if (!date) return null;
+  const day = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return null;
+  const text = `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}`;
+  const word = part ? PART_WORDS[part] : null;
+  return word ? `${text}, ${word}` : text;
+}
+
 export interface OpenRequestCardModel {
   id: string;
   category: ServiceCategory;
@@ -32,6 +59,8 @@ export interface OpenRequestCardModel {
   meta: string;
   /** True when this viewer is in a bordering county of a widened request ("Nearby county"). */
   widened: boolean;
+  /** "Thu 24 Dec, morning" when the requester gave a needed-by day (R22.5). */
+  neededBy: string | null;
 }
 
 /**
@@ -52,6 +81,7 @@ export function toOpenCard(
     title: summaryOrCategory(item.summary, item.category),
     meta: `${NEEDS[item.category].label}, opened ${relativeTime(item.created_at, now)}`,
     widened: item.widened === true && !!viewerCounty && item.county !== viewerCounty,
+    neededBy: neededByText(item.needed_by_date, item.needed_by_part),
   };
 }
 

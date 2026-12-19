@@ -9,6 +9,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { NEEDS } from '../../components/needs';
 import { Page } from '../../components/Page';
+import { neededByText } from '../serve/board';
 import { useRequestDetail } from './api';
 import { canCancel, isEditableStatus, resolveRequestCard } from './request-card';
 import { EditRequestForm } from './EditRequestForm';
@@ -99,6 +100,9 @@ export default function RequestDetailPage() {
                 <Fact label="Kind of help">{need.label}</Fact>
                 <Fact label="Summary">{detail.summary}</Fact>
                 <Fact label="Timing">{detail.timing}</Fact>
+                <Fact label="Needed by">
+                  {neededByText(detail.needed_by_date, detail.needed_by_part)}
+                </Fact>
                 <Fact label="Where should the helper meet you?">{detail.meeting_place}</Fact>
                 <Fact label="Going to">{detail.destination ?? null}</Fact>
               </dl>

@@ -12,7 +12,10 @@ export interface OpenRequestCardProps {
   onTake: (id: string) => void;
 }
 
-/** One open request: need icon and colour, summary, "{Category}, opened {time}", and the take button. */
+/**
+ * One open request: need icon and colour, summary, "{Category}, opened {time}", the needed-by
+ * day when there is one, and the take button.
+ */
 export function OpenRequestCard({ card, taking, disabled, onTake }: OpenRequestCardProps) {
   const need = NEEDS[card.category];
   return (
@@ -27,6 +30,9 @@ export function OpenRequestCard({ card, taking, disabled, onTake }: OpenRequestC
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-20 font-bold [overflow-wrap:anywhere]">{card.title}</span>
           <span className="text-16 text-slate">{card.meta}</span>
+          {card.neededBy ? (
+            <span className="text-16 font-bold">Needed by {card.neededBy}</span>
+          ) : null}
           {card.widened ? (
             <StatusChip kind="info" marker="none" className="mt-1.5 self-start">
               Nearby county
