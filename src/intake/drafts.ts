@@ -18,7 +18,7 @@ import { readNeededBy } from '../coordination/index.js';
 import type { Queryable } from '../db/index.js';
 import type { JsonObject } from '../jobs/index.js';
 import type { IntakeDraftFields } from './assistant.js';
-import type { IntakeCategory } from './tools.js';
+import { isIntakeCategory, type IntakeCategory } from './tools.js';
 
 export type DraftStatus = 'DRAFT' | 'SUBMITTED' | 'DISCARDED';
 
@@ -28,6 +28,8 @@ export interface ServiceRequestDraft {
   readonly userId: string;
   readonly status: DraftStatus;
   readonly fields: IntakeDraftFields;
+  /** The Intake Assistant's last proposal; null before migration 0030 or any turn (R22.4). */
+  readonly modelFields: IntakeDraftFields | null;
   readonly intakeText: string;
   /** What the assistant last told the Veteran, read with the next message (R18.4). */
   readonly lastAssistantMessage: string | null;
@@ -46,6 +48,7 @@ interface DraftRow {
   status: DraftStatus;
   category: IntakeCategory | null;
   details: JsonObject;
+  model_fields: JsonObject | null;
   intake_text: string;
   last_assistant_message: string | null;
   service_request_id: string | null;
@@ -55,29 +58,39 @@ interface DraftRow {
   row_version: string;
 }
 
-const DRAFT_COLUMNS = `draft_id, tenant_id, user_id, status, category, details, intake_text,
-  last_assistant_message, service_request_id, created_at, updated_at, submitted_at, xmin::text AS row_version`;
+const DRAFT_COLUMNS = `draft_id, tenant_id, user_id, status, category, details, model_fields,
+  intake_text, last_assistant_message, service_request_id, created_at, updated_at, submitted_at, xmin::text AS row_version`;
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
+/** Draft fields from a category and a `details`-shaped object. */
+function readFields(category: IntakeCategory | null, details: JsonObject): IntakeDraftFields {
+  const neededBy = readNeededBy(details);
+  return {
+    category,
+    summary: text(details.summary),
+    timing: text(details.timing),
+    meetingPlace: text(details.meeting_place),
+    destination: text(details.destination),
+    neededByDate: neededBy?.date ?? null,
+    neededByPart: neededBy?.part ?? null,
+  };
+}
+
 function toDraft(row: DraftRow): ServiceRequestDraft {
-  const neededBy = readNeededBy(row.details);
+  const model = row.model_fields;
   return {
     draftId: row.draft_id,
     tenantId: row.tenant_id,
     userId: row.user_id,
     status: row.status,
-    fields: {
-      category: row.category,
-      summary: text(row.details.summary),
-      timing: text(row.details.timing),
-      meetingPlace: text(row.details.meeting_place),
-      destination: text(row.details.destination),
-      neededByDate: neededBy?.date ?? null,
-      neededByPart: neededBy?.part ?? null,
-    },
+    fields: readFields(row.category, row.details),
+    modelFields:
+      model === null
+        ? null
+        : readFields(isIntakeCategory(model.category) ? model.category : null, model),
     intakeText: row.intake_text,
     lastAssistantMessage: row.last_assistant_message,
     serviceRequestId: row.service_request_id ?? undefined,
@@ -98,6 +111,11 @@ export function draftDetails(fields: IntakeDraftFields): Record<string, string> 
     ...(fields.neededByDate !== null ? { needed_by_date: fields.neededByDate } : {}),
     ...(fields.neededByPart !== null ? { needed_by_part: fields.neededByPart } : {}),
   };
+}
+
+/** The jsonb stored in `model_fields`: the `details` shape plus the category. */
+function modelFieldsJson(fields: IntakeDraftFields): string {
+  return JSON.stringify({ category: fields.category, ...draftDetails(fields) });
 }
 
 export class DraftNotEditableError extends Error {
@@ -153,12 +171,15 @@ export async function createDraft(
     readonly intakeText: string;
     readonly fields: IntakeDraftFields;
     readonly lastAssistantMessage?: string | null;
+    /** Set by an assistant turn only (R22.4). */
+    readonly modelFields?: IntakeDraftFields;
   },
 ): Promise<ServiceRequestDraft> {
   const result = await db.query<DraftRow>(
     `INSERT INTO service_request_drafts
-       (draft_id, tenant_id, user_id, category, details, intake_text, last_assistant_message)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+       (draft_id, tenant_id, user_id, category, details, intake_text, last_assistant_message,
+        model_fields)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING ${DRAFT_COLUMNS}`,
     [
       input.draftId,
@@ -168,6 +189,7 @@ export async function createDraft(
       JSON.stringify(draftDetails(input.fields)),
       input.intakeText,
       input.lastAssistantMessage ?? null,
+      input.modelFields === undefined ? null : modelFieldsJson(input.modelFields),
     ],
   );
   const row = result.rows[0];
@@ -204,7 +226,8 @@ export async function findOwnedDraft(
  *
  * `ifUnchanged` saves only if the row is still the version `draft` was read at, so two
  * slow assistant turns on one draft cannot overwrite each other's message (409 instead).
- * An assistant turn also sets `lastAssistantMessage` (null clears it) in the same write.
+ * An assistant turn also sets `lastAssistantMessage` (null clears it) and `modelFields` in the
+ * same write; the Veteran's edit passes neither, so it never changes the proposal (R22.4).
  */
 export async function saveDraftContent(
   db: Queryable,
@@ -213,6 +236,7 @@ export async function saveDraftContent(
     readonly fields: IntakeDraftFields;
     readonly intakeText?: string;
     readonly lastAssistantMessage?: string | null;
+    readonly modelFields?: IntakeDraftFields;
   },
   options: { readonly ifUnchanged?: boolean } = {},
 ): Promise<ServiceRequestDraft> {
@@ -220,6 +244,7 @@ export async function saveDraftContent(
     `UPDATE service_request_drafts
         SET category = $4, details = $5, intake_text = COALESCE($6, intake_text),
             last_assistant_message = CASE WHEN $8::boolean THEN $9::text ELSE last_assistant_message END,
+            model_fields = COALESCE($10::jsonb, model_fields),
             updated_at = now()
       WHERE tenant_id = $1 AND user_id = $2 AND draft_id = $3 AND status = 'DRAFT'
         AND ($7::text IS NULL OR xmin::text = $7)
@@ -234,6 +259,7 @@ export async function saveDraftContent(
       options.ifUnchanged === true ? draft.rowVersion : null,
       content.lastAssistantMessage !== undefined,
       content.lastAssistantMessage ?? null,
+      content.modelFields === undefined ? null : modelFieldsJson(content.modelFields),
     ],
   );
   const row = result.rows[0];

@@ -204,6 +204,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
       intakeText: body.text,
       fields: run.draft,
       lastAssistantMessage: run.assistantText === '' ? null : run.assistantText,
+      modelFields: run.draft,
     });
     return reply.status(201).send(turnView(run, draft, deps.safetyCopyMode));
   });
@@ -243,6 +244,8 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
         fields: run.draft,
         intakeText,
         lastAssistantMessage: run.assistantText === '' ? null : run.assistantText,
+        // R22.4: the proposal the submit compares with; the Veteran's PATCH never sets it.
+        modelFields: run.draft,
       },
       { ifUnchanged: true },
     );
