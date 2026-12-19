@@ -8,4 +8,5 @@ export type ServiceCategory = Schemas['ServiceCategory'];
 export type ServiceRequestStatus = Schemas['ServiceRequestStatus'];
 export type ServiceRequestListItem = Schemas['ServiceRequestListItem'];
 export type ServiceRequestDetail = Schemas['ServiceRequestDetail'];
+export type NeededByPart = Schemas['NeededByPart'];
 export type ChatThread = Schemas['ChatThread'];

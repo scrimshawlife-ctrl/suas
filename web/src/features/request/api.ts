@@ -7,7 +7,7 @@ import { useSignedInQuery } from '../../api/queries';
 import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import { serviceRequestQueryOptions } from '../../api/service-requests';
-import type { Schemas, ServiceCategory } from '../../api/types';
+import type { NeededByPart, Schemas, ServiceCategory } from '../../api/types';
 import { REQUEST_POLL_MS } from '../../app/poll-intervals';
 import { NotRequesterError } from './errors';
 import { isDraftGone, openDraft } from './open-draft';
@@ -89,6 +89,8 @@ export interface DraftEdit {
   timing?: string | null;
   meeting_place?: string | null;
   destination?: string | null;
+  needed_by_date?: string | null;
+  needed_by_part?: NeededByPart | null;
 }
 
 /** PATCH /intake/drafts/{id}: only the fields that changed. */
@@ -141,6 +143,8 @@ export interface FormBody {
   timing?: string;
   meeting_place?: string;
   destination?: string;
+  needed_by_date?: string;
+  needed_by_part?: NeededByPart;
 }
 
 /**

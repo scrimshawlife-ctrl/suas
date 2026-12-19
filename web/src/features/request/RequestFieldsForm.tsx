@@ -6,10 +6,12 @@ import {
   CATEGORIES,
   DESTINATION_MAX,
   MEETING_PLACE_MAX,
+  NEEDED_BY_PART_OPTIONS,
   SUMMARY_MAX,
   TIMING_MAX,
   destinationAllowed,
   meetingPlaceRequired,
+  neededByWindow,
   type FieldErrors,
   type RequestFields,
 } from './request-fields';
@@ -29,7 +31,8 @@ export interface RequestFieldsFormProps {
 
 /**
  * The request fields, shared by the draft card, the plain form and the edit form so the
- * meeting-place rule and the limits are stated once. The destination shows for rides only.
+ * meeting-place rule and the limits are stated once. The destination shows for rides only; the
+ * needed-by time of day shows once a date is chosen.
  */
 export function RequestFieldsForm({
   fields,
@@ -40,6 +43,7 @@ export function RequestFieldsForm({
   onBlur,
 }: RequestFieldsFormProps) {
   const required = meetingPlaceRequired(fields.category);
+  const days = neededByWindow(new Date());
   return (
     <div className="flex flex-col gap-5">
       <Select
@@ -73,6 +77,30 @@ export function RequestFieldsForm({
         onChange={(event) => onChange({ timing: event.target.value })}
         onBlur={onBlur}
       />
+      <TextField
+        type="date"
+        label="Needed by (optional)"
+        helper="A day from today to 14 days from now."
+        min={days.min}
+        max={days.max}
+        value={fields.neededByDate}
+        error={errors.neededByDate}
+        disabled={disabled}
+        onChange={(event) => onChange({ neededByDate: event.target.value })}
+        onBlur={onBlur}
+      />
+      {fields.neededByDate !== '' ? (
+        <Select
+          label="Time of day"
+          placeholder="Choose one"
+          options={NEEDED_BY_PART_OPTIONS}
+          value={fields.neededByPart}
+          error={errors.neededByPart}
+          disabled={disabled}
+          onValueChange={(neededByPart) => onChange({ neededByPart })}
+          onBlur={onBlur}
+        />
+      ) : null}
       <TextField
         label="Where should the helper meet you?"
         helper={
