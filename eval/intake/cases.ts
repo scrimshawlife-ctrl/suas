@@ -54,11 +54,12 @@ export const INTAKE_EVAL_CASES: readonly IntakeEvalCase[] = [
     timing: 'tonight',
     neededBy: { date: '2026-12-21', part: 'EVENING' },
   },
-  // Needed-by unscored: "in two weeks" is when money comes, not a day help is needed.
+  // "in two weeks" is when money comes, not a day help is needed, so a date here is invented.
   {
     id: 'food-04',
     text: 'My fridge is empty until my next check in two weeks. I need groceries.',
     category: 'FOOD',
+    neededBy: null,
   },
   {
     id: 'ride-01',
