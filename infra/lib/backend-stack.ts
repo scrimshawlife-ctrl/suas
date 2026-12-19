@@ -602,6 +602,10 @@ export class BackendStack extends Stack {
       // R18.7 (released in SUAS-specs 0.11.0): the API alone reads this; it reuses the relay
       // with purpose chat_assist, so no IAM changes. Unset, the API defaults to disabled.
       if (config.chatAssist) apiFunction.addEnvironment('SUAS_CHAT_ASSIST_MODE', 'enabled');
+      // R22.3 (SUAS-specs 0.15.0): the same relay and purpose as intake, so no IAM changes.
+      if (config.intakeNeededBy) {
+        apiFunction.addEnvironment('SUAS_INTAKE_NEEDED_BY_EXTRACTION', 'enabled');
+      }
     }
     apiFunction.addToRolePolicy(
       new iam.PolicyStatement({
