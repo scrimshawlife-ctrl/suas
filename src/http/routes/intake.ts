@@ -204,6 +204,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
       intakeText: body.text,
       fields: run.draft,
       lastAssistantMessage: run.assistantText === '' ? null : run.assistantText,
+      ...(run.proposal !== null ? { modelFields: run.proposal } : {}),
     });
     return reply.status(201).send(turnView(run, draft, deps.safetyCopyMode));
   });
@@ -243,6 +244,8 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
         fields: run.draft,
         intakeText,
         lastAssistantMessage: run.assistantText === '' ? null : run.assistantText,
+        // R22.4: only a turn that drafted replaces the proposal; the Veteran's PATCH never does.
+        ...(run.proposal !== null ? { modelFields: run.proposal } : {}),
       },
       { ifUnchanged: true },
     );

@@ -152,6 +152,11 @@ export interface IntakeRun {
   readonly outcome: IntakeOutcome;
   readonly assistantText: string;
   readonly draft: IntakeDraftFields;
+  /**
+   * R22.4: the draft as the model proposed it this turn, or null when no draft call was accepted.
+   * Needed-by is null when extraction is off, so a person's own date never counts as the model's.
+   */
+  readonly proposal: IntakeDraftFields | null;
   /** Resources returned by search_resources, in the order found, without repeats. */
   readonly resources: readonly IntakeResource[];
   /** The Veteran asked for a need outside the four categories. */
@@ -210,6 +215,7 @@ function normalizeCategory(value: unknown): unknown {
 
 interface RunState {
   draft: IntakeDraftFields;
+  proposal: IntakeDraftFields | null;
   resources: Map<string, IntakeResource>;
   notAvailableYet: boolean;
   refusedToolCalls: number;
@@ -323,6 +329,10 @@ function runDraft(
       ? { neededByDate: state.draft.neededByDate, neededByPart: state.draft.neededByPart }
       : proposedNeededBy({ needed_by_date, needed_by_part }, neededBy.today)),
   };
+  state.proposal =
+    neededBy === undefined
+      ? { ...state.draft, neededByDate: null, neededByPart: null }
+      : state.draft;
   return { content: 'Draft saved. The Veteran will review it before submitting.' };
 }
 
@@ -367,6 +377,7 @@ function finish(state: RunState, assistantText: string, failure?: ModelFailureKi
     outcome,
     assistantText: assistantText.trim().slice(0, MAX_ASSISTANT_TEXT),
     draft: state.draft,
+    proposal: state.proposal,
     resources: [...state.resources.values()],
     notAvailableYet: state.notAvailableYet,
     refusedToolCalls: state.refusedToolCalls,
@@ -398,6 +409,7 @@ export async function runIntakeAssistant(
 ): Promise<IntakeRun> {
   const state: RunState = {
     draft: input.draft,
+    proposal: null,
     resources: new Map(),
     notAvailableYet: false,
     refusedToolCalls: 0,
