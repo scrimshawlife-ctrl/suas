@@ -26,6 +26,7 @@ import { appendAuditEvent, appendDomainEvent, type DomainEventType } from '../ev
 import type { JsonObject } from '../jobs/index.js';
 import { findCase, CaseNotFoundError } from './cases.js';
 import { closeChatThreadInTx } from './chat-threads.js';
+import { assertNeededBy, neededByPartSchema, pacificDate } from './needed-by.js';
 import {
   assertServiceCategory,
   resolveRequestTransition,
@@ -149,6 +150,20 @@ export function assertDestinationAllowed(
   }
 }
 
+/**
+ * R22.2: the needed-by keys of `details` are both set or both absent, and the date is within
+ * today..today + 14 in Pacific time at `now`. Run on every create and edit.
+ */
+export function assertNeededByDetails(details: JsonObject, now: Date): void {
+  const date = details.needed_by_date;
+  const part = neededByPartSchema.safeParse(details.needed_by_part);
+  assertNeededBy(
+    typeof date === 'string' ? date : null,
+    part.success ? part.data : null,
+    pacificDate(now),
+  );
+}
+
 export class ClosedCaseError extends Error {
   readonly code = 'UNPROCESSABLE';
   readonly httpStatus = 422;
@@ -167,6 +182,8 @@ export interface CreateServiceRequestInput {
   readonly actorType: 'VETERAN' | 'USER';
   readonly details?: JsonObject;
   readonly correlationId?: string;
+  /** The clock for the needed-by range; tests freeze it, callers leave it out. */
+  readonly now?: Date;
 }
 
 /**
@@ -182,6 +199,7 @@ export async function createServiceRequest(
   assertServiceCategory(input.category);
   const destination = input.details?.destination;
   assertDestinationAllowed(input.category, typeof destination === 'string' ? destination : null);
+  assertNeededByDetails(input.details ?? {}, input.now ?? new Date());
 
   const parent = await findCase(tx, input.tenantId, input.caseId);
   if (parent === undefined) throw new CaseNotFoundError();
