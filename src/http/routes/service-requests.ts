@@ -324,8 +324,8 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
 
   /**
    * Three lists (plan F4). `open`: requests the caller could accept, in their county plus
-   * bordering counties once widened, with category, county, status and the one-line
-   * summary (never timing or the meeting place). `mine`: requests the caller accepted,
+   * bordering counties once widened, with category, county, status, the one-line summary and
+   * needed-by (R22.5; never timing or the meeting place). `mine`: requests the caller accepted,
    * with the requester's display name. `requested`: the caller's own requests in any
    * status, newest first. Only `open` and `mine` need a county; `requested` needs only
    * a signed-in person.
@@ -353,6 +353,8 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
             category: item.category,
             status: item.status,
             summary: item.summary,
+            needed_by_date: item.neededByDate,
+            needed_by_part: item.neededByPart,
             created_at: item.createdAt.toISOString(),
             updated_at: item.updatedAt.toISOString(),
             closed_at: item.closedAt?.toISOString() ?? null,
@@ -367,6 +369,8 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
           county: item.county,
           widened: item.widened,
           summary: item.summary,
+          needed_by_date: item.neededByDate,
+          needed_by_part: item.neededByPart,
           created_at: item.createdAt.toISOString(),
           ...(query.ownership === 'mine'
             ? { case_id: item.caseId, counterpart_display_name: item.requesterDisplayName }

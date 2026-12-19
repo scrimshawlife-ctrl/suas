@@ -245,6 +245,120 @@ describe('needed-by on the requester edit', () => {
 
 // R22.3 (D-092): with the setting on, the route offers the model needed-by and tells it the
 // Pacific date, and the proposal comes back on the draft for the Veteran to confirm.
+describe('needed-by on the request lists (R22.5)', () => {
+  interface ListItem {
+    readonly service_request_id: string;
+    readonly needed_by_date: string | null;
+    readonly needed_by_part: string | null;
+  }
+
+  async function list(who: Actor, ownership: 'open' | 'mine' | 'requested') {
+    const response = await app.server.inject({
+      method: 'GET',
+      url: `/api/v0/service-requests?ownership=${ownership}`,
+      headers: who.headers,
+    });
+    expect(response.statusCode).toBe(200);
+    return { body: response.body, items: response.json().service_requests as ListItem[] };
+  }
+
+  const neededBy = (items: readonly ListItem[]) =>
+    items.map((item) => [item.service_request_id, item.needed_by_date, item.needed_by_part]);
+
+  it('returns the pair on all three lists, null when absent, in the same order', async () => {
+    const vet = await createPerson(app, {
+      label: 'vet',
+      county: 'SANTA_CLARA',
+      verified: true,
+      displayName: 'Dee R.',
+    });
+    const helper = await createPerson(app, {
+      tenantId: vet.tenantId,
+      label: 'helper',
+      county: 'SANTA_CLARA',
+    });
+    const date = shiftDate(today(), 3);
+    // The older request has needed-by and the newer one has none, so sorting by needed-by
+    // would change the newest-first order.
+    const dated = await plainForm(vet, {
+      category: 'TRANSPORTATION',
+      summary: 'A ride to the clinic',
+      timing: 'after the morning shift',
+      meeting_place: 'Main Street library',
+      destination: 'Palo Alto clinic',
+      needed_by_date: date,
+      needed_by_part: 'AFTERNOON',
+    });
+    const datedId = dated.json().service_request_id as string;
+    const plain = await plainForm(vet, FOOD);
+    const plainId = plain.json().service_request_id as string;
+    const expected = [
+      [plainId, null, null],
+      [datedId, date, 'AFTERNOON'],
+    ];
+
+    const open = await list(helper, 'open');
+    expect(neededBy(open.items)).toEqual(expected);
+    // Minimum necessary: no timing, place, destination or name on the open list.
+    for (const item of open.items) {
+      expect(Object.keys(item).sort()).toEqual([
+        'category',
+        'county',
+        'created_at',
+        'needed_by_date',
+        'needed_by_part',
+        'service_request_id',
+        'status',
+        'summary',
+        'widened',
+      ]);
+    }
+    for (const text of ['after the morning shift', 'Main Street', 'Palo Alto', 'Dee R.']) {
+      expect(open.body).not.toContain(text);
+    }
+    expect(neededBy((await list(vet, 'requested')).items)).toEqual(expected);
+
+    for (const id of [datedId, plainId]) {
+      const accepted = await app.server.inject({
+        method: 'POST',
+        url: `/api/v0/service-requests/${id}/accept`,
+        headers: helper.headers,
+      });
+      expect(accepted.statusCode).toBe(200);
+    }
+    expect(neededBy((await list(helper, 'mine')).items)).toEqual(expected);
+
+    // A holder keeps only ids and status of a cancelled request (R19.1), so no needed-by.
+    const cancelled = await app.server.inject({
+      method: 'POST',
+      url: `/api/v0/service-requests/${datedId}/commands/cancel`,
+      headers: keyed(vet),
+      payload: { reason: 'no longer needed' },
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(neededBy((await list(helper, 'mine')).items)).toEqual([
+      [plainId, null, null],
+      [datedId, null, null],
+    ]);
+  });
+
+  it('lists null for a stored pair that is not readable', async () => {
+    const vet = await veteran();
+    const created = await plainForm(vet, FOOD);
+    const id = created.json().service_request_id as string;
+    for (const keys of [
+      { needed_by_date: '2026-02-30', needed_by_part: 'MORNING' },
+      { needed_by_date: shiftDate(today(), 2), needed_by_part: 'NOON' },
+    ]) {
+      await appPool(app).query(
+        `UPDATE service_requests SET details = details || $2::jsonb WHERE service_request_id = $1`,
+        [id, JSON.stringify(keys)],
+      );
+      expect(neededBy((await list(vet, 'requested')).items)).toEqual([[id, null, null]]);
+    }
+  });
+});
+
 describe('the Intake Assistant with needed-by extraction enabled', () => {
   let assisted: StartedApp;
 

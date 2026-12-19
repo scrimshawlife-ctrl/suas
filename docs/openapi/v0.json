@@ -7406,7 +7406,15 @@
       },
       "ServiceRequestListItem": {
         "type": "object",
-        "required": ["service_request_id", "category", "status", "summary", "created_at"],
+        "required": [
+          "service_request_id",
+          "category",
+          "status",
+          "summary",
+          "needed_by_date",
+          "needed_by_part",
+          "created_at"
+        ],
         "properties": {
           "service_request_id": {
             "type": "string",
@@ -7426,6 +7434,14 @@
           "summary": {
             "type": ["string", "null"],
             "description": "The requester one-line summary. Timing and meeting place are never listed. Null in ownership=mine for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0)."
+          },
+          "needed_by_date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "R22.5: the Pacific day help is needed, on all three lists. null when not set, always together with needed_by_part, and null in ownership=mine for a request the requester cancelled."
+          },
+          "needed_by_part": {
+            "oneOf": [{ "$ref": "#/components/schemas/NeededByPart" }, { "type": "null" }]
           },
           "created_at": {
             "type": "string",
