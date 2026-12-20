@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { ChatThread } from '../../api/types';
 import { paths } from '../../app/paths';
 import { BackLink } from '../../components/BackLink';
 import { Button } from '../../components/Button';
 import { CrisisPanel } from '../../components/CrisisPanel';
+import { SafetyDialogs, type SafetyStep } from '../safety/SafetyDialogs';
 import { useChatMessages } from './api';
 import { AssistPanel, CatchUpButton } from './ChatAssist';
 import { Composer } from './Composer';
@@ -22,6 +23,7 @@ import { isMine, toOldestFirst } from './messages';
 import { MessageList } from './MessageList';
 import { useOutbox } from './outbox';
 import { helperAssist, isReadOnly, requesterAssistNotice, threadKey } from './threads';
+import { ThreadMenu } from './ThreadMenu';
 import { seenStore } from './unread';
 import { useChatAssist } from './useChatAssist';
 
@@ -45,6 +47,9 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
   const assist = useChatAssist(serviceRequestId);
   // A crisis reply turns assistance off for the rest of this conversation.
   const helperTools = helperAssist(thread) && !assist.crisis;
+  // A thread exists only once someone accepted, so there is another party to report or block.
+  const [safety, setSafety] = useState<SafetyStep | null>(null);
+  const canReport = thread !== undefined;
 
   const seenKey = thread === undefined ? serviceRequestId : threadKey(thread);
   // The conversation is on screen, so everything up to its newest message counts as read.
@@ -101,8 +106,12 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
             )
           ) : null}
         </div>
-        {helperTools ? <CatchUpButton assist={assist} /> : null}
+        <div className="flex items-center gap-2">
+          {helperTools ? <CatchUpButton assist={assist} /> : null}
+          {canReport ? <ThreadMenu onReportOrBlock={() => setSafety({ kind: 'choose' })} /> : null}
+        </div>
       </div>
+      <SafetyDialogs serviceRequestId={serviceRequestId} step={safety} onStep={setSafety} />
       {helperAssist(thread) ? <AssistPanel assist={assist} /> : null}
 
       {messagesQuery.data === undefined && !messagesQuery.isError ? (
@@ -132,6 +141,15 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
             earlierFailed={messagesQuery.isFetchNextPageError}
             onLoadEarlier={async () => !(await messagesQuery.fetchNextPage()).isError}
             onRetry={outbox.retry}
+            onReport={
+              canReport
+                ? (message) =>
+                    setSafety({
+                      kind: 'report',
+                      message: { chat_message_id: message.chat_message_id, body: message.body },
+                    })
+                : undefined
+            }
           />
           <p ref={live} role="status" className="sr-only" />
           {/* R19.7 (released in SUAS-specs 0.12.0): a sent message with crisis language brings up

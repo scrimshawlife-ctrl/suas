@@ -9,6 +9,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { NEEDS } from '../../components/needs';
 import { Page } from '../../components/Page';
+import { ReportOrBlockLink } from '../safety/SafetyDialogs';
 import { neededByText } from '../serve/board';
 import { useRequestDetail } from './api';
 import { canCancel, isEditableStatus, resolveRequestCard } from './request-card';
@@ -24,6 +25,9 @@ function Fact({ label, children }: { label: string; children: string | null }) {
     </div>
   );
 }
+
+/** States reached only through an accept, so the request has had another party (R22.12 (a)). */
+const SHARED_STATUSES = new Set(['ACCEPTED', 'IN_PROGRESS', 'FULFILLED', 'CONFIRMED', 'CLOSED']);
 
 /** /requests/:id: the requester's view of one request (QrfStates board). */
 export default function RequestDetailPage() {
@@ -67,6 +71,10 @@ export default function RequestDetailPage() {
   const need = NEEDS[detail.category];
   const NeedIcon = need.Icon;
   const editable = isEditableStatus(detail.status);
+  const shared =
+    Boolean(detail.accepted_at) ||
+    Boolean(detail.counterpart_display_name) ||
+    SHARED_STATUSES.has(detail.status);
 
   return (
     <Page>
@@ -123,6 +131,7 @@ export default function RequestDetailPage() {
           )}
         </Card>
       </div>
+      {shared ? <ReportOrBlockLink serviceRequestId={detail.service_request_id} /> : null}
     </Page>
   );
 }

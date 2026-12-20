@@ -598,3 +598,34 @@ describe('threads closed by a release', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
+
+describe('report and block (R22.13)', () => {
+  const both = {
+    messages: [message(4, THEM, 'Perfect, see you then.'), message(3, ME, 'Got it.')],
+    next_cursor: null,
+  };
+
+  it("offers Report this message only on the other person's messages, and includes it", async () => {
+    mockApi({ messages: () => both });
+    renderChat(`/chat/${REQ}`);
+    const list = await screen.findByRole('list', { name: 'Messages' });
+    await within(list).findByText('Got it.');
+    const reports = within(list).getAllByRole('button', { name: 'Report this message' });
+    expect(reports).toHaveLength(1);
+    expect(reports[0]!.closest('li')).toHaveTextContent('Perfect, see you then.');
+    expect(within(list).getByText('Got it.').closest('li')).not.toHaveTextContent('Report');
+    await userEvent.click(reports[0]!);
+    const dialog = await screen.findByRole('dialog', { name: 'Report this message' });
+    expect(dialog).toHaveTextContent('This message will be included.');
+  });
+
+  it('has Report or block in the thread menu, leading to report or block', async () => {
+    mockApi({ messages: () => both });
+    renderChat(`/chat/${REQ}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Conversation options' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Report or block' }));
+    const chooser = await screen.findByRole('dialog', { name: 'Report or block' });
+    await userEvent.click(within(chooser).getByRole('button', { name: 'Block' }));
+    expect(await screen.findByRole('dialog', { name: 'Block this person?' })).toBeVisible();
+  });
+});
