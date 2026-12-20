@@ -17,6 +17,7 @@ import {
   IllegalCaseTransitionError,
   IllegalRequestTransitionError,
   ReasonRequiredError,
+  RequestReasonRequiredError,
   RESERVED_FUTURE_CATEGORIES,
   resolveCaseTransition,
   resolveRequestTransition,
@@ -158,6 +159,23 @@ describe('DISPATCH.md §2, §4 — Service Request machine', () => {
 
   it('does not let a provider completion auto-confirm', () => {
     expect(() => resolveRequestTransition('CONFIRM', 'IN_PROGRESS')).toThrow(
+      IllegalRequestTransitionError,
+    );
+  });
+
+  // Round 22 F3: a No sends a done request back to the helper, who may then release it.
+  it('sends a disputed request back to IN_PROGRESS and lets the holder release it from there', () => {
+    expect(resolveRequestTransition('DISPUTE', 'FULFILLED').to).toBe('IN_PROGRESS');
+    expect(() => resolveRequestTransition('DISPUTE', 'CONFIRMED')).toThrow(
+      IllegalRequestTransitionError,
+    );
+    expect(resolveRequestTransition('RELEASE', 'IN_PROGRESS', { reason: 'r' }).to).toBe(
+      'SUBMITTED',
+    );
+    expect(() => resolveRequestTransition('RELEASE', 'IN_PROGRESS')).toThrow(
+      RequestReasonRequiredError,
+    );
+    expect(() => resolveRequestTransition('RELEASE', 'FULFILLED', { reason: 'r' })).toThrow(
       IllegalRequestTransitionError,
     );
   });

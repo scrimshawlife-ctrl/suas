@@ -646,10 +646,6 @@ describe('holds from before 0028, left unapproved (option C)', () => {
     const fulfil = await command(holder, id, 'FULFILL');
     expect(fulfil.statusCode).toBe(409);
     expect(fulfil.json().error.code).toBe('HELPER_NOT_APPROVED');
-    // R8.5: a helper releases only an ACCEPTED request, approved or not.
-    const release = await command(holder, id, 'RELEASE', { reason: 'busy' });
-    expect(release.statusCode).toBe(409);
-    expect(release.json().error.code).toBe('ILLEGAL_TRANSITION');
     // R19.3: the Veteran approves only while ACCEPTED.
     const approve = await decide(vet, id, 'APPROVE');
     expect(approve.statusCode).toBe(409);
@@ -680,6 +676,15 @@ describe('holds from before 0028, left unapproved (option C)', () => {
     expect(cancel.statusCode).toBe(200);
     expect(cancel.json().status).toBe('CANCELLED');
     expect(await slots()).toBe(0);
+  });
+
+  // Round 22 F3 opened RELEASE from IN_PROGRESS, approved or not: a second way out.
+  it('IN_PROGRESS: the holder may release it and free the place', async () => {
+    const { tenantId, holder, id } = await legacyHold('IN_PROGRESS');
+    const release = await command(holder, id, 'RELEASE', { reason: 'busy' });
+    expect(release.statusCode).toBe(200);
+    expect(release.json().status).toBe('SUBMITTED');
+    expect(await countActiveHelperSlots(appPool(app), tenantId, holder.userId)).toBe(0);
   });
 
   it('FULFILLED: the Veteran confirms and the holder closes without an approval', async () => {
