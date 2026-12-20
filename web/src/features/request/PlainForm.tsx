@@ -1,12 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { isApiError } from '../../api/errors';
 import { paths } from '../../app/paths';
 import { Button } from '../../components/Button';
 import { useFocusFirstInvalid } from '../../lib/focus-invalid';
 import { useSingleFlight } from '../../lib/single-flight';
 import { useCreateRequest } from './api';
-import { gateRedirect, requestErrorMessage } from './errors';
+import { gateRedirect, requestErrorMessage, requestFieldErrors } from './errors';
 import { InlineError } from './InlineError';
 import { RequestFieldsForm } from './RequestFieldsForm';
 import {
@@ -18,8 +17,6 @@ import {
   type FieldErrors,
   type RequestFields,
 } from './request-fields';
-
-const MEETING_PLACE_REJECTED = /meeting[_ ]place/i;
 
 /**
  * The plain request form: the same fields as the draft card, no assistant. After the
@@ -35,6 +32,8 @@ export function PlainForm({ fallbackSummary = '' }: { fallbackSummary?: string }
     timing: '',
     meetingPlace: '',
     destination: '',
+    neededByDate: '',
+    neededByPart: '',
   });
   // The form is filled in beside the assistant, so the fallback text fills an empty summary
   // only and never resets what the person already entered.
@@ -68,14 +67,9 @@ export function PlainForm({ fallbackSummary = '' }: { fallbackSummary?: string }
         },
         onError: (error) => {
           const gate = gateRedirect(error);
+          const marked = requestFieldErrors(error);
           if (gate) void navigate(gate, { replace: true });
-          else if (
-            isApiError(error) &&
-            error.status === 422 &&
-            MEETING_PLACE_REJECTED.test(error.message)
-          ) {
-            setErrors({ meetingPlace: 'Tell us where the helper should meet you.' });
-          }
+          else if (marked) setErrors(marked);
         },
       }),
     );

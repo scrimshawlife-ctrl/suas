@@ -9,6 +9,7 @@ import {
   boardSubtitle,
   classifyAcceptError,
   helpingNowCount,
+  neededByText,
   relativeTime,
   toOpenCard,
 } from './board';
@@ -32,7 +33,26 @@ function item(overrides: Partial<ServiceRequestListItem> = {}): ServiceRequestLi
   };
 }
 
+describe('neededByText', () => {
+  it('names the day and the part, and only the day for any time', () => {
+    expect(neededByText('2026-12-24', 'MORNING')).toBe('Thu 24 Dec, morning');
+    expect(neededByText('2026-12-24', 'EVENING')).toBe('Thu 24 Dec, evening');
+    expect(neededByText('2026-12-24', 'ANY_TIME')).toBe('Thu 24 Dec');
+    expect(neededByText('2027-01-01', 'AFTERNOON')).toBe('Fri 1 Jan, afternoon');
+  });
+
+  it('is null when there is no date', () => {
+    expect(neededByText(null, null)).toBeNull();
+  });
+});
+
 describe('open request card mapping', () => {
+  it('carries the needed-by text, or null', () => {
+    const dated = item({ needed_by_date: '2026-12-24', needed_by_part: 'MORNING' });
+    expect(toOpenCard(dated, NOW).neededBy).toBe('Thu 24 Dec, morning');
+    expect(toOpenCard(item(), NOW).neededBy).toBeNull();
+  });
+
   it('uses the summary as the title and "{Category}, opened {time}" as the line under it', () => {
     expect(toOpenCard(item(), NOW)).toMatchObject({
       title: 'Groceries for two days',

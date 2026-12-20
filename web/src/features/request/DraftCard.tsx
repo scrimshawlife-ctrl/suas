@@ -1,18 +1,15 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { isApiError } from '../../api/errors';
 import { paths } from '../../app/paths';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { useFocusFirstInvalid } from '../../lib/focus-invalid';
 import { useSubmitDraft, type IntakeDraft } from './api';
 import type { DraftEditor } from './draft-editor';
-import { gateRedirect, requestErrorMessage } from './errors';
+import { gateRedirect, requestErrorMessage, requestFieldErrors } from './errors';
 import { InlineError } from './InlineError';
 import { RequestFieldsForm } from './RequestFieldsForm';
 import { validateRequestFields, type FieldErrors } from './request-fields';
-
-const MEETING_PLACE_REJECTED = /meeting[_ ]place/i;
 
 /**
  * The editable draft. Nothing is a request until "Send request": edits are saved with PATCH
@@ -45,14 +42,10 @@ export function DraftCard({ draft, editor }: { draft: IntakeDraft; editor: Draft
       void navigate(paths.requestDetail(result.service_request_id));
     } catch (error) {
       const gate = gateRedirect(error);
+      const marked = requestFieldErrors(error);
       if (gate) void navigate(gate, { replace: true });
-      else if (
-        isApiError(error) &&
-        error.status === 422 &&
-        MEETING_PLACE_REJECTED.test(error.message)
-      ) {
-        setErrors({ meetingPlace: 'Tell us where the helper should meet you.' });
-      } else setFailure(error);
+      else if (marked) setErrors(marked);
+      else setFailure(error);
     } finally {
       setSaving(false);
     }

@@ -1,6 +1,8 @@
 /**
  * Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0): `-c chatAssist=true`
  * sets SUAS_CHAT_ASSIST_MODE=enabled on the API only, and only beside modelInference=bedrock.
+ * Needed-by extraction (R22.3, SUAS-specs 0.15.0) follows the same rules with
+ * `-c intakeNeededBy=true` and SUAS_INTAKE_NEEDED_BY_EXTRACTION.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -47,5 +49,39 @@ describe('chat assist', () => {
       /chatAssist=true.*modelInference=bedrock/,
     );
     expect(() => synthesize({ ...BEDROCK, chatAssist: 'yes' })).toThrow(/true or false/);
+  });
+});
+
+describe('intake needed-by extraction', () => {
+  it('adds no SUAS_INTAKE_NEEDED_BY_EXTRACTION by default or with bedrock alone', () => {
+    for (const context of [{}, BEDROCK]) {
+      expect(variablesOf(synthesize(context).backend, 'run.sh')).not.toHaveProperty(
+        'SUAS_INTAKE_NEEDED_BY_EXTRACTION',
+      );
+    }
+  });
+
+  it('enables it on the API, not the job worker, with modelInference=bedrock', async () => {
+    const { backend } = synthesize({ ...BEDROCK, intakeNeededBy: 'true' });
+    expect(variablesOf(backend, 'run.sh')).toMatchObject({
+      SUAS_INTAKE_NEEDED_BY_EXTRACTION: 'enabled',
+      SUAS_MODEL_INFERENCE_MODE: 'bedrock',
+    });
+    expect(variablesOf(backend, 'job-worker.handler')).not.toHaveProperty(
+      'SUAS_INTAKE_NEEDED_BY_EXTRACTION',
+    );
+    // The API's real startup check accepts the synthesized environment.
+    const json = backend.toJSON();
+    const resources = { ...json.Resources, ...(json.Parameters ?? {}) };
+    const result = tryLoadConfig(await validationEnv(variablesOf(backend, 'run.sh'), resources));
+    expect(result.ok ? [] : result.issues).toEqual([]);
+    if (result.ok) expect(result.config.intake.neededByExtraction).toBe(true);
+  });
+
+  it('refuses intakeNeededBy=true without modelInference=bedrock, and values other than true/false', () => {
+    expect(() => synthesize({ intakeNeededBy: 'true' })).toThrow(
+      /intakeNeededBy=true.*modelInference=bedrock/,
+    );
+    expect(() => synthesize({ ...BEDROCK, intakeNeededBy: 'yes' })).toThrow(/true or false/);
   });
 });
