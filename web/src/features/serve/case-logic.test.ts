@@ -18,9 +18,10 @@ import {
 } from './case-logic';
 
 describe('canRelease', () => {
-  it('is true only for ACCEPTED, the one status with a RELEASE edge', () => {
+  it('is true only for ACCEPTED and IN_PROGRESS, the statuses with a RELEASE edge', () => {
     expect(canRelease('ACCEPTED')).toBe(true);
-    for (const status of ['SUBMITTED', 'ASSIGNED', 'IN_PROGRESS', 'FULFILLED'] as const) {
+    expect(canRelease('IN_PROGRESS')).toBe(true);
+    for (const status of ['SUBMITTED', 'ASSIGNED', 'FULFILLED', 'CONFIRMED'] as const) {
       expect(canRelease(status), status).toBe(false);
     }
   });

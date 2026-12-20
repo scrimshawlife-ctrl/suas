@@ -100,9 +100,21 @@ export function nextStep(status: ServiceRequestStatus, approved: boolean): NextS
   }
 }
 
-/** The server accepts RELEASE only from ACCEPTED, and only for the accepter (the case page's viewer). */
+/**
+ * The server accepts RELEASE from ACCEPTED and, since R22.10, IN_PROGRESS (for example after the
+ * requester answers No), and only for the accepter (the case page's viewer).
+ */
 export function canRelease(status: ServiceRequestStatus): boolean {
-  return status === 'ACCEPTED';
+  return status === 'ACCEPTED' || status === 'IN_PROGRESS';
+}
+
+/** What the helper reads after the requester answers No and the request is back with them. */
+export const DISPUTED_MESSAGE =
+  'They said they did not get the help yet. You can keep helping, mark it done again, or release it.';
+
+/** "They said: Yes" for the helper's quiet outcome card; a No has its own message instead. */
+export function outcomeHeading(answer: 'YES' | 'PARTLY'): string {
+  return `They said: ${answer === 'YES' ? 'Yes' : 'Partly'}`;
 }
 
 /** TERMINAL_REQUEST_STATUSES in src/coordination/request-transitions.ts. */
