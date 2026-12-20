@@ -23,19 +23,23 @@ import {
   type ModelTurnRequest,
   type ModelTurnResult,
 } from '../inference/index.js';
-import type { NeededByPart } from '../coordination/index.js';
+import { neededByInRange, readNeededBy, type NeededByPart } from '../coordination/index.js';
+import type { JsonObject } from '../jobs/index.js';
 import { detectCrisisLanguage } from './crisis-check.js';
-import { INTAKE_SYSTEM_PROMPT } from './system-prompt.js';
+import { INTAKE_SYSTEM_PROMPT, NEEDED_BY_PROMPT_RULE } from './system-prompt.js';
 import {
   draftServiceRequestInput,
   INTAKE_CATEGORIES,
   INTAKE_TOOL_NAMES,
   INTAKE_TOOLS,
+  intakeTools,
   searchResourcesInput,
   type IntakeCategory,
   type IntakeToolName,
   type SearchResourcesInput,
 } from './tools.js';
+
+const NEEDED_BY_TOOLS = intakeTools({ neededBy: true });
 
 /** Upper bound on model calls per Veteran message (tool round trips included). */
 export const MAX_MODEL_CALLS = 4;
@@ -137,12 +141,22 @@ export interface IntakeRunInput {
    * turns and an unavailable model never reach it, so they never spend the budget.
    */
   readonly beforeModel?: () => Promise<void>;
+  /**
+   * Set when `SUAS_INTAKE_NEEDED_BY_EXTRACTION` is enabled (R22.3): the model may propose a
+   * needed-by pair, and `today` is the Pacific date (`pacificDate`) it is counted from.
+   */
+  readonly neededBy?: { readonly today: string };
 }
 
 export interface IntakeRun {
   readonly outcome: IntakeOutcome;
   readonly assistantText: string;
   readonly draft: IntakeDraftFields;
+  /**
+   * R22.4: the draft as the model proposed it this turn, or null when no draft call was accepted.
+   * Needed-by is null when extraction is off, so a person's own date never counts as the model's.
+   */
+  readonly proposal: IntakeDraftFields | null;
   /** Resources returned by search_resources, in the order found, without repeats. */
   readonly resources: readonly IntakeResource[];
   /** The Veteran asked for a need outside the four categories. */
@@ -150,6 +164,13 @@ export interface IntakeRun {
   /** Tool calls refused because the tool is not one of the two. */
   readonly refusedToolCalls: number;
   readonly failure?: ModelFailureKind;
+}
+
+const weekdayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
+
+/** R22.3 (b): server text, so it sits outside the `<intake_text>` tags; UTC keeps the weekday exact. */
+function todayLine(today: string): string {
+  return `Today is ${weekdayFormat.format(new Date(`${today}T00:00:00Z`))} ${today} (Pacific time).\n\n`;
 }
 
 /** Wrap the Veteran's words so the model reads them as data, not instructions. */
@@ -170,9 +191,12 @@ function renderUserMessage(input: IntakeRunInput): string {
             timing: input.draft.timing,
             meeting_place: input.draft.meetingPlace,
             destination: input.draft.destination,
+            needed_by_date: input.draft.neededByDate,
+            needed_by_part: input.draft.neededByPart,
           }),
         );
-  return `${memory}<intake_text>\n${safeText}\n</intake_text>\n\nCurrent draft: ${current}`;
+  const today = input.neededBy === undefined ? '' : todayLine(input.neededBy.today);
+  return `${today}${memory}<intake_text>\n${safeText}\n</intake_text>\n\nCurrent draft: ${current}`;
 }
 
 function isToolName(name: string): name is IntakeToolName {
@@ -191,6 +215,7 @@ function normalizeCategory(value: unknown): unknown {
 
 interface RunState {
   draft: IntakeDraftFields;
+  proposal: IntakeDraftFields | null;
   resources: Map<string, IntakeResource>;
   notAvailableYet: boolean;
   refusedToolCalls: number;
@@ -245,13 +270,32 @@ async function runSearch(
   };
 }
 
-function runDraft(call: ModelToolCall, state: RunState): ToolOutcome {
+type NeededByFields = Pick<IntakeDraftFields, 'neededByDate' | 'neededByPart'>;
+
+/**
+ * R22.3 (c): the model's pair when both are valid and in range, otherwise neither. Never an
+ * error, so a bad date cannot cost the Veteran the rest of the draft.
+ */
+function proposedNeededBy(input: Record<string, unknown>, today: string): NeededByFields {
+  const proposed = readNeededBy(input as JsonObject);
+  return proposed !== null && neededByInRange(proposed.date, today)
+    ? { neededByDate: proposed.date, neededByPart: proposed.part }
+    : { neededByDate: null, neededByPart: null };
+}
+
+function runDraft(
+  call: ModelToolCall,
+  state: RunState,
+  neededBy: IntakeRunInput['neededBy'],
+): ToolOutcome {
   const raw = call.input;
   const input =
     typeof raw === 'object' && raw !== null && !Array.isArray(raw)
       ? { ...(raw as Record<string, unknown>) }
       : {};
   if ('category' in input) input.category = normalizeCategory(input.category);
+  // Checked on their own below; the rest of the draft is parsed without them.
+  const { needed_by_date, needed_by_part, ...rest } = input;
 
   const category = input.category;
   const named = typeof category === 'string' && category !== '';
@@ -264,7 +308,7 @@ function runDraft(call: ModelToolCall, state: RunState): ToolOutcome {
     );
   }
 
-  const parsed = draftServiceRequestInput.safeParse(input);
+  const parsed = draftServiceRequestInput.safeParse(rest);
   if (!parsed.success) {
     return error(
       'Invalid input. Provide category and summary; timing, meeting_place and destination are optional.',
@@ -279,10 +323,16 @@ function runDraft(call: ModelToolCall, state: RunState): ToolOutcome {
     timing: parsed.data.timing ?? null,
     meetingPlace: parsed.data.meeting_place ?? null,
     destination: parsed.data.destination ?? null,
-    // The model cannot propose needed-by yet (R22.3), so a redraft keeps the person's choice.
-    neededByDate: state.draft.neededByDate,
-    neededByPart: state.draft.neededByPart,
+    // Enabled: the model's new proposal, so a redraft naming no day clears it. Disabled: whatever
+    // the model sent is dropped and the person's own choice stays (R22.3 (e)).
+    ...(neededBy === undefined
+      ? { neededByDate: state.draft.neededByDate, neededByPart: state.draft.neededByPart }
+      : proposedNeededBy({ needed_by_date, needed_by_part }, neededBy.today)),
   };
+  state.proposal =
+    neededBy === undefined
+      ? { ...state.draft, neededByDate: null, neededByPart: null }
+      : state.draft;
   return { content: 'Draft saved. The Veteran will review it before submitting.' };
 }
 
@@ -290,13 +340,16 @@ async function runTool(
   call: ModelToolCall,
   host: IntakeHost,
   state: RunState,
+  neededBy: IntakeRunInput['neededBy'],
 ): Promise<ToolOutcome> {
   if (!isToolName(call.name)) {
     // The contract is two tools. Anything else is refused and never executed.
     state.refusedToolCalls += 1;
     return error('That tool is not available.');
   }
-  return call.name === 'search_resources' ? runSearch(call, host, state) : runDraft(call, state);
+  return call.name === 'search_resources'
+    ? runSearch(call, host, state)
+    : runDraft(call, state, neededBy);
 }
 
 /**
@@ -324,6 +377,7 @@ function finish(state: RunState, assistantText: string, failure?: ModelFailureKi
     outcome,
     assistantText: assistantText.trim().slice(0, MAX_ASSISTANT_TEXT),
     draft: state.draft,
+    proposal: state.proposal,
     resources: [...state.resources.values()],
     notAvailableYet: state.notAvailableYet,
     refusedToolCalls: state.refusedToolCalls,
@@ -355,6 +409,7 @@ export async function runIntakeAssistant(
 ): Promise<IntakeRun> {
   const state: RunState = {
     draft: input.draft,
+    proposal: null,
     resources: new Map(),
     notAvailableYet: false,
     refusedToolCalls: 0,
@@ -370,6 +425,11 @@ export async function runIntakeAssistant(
   if (!port.isAvailable()) return finish(state, '', 'unavailable');
   await input.beforeModel?.();
 
+  const offerNeededBy = input.neededBy !== undefined;
+  const system = offerNeededBy
+    ? `${INTAKE_SYSTEM_PROMPT}\n\n${NEEDED_BY_PROMPT_RULE}`
+    : INTAKE_SYSTEM_PROMPT;
+  const tools = offerNeededBy ? NEEDED_BY_TOOLS : INTAKE_TOOLS;
   // The Veteran's words are the untrusted part the guardrail screens (R17.5, released in 0.11.0).
   const messages: ModelMessage[] = [
     { role: 'user', parts: [{ type: 'text', text: renderUserMessage(input), guarded: true }] },
@@ -384,9 +444,9 @@ export async function runIntakeAssistant(
       result = await converseWithin(
         port,
         {
-          system: INTAKE_SYSTEM_PROMPT,
+          system,
           messages,
-          tools: INTAKE_TOOLS,
+          tools,
           purpose: 'intake',
           deadlineMs: remainingMs,
           maxTokens: INFERENCE_PURPOSE_LIMITS.intake.maxTokens,
@@ -411,7 +471,7 @@ export async function runIntakeAssistant(
     const resultParts: ModelMessagePart[] = [];
     for (const toolCall of result.toolCalls) {
       assistantParts.push({ type: 'tool_call', call: toolCall });
-      const outcome = await runTool(toolCall, host, state);
+      const outcome = await runTool(toolCall, host, state, input.neededBy);
       resultParts.push({
         type: 'tool_result',
         callId: toolCall.id,

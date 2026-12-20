@@ -555,6 +555,7 @@ function registerRequestArea(app: FastifyInstance, { deps, pool }: SignedInArea)
       sessionSecret: deps.config.sessionSecret,
       modelInference: deps.modelInference,
       safetyCopyMode: deps.config.safetyCopyMode,
+      neededByExtraction: deps.config.intake.neededByExtraction,
     });
   }
 

@@ -75,9 +75,16 @@ describe('D-007 placeholder (DECISION_PENDING) pilot data operations', () => {
     const key = randomBytes(32);
     const marker = 'synthetic-intake-not-for-logs';
     await pool.query(
-      `INSERT INTO service_request_drafts (draft_id, tenant_id, user_id, status, details, intake_text)
-       VALUES ($1, $2, $3, 'DRAFT', '{}'::jsonb, $4)`,
-      [randomUUID(), user.tenantId, user.userId, marker],
+      `INSERT INTO service_request_drafts
+         (draft_id, tenant_id, user_id, status, details, intake_text, model_fields)
+       VALUES ($1, $2, $3, 'DRAFT', '{}'::jsonb, $4, $5)`,
+      [
+        randomUUID(),
+        user.tenantId,
+        user.userId,
+        marker,
+        JSON.stringify({ summary: 'synthetic-model-proposal' }),
+      ],
     );
     const other = await createUser(pool, {
       tenantId: user.tenantId,
@@ -107,6 +114,12 @@ describe('D-007 placeholder (DECISION_PENDING) pilot data operations', () => {
     const plaintext = Buffer.concat([d.update(result.ciphertext), d.final()]).toString();
     expect(plaintext).toContain('d007-export@synthetic.suas.test');
     expect(plaintext).toContain(marker);
+    // R22.4 (c): the model's proposal is exported with the other draft columns.
+    const { files } = JSON.parse(plaintext) as { files: Record<string, string> };
+    const drafts = JSON.parse(files['service_request_drafts.json'] ?? '[]') as unknown[];
+    expect(drafts).toEqual([
+      expect.objectContaining({ model_fields: { summary: 'synthetic-model-proposal' } }),
+    ]);
     expect(plaintext).not.toContain('other-person-intake');
     expect(Object.keys(result.manifest.checksums)).toContain('service_request_drafts.json');
     const audit = await pool.query<{ payload: Record<string, unknown> }>(

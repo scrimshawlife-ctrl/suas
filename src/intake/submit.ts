@@ -16,6 +16,7 @@ import {
   openCase,
   type ServiceRequest,
 } from '../coordination/index.js';
+import { appendAuditEvent } from '../events/index.js';
 import type { JsonObject } from '../jobs/index.js';
 import {
   DraftIncompleteError,
@@ -25,6 +26,7 @@ import {
   draftDetails,
   type ServiceRequestDraft,
 } from './drafts.js';
+import { keptFields } from './kept.js';
 import { isIntakeCategory, type IntakeCategory } from './tools.js';
 
 export interface VeteranRequestInput {
@@ -100,5 +102,19 @@ export async function submitDraftInTx(
     correlationId: input.correlationId,
   });
   const submitted = await markDraftSubmitted(tx, draft, serviceRequest.serviceRequestId);
+  // R22.4 (D-093): whether the Veteran kept each field the model proposed; booleans, no text.
+  await appendAuditEvent(tx, {
+    eventType: 'SERVICE_REQUEST_DRAFT_SUBMITTED',
+    action: 'SUBMIT_DRAFT',
+    targetType: 'ServiceRequest',
+    targetId: serviceRequest.serviceRequestId,
+    aggregateType: 'ServiceRequest',
+    aggregateId: serviceRequest.serviceRequestId,
+    tenantId: input.tenantId,
+    actorType: 'VETERAN',
+    actorId: input.userId,
+    payload: { draft_id: draft.draftId, kept: keptFields(draft.modelFields, draft.fields) },
+    correlationId: input.correlationId,
+  });
   return { draft: submitted, serviceRequest };
 }

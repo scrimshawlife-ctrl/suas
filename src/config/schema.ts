@@ -84,6 +84,8 @@ export type ChatPushMode = (typeof CHAT_PUSH_MODES)[number];
 /** Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0); off by default. */
 export const CHAT_ASSIST_MODES = ['disabled', 'enabled'] as const;
 export type ChatAssistMode = (typeof CHAT_ASSIST_MODES)[number];
+/** Intake Assistant proposes a needed-by date (R22.3, released in SUAS-specs 0.15.0); off by default. */
+export const INTAKE_NEEDED_BY_MODES = ['disabled', 'enabled'] as const;
 export type IdVerificationMode = (typeof ID_VERIFICATION_MODES)[number];
 /**
  * VA Veteran Confirmation (suas-specs #72 R9.1, released in 0.10.0): `fixture` is LOCAL and TEST
@@ -431,6 +433,11 @@ const rawConfigSchema = z.object({
 
   SUAS_CHAT_PUSH_MODE: optionalEnum('SUAS_CHAT_PUSH_MODE', CHAT_PUSH_MODES, 'disabled'),
   SUAS_CHAT_ASSIST_MODE: optionalEnum('SUAS_CHAT_ASSIST_MODE', CHAT_ASSIST_MODES, 'disabled'),
+  SUAS_INTAKE_NEEDED_BY_EXTRACTION: optionalEnum(
+    'SUAS_INTAKE_NEEDED_BY_EXTRACTION',
+    INTAKE_NEEDED_BY_MODES,
+    'disabled',
+  ),
   // `https://{api-id}.execute-api.{region}.amazonaws.com/{stage}` of the WebSocket API.
   SUAS_CHAT_WS_ENDPOINT: optionalRaw,
   // Optional `wss://` URL clients open instead of the execute-api host, such as a custom
@@ -630,6 +637,10 @@ export interface SuasConfig {
   };
   readonly chatAssist: {
     readonly mode: ChatAssistMode;
+  };
+  readonly intake: {
+    /** The model may propose a needed-by date and part of day in the draft (R22.3). */
+    readonly neededByExtraction: boolean;
   };
   readonly adapters: {
     readonly transportation: AdapterMode;
@@ -936,7 +947,8 @@ function validateAwsCapabilities(
   }
 
   validateModelInference(raw, environment, issue);
-  validateChatAssist(raw, environment, issue);
+  validateModelFeature('SUAS_CHAT_ASSIST_MODE', 'R18.7', raw, environment, issue);
+  validateModelFeature('SUAS_INTAKE_NEEDED_BY_EXTRACTION', 'R22.3', raw, environment, issue);
   if (environment === 'PRODUCTION' && raw.SUAS_OBJECT_STORAGE_MODE === 'fake') {
     issue('SUAS_OBJECT_STORAGE_MODE=fake is forbidden in PRODUCTION (V1_PROJECT_PLAN.md §7).');
   }
@@ -1011,24 +1023,25 @@ function validateModelInference(
 }
 
 /**
- * Chat assistance (R18.7, released in SUAS-specs 0.11.0) runs on model inference: PRODUCTION
- * refuses it, synthetic STAGING needs the guarded bedrock relay, LOCAL/TEST need fake or bedrock.
+ * Chat assistance (R18.7, SUAS-specs 0.11.0) and needed-by extraction (R22.3, 0.15.0) run on model
+ * inference: PRODUCTION refuses them, STAGING needs the guarded bedrock relay, LOCAL/TEST need
+ * fake or bedrock.
  */
-function validateChatAssist(
+function validateModelFeature(
+  name: 'SUAS_CHAT_ASSIST_MODE' | 'SUAS_INTAKE_NEEDED_BY_EXTRACTION',
+  row: string,
   raw: z.output<typeof rawConfigSchema>,
   environment: EnvironmentClass,
   issue: (message: string) => void,
 ): void {
-  if (raw.SUAS_CHAT_ASSIST_MODE !== 'enabled') return;
+  if (raw[name] !== 'enabled') return;
   const inference = raw.SUAS_MODEL_INFERENCE_MODE;
   if (environment === 'PRODUCTION') {
-    issue('SUAS_CHAT_ASSIST_MODE=enabled is forbidden in PRODUCTION (R18.7 covers STAGING only).');
+    issue(`${name}=enabled is forbidden in PRODUCTION (${row} covers STAGING only).`);
   } else if (environment === 'STAGING' && inference !== 'bedrock') {
-    issue('SUAS_CHAT_ASSIST_MODE=enabled in STAGING requires SUAS_MODEL_INFERENCE_MODE=bedrock.');
+    issue(`${name}=enabled in STAGING requires SUAS_MODEL_INFERENCE_MODE=bedrock.`);
   } else if (inference === 'disabled') {
-    issue(
-      `SUAS_CHAT_ASSIST_MODE=enabled in ${environment} requires model inference (fake or bedrock).`,
-    );
+    issue(`${name}=enabled in ${environment} requires model inference (fake or bedrock).`);
   }
 }
 
@@ -1861,6 +1874,7 @@ export function shapeConfig(
       .principals,
     stagingFixtureMailbox: raw.SUAS_STAGING_FIXTURE_MAILBOX?.toLowerCase(),
     chatAssist: { mode: raw.SUAS_CHAT_ASSIST_MODE },
+    intake: { neededByExtraction: raw.SUAS_INTAKE_NEEDED_BY_EXTRACTION === 'enabled' },
     chatPush: {
       mode: raw.SUAS_CHAT_PUSH_MODE,
       apiGatewayEndpoint: raw.SUAS_CHAT_WS_ENDPOINT,
