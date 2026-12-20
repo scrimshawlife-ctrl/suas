@@ -2143,6 +2143,12 @@ export interface components {
             status: components["schemas"]["ServiceRequestStatus"];
             /** @description The requester one-line summary. Timing and meeting place are never listed. Null in ownership=mine for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0). */
             summary: string | null;
+            /**
+             * Format: date
+             * @description R22.5: the Pacific day help is needed, on all three lists. null when not set, always together with needed_by_part, and null in ownership=mine for a request the requester cancelled.
+             */
+            needed_by_date: string | null;
+            needed_by_part: components["schemas"]["NeededByPart"] | null;
             /** Format: date-time */
             created_at: string;
             /** @description ownership=open and mine only: the requester county. Null in ownership=mine for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0). */
@@ -2631,7 +2637,7 @@ export interface components {
             destination?: string | null;
             /**
              * Format: date
-             * @description R22.2: null clears it; send both nulls to clear needed-by. After the change both needed-by fields are set or both null (422 NEEDED_BY_INCOMPLETE), and a set date is a calendar date in America/Los_Angeles, from today to today + 14 days inclusive, today being the current Pacific date (422 NEEDED_BY_OUT_OF_RANGE).
+             * @description R22.2: null clears it; send both nulls to clear needed-by. After the change both needed-by fields are set or both null (422 NEEDED_BY_INCOMPLETE), and a set date is a calendar date in America/Los_Angeles, from today to today + 14 days inclusive, today being the current Pacific date (422 NEEDED_BY_OUT_OF_RANGE). The range is checked only when the edit sends needed_by_date or needed_by_part, so a stored day that has passed does not block an edit of other fields; both-or-neither is checked on the merged request either way.
              */
             needed_by_date?: string | null;
             /** @description null clears it; see needed_by_date. */

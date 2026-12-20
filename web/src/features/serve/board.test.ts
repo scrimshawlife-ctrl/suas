@@ -26,6 +26,8 @@ function item(overrides: Partial<ServiceRequestListItem> = {}): ServiceRequestLi
     created_at: '2026-11-04T11:48:00Z',
     county: 'SANTA_CLARA',
     widened: false,
+    needed_by_date: null,
+    needed_by_part: null,
     ...overrides,
   };
 }

@@ -7,8 +7,8 @@
  *   widening job has opened them. An accepted request leaves everyone else's list.
  * - SUAS-specs CASES.md §9 / API.md §5 (lists are bounded and keyset-paginated).
  * - SUAS-specs PRIVACY.md §4 (minimum necessary): the open list shows category, county,
- *   status and the one-line summary. Timing and the meeting place wait until the person
- *   has accepted.
+ *   status and the one-line summary, plus needed-by, a date and part of day only (R22.5,
+ *   0.15.0). Timing and the meeting place wait until the person has accepted.
  *
  * The list is advisory. `acceptServiceRequest` repeats the same eligibility check
  * under the case row lock, so a stale list can never produce a second winner.
@@ -24,6 +24,7 @@ import {
 } from '../db/cursor.js';
 import type { ServiceCounty } from '../identity/counties.js';
 import { HOLDER_MAY_READ_REQUEST } from './cases.js';
+import { readableNeededByDateSql, type NeededByPart } from './needed-by.js';
 import {
   TERMINAL_REQUEST_STATUSES,
   type ServiceCategory,
@@ -46,6 +47,9 @@ export interface OpenRequestSummary {
   readonly summary: string | null;
   /** The requester's display name, for the accepter's own list. */
   readonly requesterDisplayName: string | null;
+  /** The needed-by pair (R22.5): both null unless readable, as the summary is. */
+  readonly neededByDate: string | null;
+  readonly neededByPart: NeededByPart | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   /** When the request reached a terminal status; null while it is live. */
@@ -142,6 +146,9 @@ export const REQUEST_REQUESTER_FROM = `
   JOIN support_cases c ON c.case_id = r.case_id AND c.tenant_id = r.tenant_id
   JOIN users u ON u.user_id = c.veteran_user_id AND u.tenant_id = c.tenant_id`;
 
+// Both keys are listed only together, and only when the pair is readable (R22.2, R22.5).
+const NEEDED_BY_DATE = readableNeededByDateSql('r.details');
+
 interface ListRow {
   service_request_id: string;
   case_id: string;
@@ -151,6 +158,8 @@ interface ListRow {
   widened_at: Date | null;
   summary: string | null;
   requester_display_name: string | null;
+  needed_by_date: string | null;
+  needed_by_part: NeededByPart | null;
   created_at: Date;
   /** `created_at` at full precision, for the keyset cursor. */
   created_at_key: string;
@@ -218,6 +227,10 @@ export async function readRequestList(
             CASE WHEN ${readable}
                   AND (r.helper_approved_at IS NOT NULL OR c.veteran_user_id = $2::uuid)
                  THEN u.display_name END AS requester_display_name,
+            CASE WHEN ${readable} AND ${NEEDED_BY_DATE} IS NOT NULL
+                 THEN r.details->>'needed_by_date' END AS needed_by_date,
+            CASE WHEN ${readable} AND ${NEEDED_BY_DATE} IS NOT NULL
+                 THEN r.details->>'needed_by_part' END AS needed_by_part,
             r.created_at, ${timestampText('r.created_at')} AS created_at_key,
             r.updated_at, r.terminal_at
        FROM ${REQUEST_REQUESTER_FROM}
@@ -241,6 +254,8 @@ export async function readRequestList(
       widened: row.widened_at !== null,
       summary: row.summary,
       requesterDisplayName: row.requester_display_name,
+      neededByDate: row.needed_by_date,
+      neededByPart: row.needed_by_part,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       closedAt: row.terminal_at,

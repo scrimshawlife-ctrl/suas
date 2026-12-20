@@ -51,6 +51,16 @@ export function readNeededBy(details: JsonObject): NeededBy | null {
   return date.success && part.success ? { date: date.data, part: part.data } : null;
 }
 
+/**
+ * SQL for the stored needed-by date, NULL unless the pair reads as `readNeededBy` reads it: one
+ * of the parts and a real date. `suas_safe_date` (migration 0030) never raises on a bad value.
+ */
+export function readableNeededByDateSql(details: string): string {
+  const parts = NEEDED_BY_PARTS.map((part) => `'${part}'`).join(', ');
+  return `(CASE WHEN ${details}->>'needed_by_part' IN (${parts})
+               THEN suas_safe_date(${details}->>'needed_by_date') END)`;
+}
+
 /** Whether `date` is a real day from `today` to `today` + 14, both inclusive. */
 export function neededByInRange(date: string, today: string): boolean {
   if (!neededByDateSchema.safeParse(date).success) return false;
