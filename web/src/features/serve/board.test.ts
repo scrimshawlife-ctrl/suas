@@ -47,6 +47,12 @@ describe('neededByText', () => {
 });
 
 describe('open request card mapping', () => {
+  it('carries fits_preferences as fits, and false when the field is absent', () => {
+    expect(toOpenCard(item({ fits_preferences: true }), NOW).fits).toBe(true);
+    expect(toOpenCard(item({ fits_preferences: false }), NOW).fits).toBe(false);
+    expect(toOpenCard(item(), NOW).fits).toBe(false);
+  });
+
   it('carries the needed-by text, or null', () => {
     const dated = item({ needed_by_date: '2026-12-24', needed_by_part: 'MORNING' });
     expect(toOpenCard(dated, NOW).neededBy).toBe('Thu 24 Dec, morning');
@@ -71,9 +77,20 @@ describe('open request card mapping', () => {
   it('marks widened items and names bordering counties only then', () => {
     expect(toOpenCard(item({ widened: true }), NOW, 'SAN_MATEO').widened).toBe(true);
     expect(toOpenCard(item({ widened: undefined }), NOW, 'SAN_MATEO').widened).toBe(false);
-    expect(boardSubtitle('SANTA_CLARA', false)).toBe('Santa Clara County, newest first');
-    expect(boardSubtitle('SAN_MATEO', true)).toBe(
-      'San Mateo County and bordering counties, newest first',
+    expect(boardSubtitle('SANTA_CLARA', false, false)).toBe(
+      'Santa Clara County, soonest needed first',
+    );
+    expect(boardSubtitle('SAN_MATEO', true, false)).toBe(
+      'San Mateo County and bordering counties, soonest needed first',
+    );
+  });
+
+  it('says requests that fit come first when any card fits', () => {
+    expect(boardSubtitle('SANTA_CLARA', false, true)).toBe(
+      'Santa Clara County, requests that fit you first',
+    );
+    expect(boardSubtitle('SAN_MATEO', true, true)).toBe(
+      'San Mateo County and bordering counties, requests that fit you first',
     );
   });
 });
@@ -101,8 +118,9 @@ describe('the "Nearby county" mark belongs to the viewer, not the request', () =
       boardSubtitle(
         'SANTA_CLARA',
         cards.some((card) => card.widened),
+        false,
       ),
-    ).toBe('Santa Clara County, newest first');
+    ).toBe('Santa Clara County, soonest needed first');
   });
 });
 
