@@ -25,6 +25,7 @@ const REQUESTER_REASONS = new Set([
   'service_request_expired',
   'service_request_released',
   'service_request_helper_offered',
+  'service_request_outcome_pending',
 ]);
 
 /** The released helper no longer holds the request, so its case page would only say not found. */

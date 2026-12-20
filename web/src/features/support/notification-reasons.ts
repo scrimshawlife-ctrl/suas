@@ -19,6 +19,10 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     'The Veteran chose not to go ahead with your offer. That request is no longer yours.',
   service_request_helper_approval_expired:
     "The Veteran didn't approve your offer within 24 hours. That request is no longer yours.",
+  service_request_disputed:
+    'The Veteran said they did not get the help yet. Open the request to keep helping, mark it done again, or release it.',
+  service_request_thanked: 'The Veteran sent you a thank-you.',
+  service_request_outcome_pending: 'Did you get the help? Open your request to answer.',
 };
 
 export const FALLBACK_TEXT = 'You have a new update.';

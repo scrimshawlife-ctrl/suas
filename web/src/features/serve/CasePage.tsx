@@ -18,6 +18,7 @@ import { useCaseServiceRequests, useContactAttempts, useRunStep, useSupportCase 
 import { summaryOrCategory } from './board';
 import {
   AWAITING_APPROVAL_MESSAGE,
+  DISPUTED_MESSAGE,
   NOT_FOUND_MESSAGE,
   attemptLabel,
   attemptsOldestFirst,
@@ -28,6 +29,7 @@ import {
   formatWhen,
   isNotHelperError,
   nextStep,
+  outcomeHeading,
   pollWhileAwaitingApproval,
   statusKind,
   statusLabel,
@@ -205,6 +207,7 @@ function CaseView({
 
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-5">
+          <OutcomeCard request={request} />
           <WhatsNeeded request={request} />
           {request.viewer_role === 'ACCEPTER' ? <WrapUpCard caseId={request.case_id} /> : null}
           <ContactLog caseId={request.case_id} />
@@ -221,6 +224,25 @@ function CaseView({
         </aside>
       </div>
     </Page>
+  );
+}
+
+/**
+ * R22.10: the requester's Yes or Partly, and their thank-you if they left one, in a quiet card.
+ * A No is shown in Progress instead, where the helper's next steps are.
+ */
+function OutcomeCard({ request }: { request: ServiceRequestDetail }) {
+  const outcome = request.outcome;
+  if (!outcome || outcome.answer === 'NO') return null;
+  return (
+    <Card aria-labelledby="outcome" padding="lg" className="flex flex-col gap-3 max-sm:p-5">
+      <h2 id="outcome" className="text-20 font-bold">
+        {outcomeHeading(outcome.answer)}
+      </h2>
+      {outcome.thanks ? (
+        <p className="text-18 [overflow-wrap:anywhere]">“{outcome.thanks}”</p>
+      ) : null}
+    </Card>
   );
 }
 
@@ -270,6 +292,9 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
       <p role="status" className="flex items-center gap-2 font-bold">
         <StatusChip kind={statusKind(request.status)}>{statusLabel(request.status)}</StatusChip>
       </p>
+      {request.status === 'IN_PROGRESS' && request.outcome?.answer === 'NO' ? (
+        <p className="rounded-8 bg-mist px-4.5 py-4">{DISPUTED_MESSAGE}</p>
+      ) : null}
       {step ? (
         <Button
           className="self-start"
@@ -304,8 +329,8 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
       {awaitingApproval(request) ? <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p> : null}
       {request.status === 'FULFILLED' ? (
         <p className="text-slate">
-          Waiting for {request.counterpart_display_name ?? 'the person you helped'} to confirm it's
-          done.
+          Waiting for {request.counterpart_display_name ?? 'the person you helped'} to say whether
+          they got the help.
         </p>
       ) : null}
       {run.isError ? <p className="font-bold">{commandErrorMessage(run.error)}</p> : null}

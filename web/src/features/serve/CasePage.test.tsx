@@ -207,7 +207,14 @@ describe('Release', () => {
     expect(screen.getByRole('dialog', { name: 'Release this request?' })).toBeInTheDocument();
   });
 
-  it.each(['SUBMITTED', 'ASSIGNED', 'IN_PROGRESS', 'FULFILLED', 'EXPIRED'])(
+  it('is offered on an in-progress request too (R22.10)', async () => {
+    replies.detail = { data: detail('IN_PROGRESS') };
+    renderCase();
+    await userEvent.click(await screen.findByRole('button', { name: 'Release this request' }));
+    expect(screen.getByRole('dialog', { name: 'Release this request?' })).toBeInTheDocument();
+  });
+
+  it.each(['SUBMITTED', 'ASSIGNED', 'FULFILLED', 'EXPIRED'])(
     'is not offered while the status is %s',
     async (status) => {
       replies.detail = { data: detail(status) };
@@ -253,6 +260,50 @@ describe('Release', () => {
     renderCase();
     await screen.findByRole('heading', { name: "We couldn't find that request." });
     expect(screen.queryByRole('button', { name: 'Release this request' })).toBeNull();
+  });
+});
+
+describe('Outcome check (R22.10)', () => {
+  const NO_WORDS =
+    'They said they did not get the help yet. You can keep helping, mark it done again, or release it.';
+  const answered = (status: string, answer: string, thanks: string | null) => ({
+    data: {
+      ...detail(status),
+      outcome: { answer, thanks, answered_at: '2026-12-19T12:00:00Z' },
+    },
+  });
+
+  it('shows the helper a Partly with the thank-you in a quiet card', async () => {
+    replies.detail = answered('CONFIRMED', 'PARTLY', 'Thank you for the ride, Dee.');
+    renderCase();
+    const card = await screen.findByRole('region', { name: 'They said: Partly' });
+    expect(card).toHaveTextContent('Thank you for the ride, Dee.');
+  });
+
+  it('shows a Yes without a thank-you as the answer alone', async () => {
+    replies.detail = answered('CLOSED', 'YES', null);
+    renderCase();
+    const card = await screen.findByRole('region', { name: 'They said: Yes' });
+    expect(card.querySelectorAll('p')).toHaveLength(0);
+  });
+
+  it('after a No, says so and offers Mark as done and Release', async () => {
+    replies.detail = answered('IN_PROGRESS', 'NO', null);
+    renderCase();
+    const progress = await screen.findByRole('region', { name: 'Progress' });
+    expect(within(progress).getByText(NO_WORDS)).toBeInTheDocument();
+    expect(within(progress).getByRole('button', { name: 'Mark as done' })).toBeInTheDocument();
+    expect(
+      within(progress).getByRole('button', { name: 'Release this request' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^They said:/ })).toBeNull();
+  });
+
+  it('drops the No once the helper marks it done again', async () => {
+    replies.detail = answered('FULFILLED', 'NO', null);
+    renderCase();
+    await screen.findByRole('region', { name: 'Progress' });
+    expect(screen.queryByText(NO_WORDS)).toBeNull();
   });
 });
 
@@ -390,7 +441,7 @@ describe('Progress step', () => {
     replies.detail = { data: detail('FULFILLED') };
     renderCase();
     expect(
-      await screen.findByText("Waiting for Marcus T. to confirm it's done."),
+      await screen.findByText('Waiting for Marcus T. to say whether they got the help.'),
     ).toBeInTheDocument();
   });
 });

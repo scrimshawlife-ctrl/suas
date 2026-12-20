@@ -29,10 +29,19 @@ describe('alertSubjectPath', () => {
       'service_request_released',
       'service_request_expired',
       'service_request_helper_offered',
+      'service_request_outcome_pending',
     ]) {
       expect(
         alertSubjectPath(alert({ reason, subject_type: 'ServiceRequest', subject_id: 'r1' })),
       ).toBe('/requests/r1');
+    }
+  });
+
+  it("links the outcome check's helper notices to the Serve case page", () => {
+    for (const reason of ['service_request_disputed', 'service_request_thanked']) {
+      expect(
+        alertSubjectPath(alert({ reason, subject_type: 'ServiceRequest', subject_id: 'r1' })),
+      ).toBe('/serve/requests/r1');
     }
   });
 

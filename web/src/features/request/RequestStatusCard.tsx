@@ -9,9 +9,9 @@ import { NEEDS } from '../../components/needs';
 import { ProgressTrack } from '../../components/ProgressTrack';
 import { StatusChip, type ChipMarker } from '../../components/StatusChip';
 import { cardCopy, hasProgressTrack, progressSteps } from './card-copy';
-import type { ViewerRole } from './api';
+import type { RequestOutcome, ViewerRole } from './api';
 import type { RequestCard } from './request-card';
-import { ApproveHelper, CancelRequest, ConfirmDone } from './RequestActions';
+import { ApproveHelper, CancelRequest, OutcomeQuestion } from './RequestActions';
 
 export interface RequestStatusCardProps {
   /** `home` is the QrfActive card; `detail` is the QrfStates card on /requests/:id. */
@@ -33,6 +33,8 @@ export interface RequestStatusCardProps {
   helperApproved?: boolean | undefined;
   /** Who is looking, from the request read; only the requester is offered the approval choice. */
   viewerRole?: ViewerRole | undefined;
+  /** The requester's latest answer to "Did you get the help?" (R22.10), from the request read. */
+  outcome?: RequestOutcome | null | undefined;
 }
 
 /** The home card's title: the QRF name for peer support, the category's own label otherwise. */
@@ -40,6 +42,28 @@ function homeTitle(category: ServiceCategory | undefined): string {
   return category === undefined || category === 'PEER_SUPPORT'
     ? 'Your QRF request'
     : `Your ${NEEDS[category].label.toLowerCase()} request`;
+}
+
+/** What the requester answered, said back to them once the answer is recorded (R22.10). */
+const SAID: Record<RequestOutcome['answer'], string> = {
+  YES: 'You said you got the help.',
+  PARTLY: 'You said you got some of the help.',
+  NO: 'You said you did not get the help yet.',
+};
+
+/**
+ * The answer line for this status: a Yes or Partly on a confirmed request, a No while the request
+ * is back in progress. A later "marked done" asks again, so the earlier No is not shown then.
+ */
+function saidLine(
+  status: ServiceRequestStatus | undefined,
+  outcome: RequestOutcome | null | undefined,
+): string | null {
+  if (!outcome) return null;
+  const confirmed = status === 'CONFIRMED' || status === 'CLOSED';
+  if (confirmed && outcome.answer !== 'NO') return SAID[outcome.answer];
+  if (status === 'IN_PROGRESS' && outcome.answer === 'NO') return SAID.NO;
+  return null;
 }
 
 const MARKERS: Partial<Record<RequestCard, ChipMarker>> = {
@@ -107,6 +131,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
     cancellable,
     helperApproved,
     viewerRole,
+    outcome,
   } = props;
   const copy = cardCopy(card, counterpartName);
   const home = variant === 'home';
@@ -114,6 +139,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
   const fulfilled = accepted && status === 'FULFILLED';
   const confirmed = accepted && (status === 'CONFIRMED' || status === 'CLOSED');
   const showTrack = home && hasProgressTrack(card);
+  const said = accepted ? saidLine(status, outcome) : null;
 
   let lead: ReactNode = copy.body;
   if (accepted) {
@@ -155,12 +181,16 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
           <p className="font-bold">
             {counterpartName
               ? `${counterpartName} marked this request as done.`
-              : 'It was marked as done.'}{' '}
-            If your need was met, confirm it here.
+              : 'It was marked as done.'}
           </p>
         ) : null}
-        {confirmed ? <p className="font-bold">You confirmed this request is done.</p> : null}
+        {said !== null ? <p className="font-bold">{said}</p> : null}
+        {confirmed && said === null ? (
+          <p className="font-bold">You confirmed this request is done.</p>
+        ) : null}
       </div>
+
+      {fulfilled ? <OutcomeQuestion requestId={requestId} /> : null}
 
       {accepted && status === 'ACCEPTED' && helperApproved !== undefined ? (
         <ApproveHelper
@@ -197,7 +227,6 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
-        {fulfilled ? <ConfirmDone requestId={requestId} /> : null}
         {/* R19.3: chat opens once the requester approves the helper. */}
         {accepted && helperApproved === true ? (
           <Button href={paths.chatThread(requestId)} icon={<ChatIcon />}>

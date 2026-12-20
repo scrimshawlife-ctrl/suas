@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/errors';
+import { queryKeys } from '../../api/keys';
 import { useHelperApproval } from './api';
 import { requestErrorMessage } from './errors';
-import { ApproveHelper, CancelRequest, ConfirmDone } from './RequestActions';
+import { ApproveHelper, CancelRequest, OutcomeQuestion } from './RequestActions';
 import { renderScreen } from './test-utils';
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
@@ -79,19 +81,89 @@ describe('CancelRequest', () => {
   });
 });
 
-describe('ConfirmDone', () => {
-  it('sends one CONFIRM on a same-tick double click and shows no error', async () => {
+describe('OutcomeQuestion (R22.10)', () => {
+  const ANSWER_PATH = '/api/v0/service-requests/{id}/commands/answer-outcome';
+  const sentBody = (call = 0) => (post.mock.calls[call] as [string, { body: unknown }])[1].body;
+
+  beforeEach(() => {
     post.mockResolvedValue({
       data: { service_request_id: ID, status: 'CONFIRMED', replayed: false },
     });
-    renderScreen(<ConfirmDone requestId={ID} />);
-    const button = screen.getByRole('button', { name: "Confirm it's done" });
-    fireEvent.click(button);
-    fireEvent.click(button);
+  });
+
+  it('offers the thank-you box only after Yes or Partly, never before or for No', async () => {
+    renderScreen(<OutcomeQuestion requestId={ID} />);
+    expect(screen.getByText('Did you get the help?')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Say thank you (optional)')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Partly' }));
+    expect(screen.getByLabelText('Say thank you (optional)')).toHaveAttribute('maxLength', '280');
+    expect(screen.getByText('0 of 280 characters')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('sends Yes with no thanks when the box is left empty', async () => {
+    renderScreen(<OutcomeQuestion requestId={ID} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await userEvent.type(screen.getByLabelText('Say thank you (optional)'), '   ');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    await screen.findByRole('button', { name: "Confirm it's done" });
-    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0]).toBe(ANSWER_PATH);
+    expect((post.mock.calls[0] as [string, { params: unknown }])[1].params).toEqual({
+      path: { id: ID },
+    });
+    expect(sentBody()).toEqual({ answer: 'YES', expected_status: 'FULFILLED' });
+  });
+
+  it('sends Partly with the trimmed thank-you', async () => {
+    renderScreen(<OutcomeQuestion requestId={ID} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Partly' }));
+    await userEvent.type(screen.getByLabelText('Say thank you (optional)'), '  Thanks, Dee.  ');
+    expect(screen.getByText('16 of 280 characters')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toEqual({
+      answer: 'PARTLY',
+      thanks: 'Thanks, Dee.',
+      expected_status: 'FULFILLED',
+    });
+  });
+
+  it('sends No at once, without a thank-you', async () => {
+    post.mockResolvedValue({
+      data: { service_request_id: ID, status: 'IN_PROGRESS', replayed: false },
+    });
+    renderScreen(<OutcomeQuestion requestId={ID} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await userEvent.type(screen.getByLabelText('Say thank you (optional)'), 'Thanks');
+    await userEvent.click(screen.getByRole('button', { name: 'No' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toEqual({ answer: 'NO', expected_status: 'FULFILLED' });
+  });
+
+  it('sends one answer with one Idempotency-Key on a same-tick double click of Send', async () => {
+    renderScreen(<OutcomeQuestion requestId={ID} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    const send = screen.getByRole('button', { name: 'Send' });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const { headers } = (post.mock.calls[0] as [string, { headers: Record<string, string> }])[1];
+    expect(headers['Idempotency-Key']).toEqual(expect.any(String));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('re-reads the request after a 409, since the status changed under the question', async () => {
+    post.mockRejectedValue(new ApiError(409, 'STALE_STATE', 'x'));
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OutcomeQuestion requestId={ID} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'No' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.serviceRequests.all });
   });
 });
 

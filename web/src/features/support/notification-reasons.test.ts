@@ -30,11 +30,14 @@ function item(
 describe('notification reasons', () => {
   it('has a sentence for each reason the server sends except the sign-in codes', () => {
     expect(Object.keys(REASON_TEXT).sort()).toEqual([
+      'service_request_disputed',
       'service_request_expired',
       'service_request_helper_approval_expired',
       'service_request_helper_declined',
       'service_request_helper_offered',
+      'service_request_outcome_pending',
       'service_request_released',
+      'service_request_thanked',
       'trusted_contact_alert',
       'trusted_contact_invited',
     ]);
@@ -47,6 +50,16 @@ describe('notification reasons', () => {
     );
     expect(describeReason('service_request_released')).toBe(
       'The helper released your request. It is back on the open list.',
+    );
+  });
+
+  it('words the outcome check notices with fixed text (R22.10)', () => {
+    expect(describeReason('service_request_disputed')).toBe(
+      'The Veteran said they did not get the help yet. Open the request to keep helping, mark it done again, or release it.',
+    );
+    expect(describeReason('service_request_thanked')).toBe('The Veteran sent you a thank-you.');
+    expect(describeReason('service_request_outcome_pending')).toBe(
+      'Did you get the help? Open your request to answer.',
     );
   });
 
