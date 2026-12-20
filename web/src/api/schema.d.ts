@@ -512,6 +512,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v0/service-requests/{id}/commands/answer-outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer whether the help happened (requester only)
+         * @description Round 22 F3, the outcome check (proposed for SUAS-specs 0.17.0, not yet released). The requester answers "Did you get the help?" on a FULFILLED request. YES and PARTLY run CONFIRM (FULFILLED to CONFIRMED); NO runs DISPUTE (FULFILLED to IN_PROGRESS), which hands the request back to the person who accepted: they may continue, FULFILL again (which asks the question again) or RELEASE it with a reason. Each answer is one stored row and one `SERVICE_REQUEST_OUTCOME_ANSWERED` Audit Event carrying only `answer` and `has_thanks`; DISPUTE, like CONFIRM, emits no Domain Event. `thanks` (1 to 280 characters after trimming) is allowed only with YES or PARTLY (400 VALIDATION_FAILED with NO, and nothing changes); only the requester and the helper who held the request when it was answered read it, as `outcome` on the request detail, and it never appears in an event, a log, a notification or a list. After the commit the helper gets an in-app notice: `service_request_disputed` on NO, `service_request_thanked` on a thank-you. A request left FULFILLED for 24 hours with no answer gives the requester one `service_request_outcome_pending` notice per FULFILL; it is never confirmed automatically. Any status but FULFILLED is 409 ILLEGAL_TRANSITION, or 409 STALE_STATE when `expected_status` is sent and no longer holds. The accepter gets 403; anyone else 404. Idempotency-Key is required: the same answer with the same key replays the first result (`replayed: true`), and that key with a different body is 409 IDEMPOTENCY_CONFLICT. The older CONFIRM command still works and records no answer.
+         */
+        post: operations["answerServiceRequestOutcome"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v0/service-requests/{id}/helper-approval": {
         parameters: {
             query?: never;
@@ -543,7 +563,7 @@ export interface paths {
         put?: never;
         /**
          * Execute a released service-request command
-         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (R19.5, released in SUAS-specs 0.12.0). Any other command is 403 to both. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). START and FULFILL by the accepter also need the requester's approval (POST /service-requests/{id}/helper-approval): 409 HELPER_NOT_APPROVED before it (R19.3 / D-069, released in SUAS-specs 0.12.0). A release also clears the approval. An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread. CANCEL of an accepted request (R19.1, released in SUAS-specs 0.12.0; amends D-061) also closes its chat thread and ends the accepter's access to the request: its detail, chat and commands answer 404. The accepter keeps case-level standing (contact log, activate, resolve, close) until the case closes.
+         * @description SUBMIT, CANCEL and CONFIRM may be run only by the requester. START, FULFILL, CLOSE and RELEASE may be run only by the person who accepted this request (R19.5, released in SUAS-specs 0.12.0). Any other command is 403 to both, including DISPUTE, which runs only through POST /service-requests/{id}/commands/answer-outcome. The requester gets 403 for an accepter command and the accepter 403 for a requester command; anyone else gets 404, including another helper on the same case. SUBMIT needs a meeting_place on the request for FOOD, TRANSPORTATION and SHELTER (422 UNPROCESSABLE). Only SUBMIT needs a Veteran with a VERIFIED VA Veteran Confirmation (403 VERIFICATION_REQUIRED otherwise); the other commands do not. A command whose transition needs a reason (for example CANCEL) sent without one is 400 VALIDATION_FAILED. EXPIRE is run only by the System (DISPATCH.md §4, §14.6): 403 for any caller. The accepter's command is re-checked against the current holder under the request row lock (403 if someone else holds it now). START and FULFILL by the accepter also need the requester's approval (POST /service-requests/{id}/helper-approval): 409 HELPER_NOT_APPROVED before it (R19.3 / D-069, released in SUAS-specs 0.12.0). A release also clears the approval. An unknown `to` or `expected_status` value is 400 VALIDATION_FAILED. FULFILL emits SERVICE_FULFILLED and ACCEPT emits SERVICE_ACCEPTED (DISPATCH.md §4). RELEASE (DISPATCH.md §14.7; R8.5, D-059, D-061, released in 0.9.0) is the accepter's command: it needs a reason (400 VALIDATION_FAILED without one) and moves an ACCEPTED request, or an IN_PROGRESS one (Round 22 F3, for example after the requester answers NO), back to SUBMITTED. The holder and accept time are cleared, the chat thread is closed, the request returns to the open list, and the requester gets an in-app notice. The same helper may accept it again; the next accept opens a new chat thread. CANCEL of an accepted request (R19.1, released in SUAS-specs 0.12.0; amends D-061) also closes its chat thread and ends the accepter's access to the request: its detail, chat and commands answer 404. The accepter keeps case-level standing (contact log, activate, resolve, close) until the case closes.
          */
         post: operations["executeServiceRequestCommand"];
         delete?: never;
@@ -2131,7 +2151,23 @@ export interface components {
             helper_approved: boolean;
             replayed: boolean;
         };
-        /** @description SUBMIT, CANCEL and CONFIRM belong to the requester; START, FULFILL, CLOSE and RELEASE belong to the person who accepted (R19.5, released in SUAS-specs 0.12.0). Every other command is 403 over HTTP. */
+        AnswerOutcomeRequest: {
+            /** @enum {string} */
+            answer: "YES" | "PARTLY" | "NO";
+            /** @description An optional thank-you, YES or PARTLY only. Trimmed; 1 to 280 characters. */
+            thanks?: string;
+            /** @enum {string} */
+            expected_status?: "FULFILLED";
+        };
+        ServiceRequestOutcome: {
+            /** @enum {string} */
+            answer: "YES" | "PARTLY" | "NO";
+            /** @description null when none was given, or after the requester deleted their account. */
+            thanks: string | null;
+            /** Format: date-time */
+            answered_at: string;
+        };
+        /** @description SUBMIT, CANCEL and CONFIRM belong to the requester; START, FULFILL, CLOSE and RELEASE belong to the person who accepted (R19.5, released in SUAS-specs 0.12.0). Every other command is 403 over HTTP, DISPUTE included (it runs only through answer-outcome). */
         ServiceRequestCommandRequest: {
             reason?: string;
             /** @description RETURN_FROM_ESCALATION only: the target status (TRIAGED or MATCHING). */
@@ -2263,6 +2299,8 @@ export interface components {
             viewer_role: "REQUESTER" | "ACCEPTER";
             /** @description The requester approved the current accepter (R19.3 / D-069, released in SUAS-specs 0.12.0). false with no accepter; a release or decline clears it, so a new accept starts unapproved. */
             helper_approved: boolean;
+            /** @description Round 22 F3: the latest answer to the outcome check (POST /service-requests/{id}/commands/answer-outcome). Shown to the requester, and to the accepter only when they held the request when it was answered; null otherwise and before any answer. */
+            outcome: components["schemas"]["ServiceRequestOutcome"] | null;
         };
         CaseServiceRequestList: {
             service_requests: components["schemas"]["ServiceRequestRef"][];
@@ -4100,6 +4138,40 @@ export interface operations {
             };
         };
     };
+    answerServiceRequestOutcome: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerOutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description Request after the answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceRequestCommandResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     decideHelperApproval: {
         parameters: {
             query?: never;
@@ -4144,7 +4216,7 @@ export interface operations {
             path: {
                 id: components["parameters"]["IdPath"];
                 /** @description The command in lowercase, as API.md §8 and §18 name it (for example `release`, `start-matching`). Matching is case-insensitive and `-` equals `_`; the UPPERCASE enum value (`RELEASE`) is kept as an alias for existing clients. Both spellings share one idempotency scope. */
-                command: "submit" | "triage" | "start-matching" | "assign" | "accept" | "start" | "fulfill" | "confirm" | "close" | "decline" | "rematch" | "cancel" | "expire" | "mark-unfulfillable" | "escalate" | "return-from-escalation" | "release" | "SUBMIT" | "TRIAGE" | "START_MATCHING" | "ASSIGN" | "ACCEPT" | "START" | "FULFILL" | "CONFIRM" | "CLOSE" | "DECLINE" | "REMATCH" | "CANCEL" | "EXPIRE" | "MARK_UNFULFILLABLE" | "ESCALATE" | "RETURN_FROM_ESCALATION" | "RELEASE";
+                command: "submit" | "triage" | "start-matching" | "assign" | "accept" | "start" | "fulfill" | "confirm" | "close" | "decline" | "rematch" | "cancel" | "expire" | "mark-unfulfillable" | "escalate" | "return-from-escalation" | "release" | "dispute" | "SUBMIT" | "TRIAGE" | "START_MATCHING" | "ASSIGN" | "ACCEPT" | "START" | "FULFILL" | "CONFIRM" | "CLOSE" | "DECLINE" | "REMATCH" | "CANCEL" | "EXPIRE" | "MARK_UNFULFILLABLE" | "ESCALATE" | "RETURN_FROM_ESCALATION" | "RELEASE" | "DISPUTE";
             };
             cookie?: never;
         };
