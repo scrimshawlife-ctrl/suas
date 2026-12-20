@@ -3086,7 +3086,7 @@
       "get": {
         "tags": ["cases"],
         "summary": "List service requests: open ones the caller can accept (ownership=open), ones the caller accepted (ownership=mine), or the caller own requests (ownership=requested)",
-        "description": "ownership=open requires a county (422 COUNTY_REQUIRED); requested and mine do not.",
+        "description": "ownership=open requires a county (422 COUNTY_REQUIRED); requested and mine do not. ownership=open orders by fits_preferences (true first), then needed_by_date (soonest first, none last), then newest (Round 22 F2); mine and requested are newest first. An ownership=open cursor issued before this order answers 400 VALIDATION_FAILED: start again from the first page.",
         "operationId": "listServiceRequests",
         "security": [
           {
@@ -3126,7 +3126,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded page. ownership=open: requests the caller could accept (category, county, status, summary). ownership=mine: requests the caller accepted, with the requester name. ownership=requested: the caller own requests in any status, newest first (no county needed).",
+            "description": "Bounded page. ownership=open: requests the caller could accept (category, county, status, summary, needed-by, fits_preferences), those that fit the caller's helper preferences first. ownership=mine: requests the caller accepted, with the requester name. ownership=requested: the caller own requests in any status, newest first (no county needed).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7557,6 +7557,10 @@
           "widened": {
             "type": "boolean",
             "description": "ownership=open and mine only."
+          },
+          "fits_preferences": {
+            "type": "boolean",
+            "description": "Round 22 F2, ownership=open only: true when the request fits the caller's own helper preferences (GET /api/v0/me/helper-preferences): its category is one of the caller's, and it has no needed-by, or the caller chose no times, or its day type and part are among the caller's times (ANY_TIME fits any time on that day type). False with no preferences or no categories. A mark only: every open request is listed either way, and it is never on the mine or requested lists."
           },
           "counterpart_display_name": {
             "type": ["string", "null"],

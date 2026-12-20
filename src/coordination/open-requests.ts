@@ -9,6 +9,10 @@
  * - SUAS-specs PRIVACY.md §4 (minimum necessary): the open list shows category, county,
  *   status and the one-line summary, plus needed-by, a date and part of day only (R22.5,
  *   0.15.0). Timing and the meeting place wait until the person has accepted.
+ * - Round 22 F2 (helper preferences): the open list orders by fit to the viewer's own
+ *   preferences, then the soonest needed-by (undated last), then newest. A SQL rule, no model;
+ *   it reads only the request's category and needed-by date and part. `mine` and `requested`
+ *   stay newest first.
  *
  * The list is advisory. `acceptServiceRequest` repeats the same eligibility check
  * under the case row lock, so a stale list can never produce a second winner.
@@ -16,15 +20,20 @@
 
 import type { Queryable } from '../db/transaction.js';
 import {
+  decodeCursor,
   decodeTimeIdCursor,
+  encodeCursor,
   encodeTimeIdCursor,
+  isUtcTimestamp,
+  isUuid,
   pageSize,
   takePage,
   timestampText,
 } from '../db/cursor.js';
 import type { ServiceCounty } from '../identity/counties.js';
 import { HOLDER_MAY_READ_REQUEST } from './cases.js';
-import { readableNeededByDateSql, type NeededByPart } from './needed-by.js';
+import { preferenceFitSql } from './helper-preferences.js';
+import { neededByDateSchema, readableNeededByDateSql, type NeededByPart } from './needed-by.js';
 import {
   TERMINAL_REQUEST_STATUSES,
   type ServiceCategory,
@@ -54,6 +63,8 @@ export interface OpenRequestSummary {
   readonly updatedAt: Date;
   /** When the request reached a terminal status; null while it is live. */
   readonly closedAt: Date | null;
+  /** Open list only: it fits the viewer's helper preferences. Null on the other lists. */
+  readonly fitsPreferences: boolean | null;
 }
 
 export interface HelperRequestCounts {
@@ -165,6 +176,45 @@ interface ListRow {
   created_at_key: string;
   updated_at: Date;
   terminal_at: Date | null;
+  fits_preferences: boolean | null;
+  /** The readable needed-by date as `YYYY-MM-DD`, for the open-list cursor. */
+  needed_on_key: string | null;
+}
+
+/** The open list's sort key: fit, readable needed-by date (null sorts last), time, id. */
+interface OpenListKey {
+  readonly fits: boolean;
+  readonly neededOn: string | null;
+  readonly at: string;
+  readonly id: string;
+}
+
+function encodeOpenListCursor(key: OpenListKey): string {
+  return encodeCursor([key.fits ? '1' : '0', key.neededOn ?? '', key.at, key.id]);
+}
+
+/** A (time, id) cursor from before the fit order has two parts, so it fails here as invalid. */
+function decodeOpenListCursor(cursor: string): OpenListKey {
+  const [fits, neededOn, at, id] = decodeCursor(cursor, [
+    (part) => part === '1' || part === '0',
+    (part) => part === '' || neededByDateSchema.safeParse(part).success,
+    isUtcTimestamp,
+    isUuid,
+  ]) as [string, string, string, string];
+  return { fits: fits === '1', neededOn: neededOn === '' ? null : neededOn, at, id };
+}
+
+/**
+ * Rows after the cursor in `k.fits DESC, k.needed_on ASC NULLS LAST, created_at DESC, id DESC`.
+ * Negated fit and the date (a missing one read as 'infinity') both ascend, so one row comparison
+ * covers them; the newest-first tiebreak then compares the other way.
+ */
+function openListAfter(fits: string, neededOn: string, at: string, id: string): string {
+  const head = `(NOT k.fits, COALESCE(k.needed_on, 'infinity'::date))`;
+  const cursorHead = `(NOT ${fits}::boolean, COALESCE(${neededOn}::date, 'infinity'::date))`;
+  return `(${head} > ${cursorHead}
+           OR (${head} = ${cursorHead}
+               AND (r.created_at, r.service_request_id) < (${at}::timestamptz, ${id}::uuid)))`;
 }
 
 export interface ListRequestsFilters {
@@ -179,7 +229,8 @@ export interface ListRequestsFilters {
  * One bounded page of service requests for a viewer.
  *
  * `open` needs the viewer's county; a person with none gets `CountyRequiredError`
- * instead of a silently empty list, so a client can prompt for it.
+ * instead of a silently empty list, so a client can prompt for it. It orders by fit to the
+ * viewer's helper preferences, then needed-by, then newest; the other lists newest first.
  */
 export async function readRequestList(
   db: Queryable,
@@ -191,8 +242,9 @@ export async function readRequestList(
   const limit = pageSize(page.limit);
   const values: unknown[] = [tenantId];
   const conditions: string[] = ['r.tenant_id = $1'];
+  const open = filters.ownership === 'open';
 
-  if (filters.ownership === 'open') {
+  if (open) {
     const county = await findUserCounty(db, tenantId, viewerUserId);
     if (county === undefined) throw new CountyRequiredError();
     values.push(viewerUserId, county);
@@ -205,7 +257,12 @@ export async function readRequestList(
     conditions.push(`r.accepted_by_user_id = $2::uuid`);
   }
 
-  if (page.cursor !== undefined) {
+  if (page.cursor !== undefined && open) {
+    const key = decodeOpenListCursor(page.cursor);
+    values.push(key.fits, key.neededOn, key.at, key.id);
+    const n = values.length;
+    conditions.push(openListAfter(`$${n - 3}`, `$${n - 2}`, `$${n - 1}`, `$${n}`));
+  } else if (page.cursor !== undefined) {
     const decoded = decodeTimeIdCursor(page.cursor);
     values.push(decoded.at, decoded.id);
     conditions.push(
@@ -218,6 +275,12 @@ export async function readRequestList(
   // A holder keeps a cancelled request's ids and status (its case wrap-up), not its text or
   // the requester's live profile: a county changed after the cancel must not reach them.
   const readable = filters.ownership === 'mine' ? HOLDER_MAY_READ_REQUEST : 'true';
+  // The open list's fit and readable needed-by date, once per row for select, order and cursor.
+  const openKeys = open
+    ? `CROSS JOIN LATERAL (SELECT ${preferenceFitSql('$2', '$1')} AS fits,
+                                  ${NEEDED_BY_DATE} AS needed_on) k`
+    : '';
+  const newestFirst = 'r.created_at DESC, r.service_request_id DESC';
 
   const result = await db.query<ListRow>(
     `SELECT r.service_request_id, r.case_id, r.category, r.status,
@@ -232,16 +295,25 @@ export async function readRequestList(
             CASE WHEN ${readable} AND ${NEEDED_BY_DATE} IS NOT NULL
                  THEN r.details->>'needed_by_part' END AS needed_by_part,
             r.created_at, ${timestampText('r.created_at')} AS created_at_key,
-            r.updated_at, r.terminal_at
-       FROM ${REQUEST_REQUESTER_FROM}
+            r.updated_at, r.terminal_at,
+            ${open ? 'k.fits' : 'NULL::boolean'} AS fits_preferences,
+            ${open ? `to_char(k.needed_on, 'YYYY-MM-DD')` : 'NULL'} AS needed_on_key
+       FROM ${REQUEST_REQUESTER_FROM} ${openKeys}
       WHERE ${conditions.join(' AND ')}
-      ORDER BY r.created_at DESC, r.service_request_id DESC
+      ORDER BY ${open ? `k.fits DESC, k.needed_on ASC NULLS LAST, ${newestFirst}` : newestFirst}
       LIMIT $${values.length}`,
     values,
   );
 
   const { rows, nextCursor } = takePage(result.rows, limit, (row) =>
-    encodeTimeIdCursor({ at: row.created_at_key, id: row.service_request_id }),
+    open
+      ? encodeOpenListCursor({
+          fits: row.fits_preferences === true,
+          neededOn: row.needed_on_key,
+          at: row.created_at_key,
+          id: row.service_request_id,
+        })
+      : encodeTimeIdCursor({ at: row.created_at_key, id: row.service_request_id }),
   );
 
   return {
@@ -259,6 +331,7 @@ export async function readRequestList(
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       closedAt: row.terminal_at,
+      fitsPreferences: row.fits_preferences,
     })),
     nextCursor,
   };

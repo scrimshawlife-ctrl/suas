@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import type { Queryable } from '../db/transaction.js';
+import { readableNeededByDateSql } from './needed-by.js';
 import { SERVICE_CATEGORIES, type ServiceCategory } from './request-transitions.js';
 
 /** A day type and a part of the day; Saturday and Sunday of the Pacific date are the weekend. */
@@ -102,4 +103,24 @@ export async function replaceHelperPreferences(
     [tenantId, userId, categories, slots],
   );
   return fromRow(result.rows[0]);
+}
+
+/**
+ * One boolean for request alias `r`: its category is one of the viewer's, and it has no readable
+ * needed-by, or the viewer chose no times, or its day type and part (any part for `ANY_TIME`)
+ * are among the viewer's times. No row, or no categories, is false.
+ */
+export function preferenceFitSql(viewerUserIdParam: string, tenantParam: string): string {
+  const neededOn = readableNeededByDateSql('r.details');
+  const part = `(r.details->>'needed_by_part')`;
+  const dayType = `(CASE WHEN extract(isodow FROM ${neededOn}) >= 6 THEN 'WEEKEND' ELSE 'WEEKDAY' END)`;
+  return `COALESCE((
+    SELECT r.category = ANY(p.categories)
+           AND (${neededOn} IS NULL
+                OR cardinality(p.slots) = 0
+                OR EXISTS (SELECT 1 FROM unnest(p.slots) AS s(slot)
+                            WHERE s.slot = ${dayType} || '_' || ${part}
+                               OR (${part} = 'ANY_TIME' AND starts_with(s.slot, ${dayType} || '_'))))
+      FROM helper_preferences p
+     WHERE p.tenant_id = ${tenantParam}::uuid AND p.user_id = ${viewerUserIdParam}::uuid), false)`;
 }
