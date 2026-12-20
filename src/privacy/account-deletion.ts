@@ -160,6 +160,12 @@ export async function deleteAccount(
     tenantId,
     userId,
   ]);
+  // Round 22 F3: the requester's thank-you text goes; the answer stays in the request's history.
+  await tx.query(
+    `UPDATE request_outcomes SET thanks = NULL
+      WHERE tenant_id = $1 AND answered_by = $2 AND thanks IS NOT NULL`,
+    [tenantId, userId],
+  );
   // The CHECK needs an invite channel, so the address becomes a per-row placeholder. The label is
   // free text that may hold a name, so it becomes a fixed placeholder (NOT NULL; R21.15 (g)).
   await tx.query(

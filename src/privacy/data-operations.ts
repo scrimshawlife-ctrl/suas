@@ -216,6 +216,9 @@ export async function buildPilotExport(
       'SELECT draft_id, tenant_id, user_id, status, category, details, model_fields, intake_text, service_request_id, created_at, updated_at, submitted_at FROM service_request_drafts WHERE tenant_id=$1 AND user_id=$2',
     helper_preferences:
       'SELECT tenant_id, user_id, categories::text[] AS categories, slots, updated_at FROM helper_preferences WHERE tenant_id=$1 AND user_id=$2',
+    // Round 22 F3: the person's own outcome answers, with their thank-you text.
+    request_outcomes:
+      'SELECT outcome_id, tenant_id, service_request_id, answer, thanks, answered_at FROM request_outcomes WHERE tenant_id=$1 AND answered_by=$2',
   })) {
     datasets[name] = (
       await pool.query<Record<string, unknown>>(sql, [input.tenantId, input.subjectUserId])

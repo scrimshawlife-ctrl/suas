@@ -22,6 +22,7 @@ import { resolveCaseAccess, resolveRequestAccess, type RequestAccess } from '../
 import { requireDisclosure } from '../../consent/index.js';
 import {
   acceptServiceRequest,
+  answerOutcome,
   CASE_REFUSED_MESSAGE,
   COMMAND_REFUSED_MESSAGE,
   createServiceRequest,
@@ -44,7 +45,11 @@ import {
   neededByPartSchema,
   notifyHelper,
   notifyRequester,
+  OUTCOME_ANSWERS,
+  OUTCOME_DISPUTED_REASON,
+  OUTCOME_THANKED_REASON,
   readHelperRequestCounts,
+  readLatestOutcome,
   readRequestList,
   readServiceRequestDetail,
   REQUEST_RELEASED_REASON,
@@ -52,6 +57,7 @@ import {
   SERVICE_CATEGORIES,
   SERVICE_REQUEST_COMMANDS,
   SERVICE_REQUEST_STATUSES,
+  THANKS_MAX,
   type ServiceRequest,
   type ServiceRequestCommand,
 } from '../../coordination/index.js';
@@ -92,6 +98,19 @@ const createBody = z.object({
 
 const helperApprovalBody = z.object({ decision: z.enum(HELPER_APPROVAL_DECISIONS) }).strict();
 
+/** Round 22 F3: the thank-you goes only with YES or PARTLY. */
+const answerOutcomeBody = z
+  .object({
+    answer: z.enum(OUTCOME_ANSWERS),
+    thanks: z.string().trim().min(1).max(THANKS_MAX).optional(),
+    expected_status: z.literal('FULFILLED').optional(),
+  })
+  .strict()
+  .refine((body) => body.thanks === undefined || body.answer !== 'NO', {
+    message: 'A thank-you goes only with YES or PARTLY.',
+    path: ['thanks'],
+  });
+
 const listQuery = z.object({
   ownership: z.enum(['open', 'mine', 'requested']).default('open'),
   // API.md §5: cursor + limit, default 20, maximum 100.
@@ -126,6 +145,7 @@ const editBody = z
 /**
  * Commands only the requester may issue on their own request: submitting is asking for
  * help, cancelling withdraws the ask, and confirming is the requester saying the need was met.
+ * DISPUTE is absent: it runs only through `answer-outcome`, which records the answer with it.
  */
 const VETERAN_COMMANDS: readonly ServiceRequestCommand[] = ['SUBMIT', 'CANCEL', 'CONFIRM'];
 
@@ -230,6 +250,10 @@ async function buildRequestDetail(
     counterpartUserId === undefined || hidden
       ? null
       : await findDisplayName(pool, tenantId, counterpartUserId);
+  // Round 22 F3: the latest answer, for the requester and the helper who held it at the time.
+  const outcome = await readLatestOutcome(pool, tenantId, serviceRequest.serviceRequestId);
+  const outcomeVisible =
+    outcome !== null && (access.owner || outcome.helperUserId === serviceRequest.acceptedByUserId);
   return {
     ...publicServiceRequest(serviceRequest),
     viewer_role: access.owner ? 'REQUESTER' : 'ACCEPTER',
@@ -245,6 +269,13 @@ async function buildRequestDetail(
     county: detail.county,
     counterpart_display_name: counterpartDisplayName,
     helper_approved: serviceRequest.helperApproved,
+    outcome: outcomeVisible
+      ? {
+          answer: outcome.answer,
+          thanks: outcome.thanks,
+          answered_at: outcome.answeredAt.toISOString(),
+        }
+      : null,
   };
 }
 
@@ -576,6 +607,87 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
         });
       } catch {
         request.log.warn({ service_request_id: id }, 'helper declined notice could not be queued');
+      }
+    }
+    return { ...run.result, replayed: run.replayed };
+  });
+
+  /**
+   * Round 22 F3: the requester answers "Did you get the help?" on a FULFILLED request. YES and
+   * PARTLY confirm it, NO sends it back to the helper. Registered as a fixed route so it is not
+   * read as a `:command`. Strangers get 404 and the helper 403, as for the requester commands.
+   * After the commit the helper is told of a No or a thank-you; the notice never carries the text.
+   */
+  app.post(`${API_PREFIX}/service-requests/:id/commands/answer-outcome`, async (request) => {
+    const context = await authenticate(deps.pool, deps.sessionSecret, request);
+    const { id } = idParams.parse(request.params);
+    const body = answerOutcomeBody.parse(request.body ?? {});
+    const serviceRequest = await findServiceRequest(deps.pool, context.tenantId, id);
+    if (serviceRequest === undefined) throw new ResourceNotVisibleError();
+    const access = await resolveRequestAccess(deps.pool, context, serviceRequest);
+    if (!access.owner) {
+      throw new ForbiddenError(COMMAND_REFUSED_MESSAGE);
+    }
+    const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
+    let helperUserId: string | undefined;
+    const run = await runIdempotentCommand(
+      deps.pool,
+      {
+        tenantId: context.tenantId,
+        commandScope: commandScope({
+          command: 'POST /service-requests/{id}/commands/answer-outcome',
+          aggregateType: 'ServiceRequest',
+          aggregateId: id,
+          actorId: context.userId,
+        }),
+        idempotencyKey,
+        // The thank-you is fingerprinted as a hash only, never stored with the command.
+        requestFingerprint: fingerprintRequest({
+          service_request_id: id,
+          answer: body.answer,
+          thanks: body.thanks ?? null,
+          expected_status: body.expected_status ?? null,
+          actor_id: context.userId,
+        }),
+      },
+      async (tx) => {
+        const updated = await answerOutcome(tx, {
+          tenantId: context.tenantId,
+          serviceRequestId: id,
+          actorId: context.userId,
+          answer: body.answer,
+          ...(body.thanks !== undefined ? { thanks: body.thanks } : {}),
+          ...(body.expected_status !== undefined ? { expectedStatus: body.expected_status } : {}),
+          correlationId: String(request.id),
+        });
+        helperUserId = updated.acceptedByUserId;
+        return {
+          result: publicServiceRequest(updated),
+          aggregateType: 'ServiceRequest',
+          aggregateId: id,
+        };
+      },
+    );
+
+    // A No never carries a thank-you, so at most one notice goes out.
+    const reason =
+      body.answer === 'NO'
+        ? OUTCOME_DISPUTED_REASON
+        : body.thanks !== undefined
+          ? OUTCOME_THANKED_REASON
+          : undefined;
+    if (helperUserId !== undefined && reason !== undefined) {
+      try {
+        await notifyHelper(deps.pool, {
+          tenantId: context.tenantId,
+          helperUserId,
+          requesterUserId: context.userId,
+          serviceRequestId: id,
+          reason,
+          dedupeKey: `${reason}:${id}:${idempotencyKey}`,
+        });
+      } catch {
+        request.log.warn({ service_request_id: id, reason }, 'outcome notice could not be queued');
       }
     }
     return { ...run.result, replayed: run.replayed };
