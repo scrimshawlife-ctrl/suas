@@ -890,7 +890,7 @@ export interface paths {
         };
         /**
          * List service requests: open ones the caller can accept (ownership=open), ones the caller accepted (ownership=mine), or the caller own requests (ownership=requested)
-         * @description ownership=open requires a county (422 COUNTY_REQUIRED); requested and mine do not.
+         * @description ownership=open requires a county (422 COUNTY_REQUIRED); requested and mine do not. ownership=open orders by fits_preferences (true first), then needed_by_date (soonest first, none last), then newest (Round 22 F2); mine and requested are newest first. An ownership=open cursor issued before this order answers 400 VALIDATION_FAILED: start again from the first page.
          */
         get: operations["listServiceRequests"];
         put?: never;
@@ -1292,9 +1292,33 @@ export interface paths {
         put?: never;
         /**
          * Delete the signed-in user's own account (R21.4, SUAS-specs 0.14.0)
-         * @description Records one DELETION_REQUEST Audit Event (actor USER; payload fulfillment USER_DELETE_ACCOUNT and automatic_event_purge false; no address, name or phone) and, in the same transaction, soft-deletes the user (REVOKED), ends every session including the one that sent the request, blanks email, phone and display name, deletes the user's sign-in challenges, nulls the user's notification destinations, and ends and scrubs Trusted Contact invitations (PRIVACY.md §10). Audit Events and Domain Events are kept. The body is empty or {}. A replay after success answers 401, since the session has ended. The session must come from a sign-in in the last 10 minutes (R21.10); an older one answers 403 REAUTHENTICATION_REQUIRED before any write, whatever Idempotency-Key it sends. Rows linked to another user stay theirs: an invitation another Veteran sent to this address is unchanged. Unowned sign-in challenges and notifications for the address lose it too.
+         * @description Records one DELETION_REQUEST Audit Event (actor USER; payload fulfillment USER_DELETE_ACCOUNT and automatic_event_purge false; no address, name or phone) and, in the same transaction, soft-deletes the user (REVOKED), ends every session including the one that sent the request, blanks email, phone and display name, deletes the user's sign-in challenges and helper preferences, nulls the user's notification destinations, and ends and scrubs Trusted Contact invitations (PRIVACY.md §10). Audit Events and Domain Events are kept. The body is empty or {}. A replay after success answers 401, since the session has ended. The session must come from a sign-in in the last 10 minutes (R21.10); an older one answers 403 REAUTHENTICATION_REQUIRED before any write, whatever Idempotency-Key it sends. Rows linked to another user stay theirs: an invitation another Veteran sent to this address is unchanged. Unowned sign-in challenges and notifications for the address lose it too.
          */
         post: operations["postMeDeleteAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v0/me/helper-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the signed-in person's own helper preferences (Round 22 F2)
+         * @description The kinds of help the caller gives and the times they usually can. They only sort and mark the caller's own open list (ownership=open, fits_preferences); they never hide a request or gate an accept, and no one else can read them. Any signed-in person may call this; no ID check is needed. With nothing saved, both lists are empty and updated_at is null.
+         */
+        get: operations["getMeHelperPreferences"];
+        /**
+         * Replace the signed-in person's own helper preferences (Round 22 F2)
+         * @description Replaces the whole set. Both lists are required, and each value may appear once. Two empty lists remove the saved preferences. The answer lists categories in ServiceCategory order and slots in HelperSlot order. Preferences are not consent, are never in an event or a log, are deleted with the account and are included in the D-007 export.
+         */
+        put: operations["putMeHelperPreferences"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1749,6 +1773,26 @@ export interface components {
          * @enum {string}
          */
         NeededByPart: "MORNING" | "AFTERNOON" | "EVENING" | "ANY_TIME";
+        /**
+         * @description Round 22 F2: a day type and a part of the day. Saturday and Sunday of the Pacific needed-by date are the weekend; holidays are not special.
+         * @enum {string}
+         */
+        HelperSlot: "WEEKDAY_MORNING" | "WEEKDAY_AFTERNOON" | "WEEKDAY_EVENING" | "WEEKEND_MORNING" | "WEEKEND_AFTERNOON" | "WEEKEND_EVENING";
+        HelperPreferencesRequest: {
+            /** @description The kinds of help the caller gives. None means no open request fits. */
+            categories: components["schemas"]["ServiceCategory"][];
+            /** @description When the caller can usually help. None means any time fits. */
+            slots: components["schemas"]["HelperSlot"][];
+        };
+        HelperPreferences: {
+            categories: components["schemas"]["ServiceCategory"][];
+            slots: components["schemas"]["HelperSlot"][];
+            /**
+             * Format: date-time
+             * @description When the preferences were last saved; null when none are saved.
+             */
+            updated_at: string | null;
+        };
         /** @enum {string} */
         ServiceCounty: "SANTA_CLARA" | "SAN_MATEO" | "ALAMEDA" | "SANTA_CRUZ" | "SAN_BENITO" | "MERCED" | "STANISLAUS";
         /** @enum {string} */
@@ -2155,6 +2199,8 @@ export interface components {
             county?: components["schemas"]["ServiceCounty"] | null;
             /** @description ownership=open and mine only. */
             widened?: boolean;
+            /** @description Round 22 F2, ownership=open only: true when the request fits the caller's own helper preferences (GET /api/v0/me/helper-preferences): its category is one of the caller's, and it has no needed-by, or the caller chose no times, or its day type and part are among the caller's times (ANY_TIME fits any time on that day type). False with no preferences or no categories. A mark only: every open request is listed either way, and it is never on the mine or requested lists. */
+            fits_preferences?: boolean;
             /** @description ownership=mine only: the requester display name, null until the requester approves the caller (R19.3 / D-069, released in SUAS-specs 0.12.0), and null for a request the requester cancelled (R19.1, released in SUAS-specs 0.12.0). */
             counterpart_display_name?: string | null;
             /**
@@ -4823,7 +4869,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bounded page. ownership=open: requests the caller could accept (category, county, status, summary). ownership=mine: requests the caller accepted, with the requester name. ownership=requested: the caller own requests in any status, newest first (no county needed). */
+            /** @description Bounded page. ownership=open: requests the caller could accept (category, county, status, summary, needed-by, fits_preferences), those that fit the caller's helper preferences first. ownership=mine: requests the caller accepted, with the requester name. ownership=requested: the caller own requests in any status, newest first (no county needed). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5771,6 +5817,62 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+        };
+    };
+    getMeHelperPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's helper preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperPreferences"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    putMeHelperPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelperPreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description The preferences as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperPreferences"];
+                };
+            };
+            /** @description VALIDATION_FAILED: a missing list, an unknown key, an unknown or reserved category, an unknown slot, or a value listed twice. Nothing is saved. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Error"];
+            413: components["responses"]["Error"];
         };
     };
     putVeteransMeProfile: {
