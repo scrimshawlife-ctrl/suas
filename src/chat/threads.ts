@@ -5,12 +5,13 @@
  * requester and the person who accepted), §4.3 F7. A person sees only threads they are
  * a participant of. A released thread stays listed for the requester, with `releasedAt`; the
  * released helper, or the helper of a cancelled request (R19.1, released in 0.12.0), no longer
- * sees it.
+ * sees it. Neither person lists a thread between two people who blocked each other (R22.12 (b)).
  * The last message body is sensitive free text: it is shortened here, returned to the
  * participant, and never logged.
  */
 
 import type { Queryable } from '../db/index.js';
+import { blockSql } from '../moderation/block-sql.js';
 import { HOLDER_MAY_READ_REQUEST } from '../coordination/cases.js';
 import { TERMINAL_REQUEST_STATUSES } from '../coordination/request-transitions.js';
 import {
@@ -108,6 +109,7 @@ export async function listChatThreads(
           LIMIT 1
        ) m ON true
       WHERE t.tenant_id = $1
+        AND NOT ${blockSql('t.requester_user_id', 't.accepted_by_user_id')}
         AND (
           t.requester_user_id = $2::uuid
           OR (
