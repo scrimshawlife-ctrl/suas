@@ -265,7 +265,7 @@ describe('needed-by on the request lists (R22.5)', () => {
   const neededBy = (items: readonly ListItem[]) =>
     items.map((item) => [item.service_request_id, item.needed_by_date, item.needed_by_part]);
 
-  it('returns the pair on all three lists, null when absent, in the same order', async () => {
+  it('returns the pair on all three lists, null when absent', async () => {
     const vet = await createPerson(app, {
       label: 'vet',
       county: 'SANTA_CLARA',
@@ -278,8 +278,8 @@ describe('needed-by on the request lists (R22.5)', () => {
       county: 'SANTA_CLARA',
     });
     const date = shiftDate(today(), 3);
-    // The older request has needed-by and the newer one has none, so sorting by needed-by
-    // would change the newest-first order.
+    // The older request has needed-by and the newer one has none: the open list puts the dated
+    // one first (Round 22 F2), while mine and requested stay newest first.
     const dated = await plainForm(vet, {
       category: 'TRANSPORTATION',
       summary: 'A ride to the clinic',
@@ -298,13 +298,14 @@ describe('needed-by on the request lists (R22.5)', () => {
     ];
 
     const open = await list(helper, 'open');
-    expect(neededBy(open.items)).toEqual(expected);
+    expect(neededBy(open.items)).toEqual([...expected].reverse());
     // Minimum necessary: no timing, place, destination or name on the open list.
     for (const item of open.items) {
       expect(Object.keys(item).sort()).toEqual([
         'category',
         'county',
         'created_at',
+        'fits_preferences',
         'needed_by_date',
         'needed_by_part',
         'service_request_id',

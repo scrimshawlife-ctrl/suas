@@ -976,7 +976,9 @@ describe('0017 request holder backfill', () => {
       const closedNoChat = await insertRequest(tenantId, caseB, veteranB, 'CLOSED');
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+      expect(result.appliedNow).toEqual([
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+      ]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const holders = await pool.query<{ id: string; holder: string | null }>(
@@ -1108,7 +1110,7 @@ describe('0020 request expiry and release', () => {
       );
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const setting = await pool.query<{ value: unknown }>(
@@ -1194,7 +1196,7 @@ describe('0021 resource contacts and area', () => {
       const draftNoContact = await draft(null, null);
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const read = async (table: string, key: string, id: string) => {
@@ -1464,7 +1466,7 @@ describe('0028 helper approval, no backfill (option C)', () => {
     await insert(ids.UNHELD, 'SUBMITTED', null, null);
 
     const result = await runMigrations(pool, { mode: 'apply', provenance });
-    expect(result.appliedNow).toEqual([28, 29, 30]);
+    expect(result.appliedNow).toEqual([28, 29, 30, 31]);
     return ids;
   }
 
@@ -1682,7 +1684,7 @@ describe('0024 licence reviews', () => {
 describe('0030 draft model fields and suas_safe_date', () => {
   it('adds a nullable model_fields and reads only a real YYYY-MM-DD date', async () => {
     await runMigrations(pool, { mode: 'apply', provenance });
-    expect(await readSchemaVersion(pool)).toBe(30);
+    expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
     const column = await pool.query(
       `SELECT data_type, is_nullable FROM information_schema.columns
         WHERE table_name = 'service_request_drafts' AND column_name = 'model_fields'`,
@@ -1706,6 +1708,43 @@ describe('0030 draft model fields and suas_safe_date', () => {
       `SELECT has_function_privilege('public', 'suas_safe_date(text)', 'EXECUTE') AS ok`,
     );
     expect(execute.rows).toEqual([{ ok: true }]);
+  });
+});
+
+describe('0031 helper preferences', () => {
+  it('keeps one row per person, limited to the four categories and the six slots', async () => {
+    await runMigrations(pool, { mode: 'apply', provenance });
+    expect(await readSchemaVersion(pool)).toBe(31);
+    const tenantId = randomUUID();
+    const userId = randomUUID();
+    await pool.query(`INSERT INTO users (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`, [
+      userId,
+      tenantId,
+    ]);
+    const save = (slots: string[]) =>
+      pool.query(
+        `INSERT INTO helper_preferences (tenant_id, user_id, categories, slots)
+         VALUES ($1, $2, ARRAY['FOOD']::suas_service_category[], $3::text[])`,
+        [tenantId, userId, slots],
+      );
+    await expect(save(['WEEKDAY_NIGHT'])).rejects.toThrow(/helper_preferences_slots_check/);
+    await save(['WEEKDAY_EVENING', 'WEEKEND_MORNING']);
+    await expect(save([])).rejects.toThrow(/helper_preferences_pkey/);
+    // A person who does not exist in this tenant has no preferences.
+    await expect(
+      pool.query(`INSERT INTO helper_preferences (tenant_id, user_id) VALUES ($1, $2)`, [
+        randomUUID(),
+        userId,
+      ]),
+    ).rejects.toThrow(/foreign key/);
+    const row = await pool.query(
+      `SELECT categories::text[] AS categories, slots, updated_at IS NOT NULL AS stamped
+         FROM helper_preferences WHERE user_id = $1`,
+      [userId],
+    );
+    expect(row.rows).toEqual([
+      { categories: ['FOOD'], slots: ['WEEKDAY_EVENING', 'WEEKEND_MORNING'], stamped: true },
+    ]);
   });
 });
 
