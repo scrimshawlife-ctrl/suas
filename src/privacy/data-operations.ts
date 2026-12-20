@@ -222,6 +222,8 @@ export async function buildPilotExport(
     // R22.12 (g): the blocks a person made, never a block against them.
     user_blocks:
       'SELECT block_id, tenant_id, blocker_user_id, blocked_user_id, created_at FROM user_blocks WHERE tenant_id=$1 AND blocker_user_id=$2',
+    // R22.13 (j): the reports a person filed, never a report about them.
+    user_reports: 'SELECT * FROM user_reports WHERE tenant_id=$1 AND reporter_user_id=$2',
   })) {
     datasets[name] = (
       await pool.query<Record<string, unknown>>(sql, [input.tenantId, input.subjectUserId])

@@ -20,6 +20,7 @@ import {
 } from '../consent/invite-limits.js';
 import { CHAT_ASSIST_RATE_LIMIT } from '../chat/assist.js';
 import { CHAT_SEND_RATE_LIMIT } from '../chat/send.js';
+import { REPORT_RATE_LIMIT } from '../moderation/reports.js';
 import type { SuasConfig } from '../config/index.js';
 import { expireDueGrants } from '../consent/index.js';
 import { expireDueRequests } from '../coordination/expiry.js';
@@ -87,6 +88,7 @@ const RATE_LIMIT_WINDOWS = [
   CHAT_ASSIST_RATE_LIMIT,
   CHAT_SEND_RATE_LIMIT,
   INTAKE_TURN_RATE_LIMIT,
+  REPORT_RATE_LIMIT,
 ];
 
 function log(record: Record<string, unknown>): void {
