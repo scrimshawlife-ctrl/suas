@@ -154,6 +154,8 @@ async function world() {
       timing: null,
       meetingPlace: 'library',
       destination: null,
+      neededByDate: null,
+      neededByPart: null,
     },
   });
 

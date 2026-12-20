@@ -23,6 +23,8 @@ const draft: IntakeDraft = {
   timing: null,
   meeting_place: null,
   destination: null,
+  needed_by_date: null,
+  needed_by_part: null,
   service_request_id: null,
   created_at: '2026-11-04T00:00:00.000Z',
   updated_at: '2026-11-04T00:00:00.000Z',

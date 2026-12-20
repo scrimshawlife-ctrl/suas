@@ -106,6 +106,8 @@ const waiting: ServiceRequestDetail = {
   timing: null,
   meeting_place: null,
   destination: null,
+  needed_by_date: null,
+  needed_by_part: null,
   created_at: '2026-11-04T11:00:00Z',
   accepted_at: ACCEPTED_AT,
   widened: false,

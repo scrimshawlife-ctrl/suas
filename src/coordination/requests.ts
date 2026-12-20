@@ -27,6 +27,12 @@ import type { JsonObject } from '../jobs/index.js';
 import { findCase, CaseNotFoundError } from './cases.js';
 import { closeChatThreadInTx } from './chat-threads.js';
 import {
+  assertNeededBy,
+  NeededByIncompleteError,
+  neededByPartSchema,
+  pacificDate,
+} from './needed-by.js';
+import {
   assertServiceCategory,
   resolveRequestTransition,
   StaleRequestStateError,
@@ -149,6 +155,26 @@ export function assertDestinationAllowed(
   }
 }
 
+/**
+ * R22.2: the needed-by keys of `details` are both set or both absent and, unless `range` is
+ * false, the date is within today..today + 14 in Pacific time at `now`.
+ */
+export function assertNeededByDetails(
+  details: JsonObject,
+  now: Date,
+  options: { readonly range?: boolean } = {},
+): void {
+  const raw = details.needed_by_date;
+  const parsedPart = neededByPartSchema.safeParse(details.needed_by_part);
+  const date = typeof raw === 'string' ? raw : null;
+  const part = parsedPart.success ? parsedPart.data : null;
+  if (options.range === false) {
+    if ((date === null) !== (part === null)) throw new NeededByIncompleteError();
+    return;
+  }
+  assertNeededBy(date, part, pacificDate(now));
+}
+
 export class ClosedCaseError extends Error {
   readonly code = 'UNPROCESSABLE';
   readonly httpStatus = 422;
@@ -167,6 +193,8 @@ export interface CreateServiceRequestInput {
   readonly actorType: 'VETERAN' | 'USER';
   readonly details?: JsonObject;
   readonly correlationId?: string;
+  /** The clock for the needed-by range; tests freeze it, callers leave it out. */
+  readonly now?: Date;
 }
 
 /**
@@ -182,6 +210,7 @@ export async function createServiceRequest(
   assertServiceCategory(input.category);
   const destination = input.details?.destination;
   assertDestinationAllowed(input.category, typeof destination === 'string' ? destination : null);
+  assertNeededByDetails(input.details ?? {}, input.now ?? new Date());
 
   const parent = await findCase(tx, input.tenantId, input.caseId);
   if (parent === undefined) throw new CaseNotFoundError();

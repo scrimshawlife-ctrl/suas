@@ -23,6 +23,7 @@ import {
   type ModelTurnRequest,
   type ModelTurnResult,
 } from '../inference/index.js';
+import type { NeededByPart } from '../coordination/index.js';
 import { detectCrisisLanguage } from './crisis-check.js';
 import { INTAKE_SYSTEM_PROMPT } from './system-prompt.js';
 import {
@@ -100,6 +101,9 @@ export interface IntakeDraftFields {
   readonly timing: string | null;
   readonly meetingPlace: string | null;
   readonly destination: string | null;
+  /** R22.2: both set or both null; a draft PATCH may leave a date that has since passed. */
+  readonly neededByDate: string | null;
+  readonly neededByPart: NeededByPart | null;
 }
 
 export const EMPTY_DRAFT_FIELDS: IntakeDraftFields = {
@@ -108,6 +112,8 @@ export const EMPTY_DRAFT_FIELDS: IntakeDraftFields = {
   timing: null,
   meetingPlace: null,
   destination: null,
+  neededByDate: null,
+  neededByPart: null,
 };
 
 /**
@@ -273,6 +279,9 @@ function runDraft(call: ModelToolCall, state: RunState): ToolOutcome {
     timing: parsed.data.timing ?? null,
     meetingPlace: parsed.data.meeting_place ?? null,
     destination: parsed.data.destination ?? null,
+    // The model cannot propose needed-by yet (R22.3), so a redraft keeps the person's choice.
+    neededByDate: state.draft.neededByDate,
+    neededByPart: state.draft.neededByPart,
   };
   return { content: 'Draft saved. The Veteran will review it before submitting.' };
 }

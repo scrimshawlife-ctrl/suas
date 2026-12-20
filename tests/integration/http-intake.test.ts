@@ -354,6 +354,8 @@ describe('draft, edit and submit', () => {
       timing: null,
       meetingPlace: null,
       destination: null,
+      neededByDate: null,
+      neededByPart: null,
     };
     const draft = await createDraft(appPool(app), {
       draftId: randomUUID(),

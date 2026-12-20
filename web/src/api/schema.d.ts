@@ -1744,6 +1744,11 @@ export interface components {
         };
         /** @enum {string} */
         ServiceCategory: "FOOD" | "TRANSPORTATION" | "SHELTER" | "PEER_SUPPORT";
+        /**
+         * @description R22.2: the part of the needed-by day. Always sent with needed_by_date.
+         * @enum {string}
+         */
+        NeededByPart: "MORNING" | "AFTERNOON" | "EVENING" | "ANY_TIME";
         /** @enum {string} */
         ServiceCounty: "SANTA_CLARA" | "SAN_MATEO" | "ALAMEDA" | "SANTA_CRUZ" | "SAN_BENITO" | "MERCED" | "STANISLAUS";
         /** @enum {string} */
@@ -2100,6 +2105,12 @@ export interface components {
                 meeting_place?: string;
                 /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and the user recorded as having accepted, never in lists, logs or events. */
                 destination?: string;
+                /**
+                 * Format: date
+                 * @description R22.2: the day help is needed, a calendar date in America/Los_Angeles, from today to today + 14 days inclusive, today being the current Pacific date (422 NEEDED_BY_OUT_OF_RANGE). Set together with needed_by_part or not at all (422 NEEDED_BY_INCOMPLETE). The free-text timing stays beside it.
+                 */
+                needed_by_date?: string;
+                needed_by_part?: components["schemas"]["NeededByPart"];
             };
         };
         ServiceRequestFormRequest: {
@@ -2110,6 +2121,12 @@ export interface components {
             meeting_place?: string;
             /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and the user recorded as having accepted, never in lists, logs or events. */
             destination?: string;
+            /**
+             * Format: date
+             * @description R22.2: the day help is needed, a calendar date in America/Los_Angeles, from today to today + 14 days inclusive, today being the current Pacific date (422 NEEDED_BY_OUT_OF_RANGE). Set together with needed_by_part or not at all (422 NEEDED_BY_INCOMPLETE). The free-text timing stays beside it.
+             */
+            needed_by_date?: string;
+            needed_by_part?: components["schemas"]["NeededByPart"];
         };
         ServiceRequestFormResult: components["schemas"]["ServiceRequestRef"] & {
             replayed: boolean;
@@ -2170,6 +2187,12 @@ export interface components {
             meeting_place: string | null;
             /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and, once approved, the user recorded as having accepted, never in lists, logs or events. */
             destination: string | null;
+            /**
+             * Format: date
+             * @description R22.2: the Pacific day help is needed. null when not set, always together with needed_by_part.
+             */
+            needed_by_date: string | null;
+            needed_by_part: components["schemas"]["NeededByPart"] | null;
             /** Format: date-time */
             created_at: string;
             /**
@@ -2365,6 +2388,12 @@ export interface components {
             timing: string | null;
             meeting_place: string | null;
             destination: string | null;
+            /**
+             * Format: date
+             * @description R22.2: the Pacific day help is needed. null when not set, always together with needed_by_part.
+             */
+            needed_by_date: string | null;
+            needed_by_part: components["schemas"]["NeededByPart"] | null;
             /** Format: uuid */
             service_request_id: string | null;
             /** Format: date-time */
@@ -2435,6 +2464,13 @@ export interface components {
             meeting_place?: string | null;
             /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and the user recorded as having accepted, never in lists, logs or events. */
             destination?: string | null;
+            /**
+             * Format: date
+             * @description R22.2: null clears it. After the change both needed-by fields are set or both null (422 NEEDED_BY_INCOMPLETE). The range is not checked here, so a draft whose date has passed can still be corrected; submit checks it.
+             */
+            needed_by_date?: string | null;
+            /** @description null clears it; see needed_by_date. */
+            needed_by_part?: components["schemas"]["NeededByPart"] | null;
         };
         IntakeSubmitResult: {
             service_request: components["schemas"]["ServiceRequestRef"];
@@ -2593,6 +2629,13 @@ export interface components {
             meeting_place?: string | null;
             /** @description Where a ride is going. TRANSPORTATION only (422 UNPROCESSABLE for any other category). Optional. Shown only to the requester and the user recorded as having accepted, never in lists, logs or events. */
             destination?: string | null;
+            /**
+             * Format: date
+             * @description R22.2: null clears it; send both nulls to clear needed-by. After the change both needed-by fields are set or both null (422 NEEDED_BY_INCOMPLETE), and a set date is a calendar date in America/Los_Angeles, from today to today + 14 days inclusive, today being the current Pacific date (422 NEEDED_BY_OUT_OF_RANGE).
+             */
+            needed_by_date?: string | null;
+            /** @description null clears it; see needed_by_date. */
+            needed_by_part?: components["schemas"]["NeededByPart"] | null;
             /** @description Optional stale-state check; 409 STALE_STATE when the request is in another status. An unknown status is 400. */
             expected_status?: components["schemas"]["ServiceRequestStatus"];
         };
@@ -3764,7 +3807,7 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             413: components["responses"]["Error"];
-            /** @description COUNTY_REQUIRED: the person has not chosen a county; UNPROCESSABLE: destination given for a category other than TRANSPORTATION */
+            /** @description COUNTY_REQUIRED: the person has not chosen a county; UNPROCESSABLE: destination given for a category other than TRANSPORTATION; NEEDED_BY_INCOMPLETE: exactly one of needed_by_date and needed_by_part is set; NEEDED_BY_OUT_OF_RANGE: needed_by_date is before today or after today + 14 days (America/Los_Angeles) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3994,7 +4037,7 @@ export interface operations {
                 };
             };
             413: components["responses"]["Error"];
-            /** @description UNPROCESSABLE: meeting_place cleared on FOOD, TRANSPORTATION or SHELTER, or destination given for another category */
+            /** @description UNPROCESSABLE: meeting_place cleared on FOOD, TRANSPORTATION or SHELTER, or destination given for another category; NEEDED_BY_INCOMPLETE: exactly one of needed_by_date and needed_by_part is set; NEEDED_BY_OUT_OF_RANGE: needed_by_date is before today or after today + 14 days (America/Los_Angeles) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4835,7 +4878,15 @@ export interface operations {
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
             413: components["responses"]["Error"];
-            422: components["responses"]["Error"];
+            /** @description COUNTY_REQUIRED: the person has not chosen a county; UNPROCESSABLE: a required meeting_place is missing or destination is given for a category other than TRANSPORTATION; NEEDED_BY_INCOMPLETE: exactly one of needed_by_date and needed_by_part is set; NEEDED_BY_OUT_OF_RANGE: needed_by_date is before today or after today + 14 days (America/Los_Angeles). Nothing is created. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     acceptServiceRequest: {
@@ -5162,7 +5213,7 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             413: components["responses"]["Error"];
-            /** @description UNPROCESSABLE: a destination on a category other than TRANSPORTATION */
+            /** @description UNPROCESSABLE: a destination on a category other than TRANSPORTATION; NEEDED_BY_INCOMPLETE: exactly one of needed_by_date and needed_by_part would be set */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5260,7 +5311,15 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            422: components["responses"]["Error"];
+            /** @description COUNTY_REQUIRED: the person has not chosen a county; UNPROCESSABLE: the draft is incomplete or a required meeting_place is missing; NEEDED_BY_OUT_OF_RANGE: the needed_by_date is checked again against the current Pacific date, so a draft whose date has passed is refused. Nothing is created and the draft stays DRAFT. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     editAdminResourceDraft: {

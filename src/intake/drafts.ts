@@ -14,7 +14,9 @@
  */
 
 import { ResourceNotVisibleError } from '../authz/index.js';
+import { readNeededBy } from '../coordination/index.js';
 import type { Queryable } from '../db/index.js';
+import type { JsonObject } from '../jobs/index.js';
 import type { IntakeDraftFields } from './assistant.js';
 import type { IntakeCategory } from './tools.js';
 
@@ -43,7 +45,7 @@ interface DraftRow {
   user_id: string;
   status: DraftStatus;
   category: IntakeCategory | null;
-  details: { summary?: unknown; timing?: unknown; meeting_place?: unknown; destination?: unknown };
+  details: JsonObject;
   intake_text: string;
   last_assistant_message: string | null;
   service_request_id: string | null;
@@ -61,6 +63,7 @@ function text(value: unknown): string | null {
 }
 
 function toDraft(row: DraftRow): ServiceRequestDraft {
+  const neededBy = readNeededBy(row.details);
   return {
     draftId: row.draft_id,
     tenantId: row.tenant_id,
@@ -72,6 +75,8 @@ function toDraft(row: DraftRow): ServiceRequestDraft {
       timing: text(row.details.timing),
       meetingPlace: text(row.details.meeting_place),
       destination: text(row.details.destination),
+      neededByDate: neededBy?.date ?? null,
+      neededByPart: neededBy?.part ?? null,
     },
     intakeText: row.intake_text,
     lastAssistantMessage: row.last_assistant_message,
@@ -90,6 +95,8 @@ export function draftDetails(fields: IntakeDraftFields): Record<string, string> 
     ...(fields.timing !== null ? { timing: fields.timing } : {}),
     ...(fields.meetingPlace !== null ? { meeting_place: fields.meetingPlace } : {}),
     ...(fields.destination !== null ? { destination: fields.destination } : {}),
+    ...(fields.neededByDate !== null ? { needed_by_date: fields.neededByDate } : {}),
+    ...(fields.neededByPart !== null ? { needed_by_part: fields.neededByPart } : {}),
   };
 }
 

@@ -7,7 +7,13 @@
  */
 
 import { z } from 'zod';
-import { DESTINATION_MAX, MEETING_PLACE_MAX, type ServiceCategory } from '../coordination/index.js';
+import {
+  DESTINATION_MAX,
+  MEETING_PLACE_MAX,
+  neededByDateSchema,
+  neededByPartSchema,
+  type ServiceCategory,
+} from '../coordination/index.js';
 import type { ModelToolDefinition } from '../inference/index.js';
 
 /** Categories the Intake Assistant may draft. Anything else is "not available yet". */
@@ -44,6 +50,9 @@ export const draftDetailsInput = z
     timing: z.string().trim().min(1).max(TIMING_MAX).optional(),
     meeting_place: z.string().trim().min(1).max(MEETING_PLACE_MAX).optional(),
     destination: z.string().trim().min(1).max(DESTINATION_MAX).optional(),
+    // R22.2: a Pacific date and part of day, set together (checked where the request is made).
+    needed_by_date: neededByDateSchema.optional(),
+    needed_by_part: neededByPartSchema.optional(),
   })
   .strict();
 

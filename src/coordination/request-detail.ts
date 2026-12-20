@@ -11,6 +11,7 @@
 import type { Queryable } from '../db/transaction.js';
 import type { ServiceCounty } from '../identity/counties.js';
 import type { JsonObject } from '../jobs/index.js';
+import { readNeededBy, type NeededBy } from './needed-by.js';
 import { DESTINATION_MAX, MEETING_PLACE_MAX, readDetailText } from './requests.js';
 
 const SUMMARY_READ_MAX = 280;
@@ -22,6 +23,8 @@ export interface ServiceRequestDetail {
   readonly meetingPlace: string | null;
   /** Ride requests only; shown to the requester and the accepter like the meeting place. */
   readonly destination: string | null;
+  /** R22.2: the Pacific date and part of day, or null when not set or not readable. */
+  readonly neededBy: NeededBy | null;
   readonly createdAt: Date;
   /** When the current holder accepted; null before an accept and after a release. */
   readonly acceptedAt: Date | null;
@@ -58,6 +61,7 @@ export async function readServiceRequestDetail(
     timing: readDetailText(row.details, 'timing', TIMING_READ_MAX),
     meetingPlace: readDetailText(row.details, 'meeting_place', MEETING_PLACE_MAX),
     destination: readDetailText(row.details, 'destination', DESTINATION_MAX),
+    neededBy: readNeededBy(row.details),
     createdAt: row.created_at,
     acceptedAt: row.accepted_at,
     widened: row.widened_at !== null,

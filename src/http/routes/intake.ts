@@ -53,6 +53,9 @@ import {
   assertDestinationAllowed,
   DESTINATION_MAX,
   MEETING_PLACE_MAX,
+  NeededByIncompleteError,
+  neededByDateSchema,
+  neededByPartSchema,
 } from '../../coordination/index.js';
 import {
   draftDetailsInput,
@@ -83,6 +86,8 @@ const editBody = z
     timing: z.string().trim().min(1).max(TIMING_MAX).nullable().optional(),
     meeting_place: z.string().trim().min(1).max(MEETING_PLACE_MAX).nullable().optional(),
     destination: z.string().trim().min(1).max(DESTINATION_MAX).nullable().optional(),
+    needed_by_date: neededByDateSchema.nullable().optional(),
+    needed_by_part: neededByPartSchema.nullable().optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, { message: 'Provide at least one field.' });
@@ -100,6 +105,8 @@ function draftView(draft: ServiceRequestDraft) {
     timing: draft.fields.timing,
     meeting_place: draft.fields.meetingPlace,
     destination: draft.fields.destination,
+    needed_by_date: draft.fields.neededByDate,
+    needed_by_part: draft.fields.neededByPart,
     service_request_id: draft.serviceRequestId ?? null,
     created_at: draft.createdAt.toISOString(),
     updated_at: draft.updatedAt.toISOString(),
@@ -237,7 +244,7 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
     return { ...draftView(draft), intake_text: draft.intakeText };
   });
 
-  /** The Veteran edits the draft by hand. Only the four reviewed fields can change. */
+  /** The Veteran edits the draft by hand. Only the reviewed fields can change. */
   app.patch(`${API_PREFIX}/intake/drafts/:id`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
     await requireVerifiedVeteran(deps.pool, context);
@@ -251,8 +258,16 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
       meetingPlace:
         body.meeting_place === undefined ? draft.fields.meetingPlace : body.meeting_place,
       destination: body.destination === undefined ? draft.fields.destination : body.destination,
+      neededByDate:
+        body.needed_by_date === undefined ? draft.fields.neededByDate : body.needed_by_date,
+      neededByPart:
+        body.needed_by_part === undefined ? draft.fields.neededByPart : body.needed_by_part,
     };
     assertDestinationAllowed(fields.category, fields.destination);
+    // The pair only, not the range: a draft whose date has passed stays correctable (R22.2).
+    if ((fields.neededByDate === null) !== (fields.neededByPart === null)) {
+      throw new NeededByIncompleteError();
+    }
     const saved = await saveDraftContent(deps.pool, draft, { fields });
     return draftView(saved);
   });
@@ -324,6 +339,8 @@ export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps
       timing: body.timing ?? null,
       meetingPlace: body.meeting_place ?? null,
       destination: body.destination ?? null,
+      neededByDate: body.needed_by_date ?? null,
+      neededByPart: body.needed_by_part ?? null,
     });
     const scope = commandScope({
       command: 'POST /service-requests',
