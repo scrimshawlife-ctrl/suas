@@ -1697,6 +1697,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v0/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report the other party of a shared request (R22.13)
+         * @description Report and block, released in SUAS-specs 0.18.0 (R22.13). Saves the reason, the note and, when `chat_message_id` is sent, a copy of that message's text taken now, so a later removal cannot erase it. The message must have been sent by the other participant of a thread of this request that the caller was in, never by the caller; that sender is the person reported, else the caller's other party on the request as for a block. `also_block` defaults to true and blocks that person in the same transaction (see POST /me/blocks). SUAS has no review team during early access: the people who run the service read reports and may suspend an account; there is no reply. The Audit Event USER_REPORT_FILED carries the report id and reason only.
+         */
+        post: operations["createReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1714,6 +1734,10 @@ export interface components {
         BlockCreated: {
             /** Format: uuid */
             block_id: string;
+        };
+        ReportCreated: {
+            /** Format: uuid */
+            report_id: string;
         };
         ErrorBody: {
             error: {
@@ -6938,6 +6962,83 @@ export interface operations {
             /** @description NOT_FOUND: not one of the caller's blocks, or already removed */
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    createReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    service_request_id: string;
+                    /** @enum {string} */
+                    reason: "HARASSMENT" | "THREAT" | "SCAM_OR_MONEY" | "UNSAFE_MEETING" | "INAPPROPRIATE" | "OTHER";
+                    /** @description Trimmed; 1 to 500 characters after trimming. Never logged or put in an event. */
+                    note: string;
+                    /** Format: uuid */
+                    chat_message_id?: string;
+                    /** @default true */
+                    also_block?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Filed. A replay with the same Idempotency-Key and body answers the same report_id and files nothing. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCreated"];
+                };
+            };
+            /** @description VALIDATION_FAILED: a bad reason, an empty or too-long note, another field, or a missing Idempotency-Key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Error"];
+            /** @description NOT_FOUND: no such request, the caller is not a party, nobody has accepted it, or the cited message is not one the other participant sent in a thread of this request the caller was in. Nothing is saved. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description IDEMPOTENCY_CONFLICT: the key is in flight or reused with another request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description RATE_LIMITED: this reporter already filed 5 reports in the current day (a fixed 24-hour window on the database clock, UTC). Retry-After gives the seconds until the window ends. Nothing is saved, and a refused or replayed report does not count. */
+            429: {
+                headers: {
+                    /** @description Seconds until the window ends */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
