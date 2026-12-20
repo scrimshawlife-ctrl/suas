@@ -92,3 +92,49 @@ export async function fastDoubleClick(button: Locator): Promise<void> {
     el.click();
   });
 }
+
+const pacificDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Los_Angeles',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * `YYYY-MM-DD` in Pacific time at `at`: the day the needed-by range starts from (R22.2). Worked
+ * out here on its own rather than imported from the app, so the specs check the app's dates.
+ */
+export function pacificToday(at: Date = new Date()): string {
+  return pacificDay.format(at);
+}
+
+/** `date` plus `days`, on calendar days. */
+export function addDays(date: string, days: number): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
+const dayParts = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+
+/** How the request page and the board write a needed-by day: "Thu 24 Dec". */
+export function neededByDay(date: string): string {
+  const parts = Object.fromEntries(
+    dayParts.formatToParts(new Date(`${date}T00:00:00Z`)).map((part) => [part.type, part.value]),
+  );
+  return `${String(parts.weekday)} ${String(parts.day)} ${String(parts.month)}`;
+}
+
+/** The value under one label in the requester's "What you sent" list. */
+export function sentFact(page: Page, label: string): Locator {
+  return page
+    .getByRole('region', { name: 'What you sent' })
+    .locator('dl > div')
+    .filter({ has: page.locator('dt').getByText(label, { exact: true }) })
+    .locator('dd');
+}

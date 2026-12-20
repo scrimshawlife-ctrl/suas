@@ -83,3 +83,16 @@ export async function ageCheckIns(userId: string): Promise<void> {
     ),
   );
 }
+
+/** Moves this request's needed-by day `days` earlier, as if those days had gone by (R22.2). */
+export async function ageNeededBy(serviceRequestId: string, days: number): Promise<void> {
+  await withDb((db) =>
+    db.query(
+      `UPDATE service_requests
+          SET details = jsonb_set(details, '{needed_by_date}',
+                to_jsonb(to_char((details->>'needed_by_date')::date - $2::int, 'YYYY-MM-DD')))
+        WHERE service_request_id = $1 AND details ? 'needed_by_date'`,
+      [serviceRequestId, days],
+    ),
+  );
+}
