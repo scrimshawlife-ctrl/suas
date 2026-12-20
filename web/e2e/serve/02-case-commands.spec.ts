@@ -58,7 +58,9 @@ test('the helper starts, marks done and closes, and the Veteran sees each step',
 
   await page.getByRole('button', { name: 'Mark as done' }).click();
   await expect(progress(page)).toContainText('Marked as done');
-  await expect(progress(page)).toContainText("Waiting for Marcus T. to confirm it's done.");
+  await expect(progress(page)).toContainText(
+    'Waiting for Marcus T. to say whether they got the help.',
+  );
   await expect(progress(page).getByRole('button')).toHaveCount(0);
   expect(commands['FULFILL']).toBe(1);
 

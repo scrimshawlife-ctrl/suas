@@ -34,6 +34,7 @@ export function ActiveRequest({ active }: { active: ActiveQrf }) {
       cancellable={cancellable}
       helperApproved={detail?.helper_approved}
       viewerRole={detail?.viewer_role}
+      outcome={detail?.outcome}
     />
   );
 }

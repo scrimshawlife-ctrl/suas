@@ -46,6 +46,27 @@ describe('ActiveRequest', () => {
     expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument();
   });
 
+  it('says the requester answered No once the request is back in progress (R22.10)', async () => {
+    get.mockResolvedValue({
+      data: {
+        ...detail('IN_PROGRESS'),
+        outcome: { answer: 'NO', thanks: null, answered_at: '2026-12-19T12:00:00Z' },
+      },
+    });
+    renderScreen(
+      <ActiveRequest
+        active={{
+          service_request_id: ID,
+          category: 'PEER_SUPPORT',
+          state: 'RESPONDER_ACCEPTED',
+          headline: 'Someone accepted your request.',
+          cancellable: true,
+        }}
+      />,
+    );
+    expect(await screen.findByText('You said you did not get the help yet.')).toBeInTheDocument();
+  });
+
   it('shows no approval choice and no Message while the request read has not loaded', async () => {
     // R19.3: an unknown approval must not read as approved, so nothing opens chat early.
     get.mockReturnValue(new Promise(() => {}));

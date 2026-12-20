@@ -441,7 +441,7 @@ describe('Progress step', () => {
     replies.detail = { data: detail('FULFILLED') };
     renderCase();
     expect(
-      await screen.findByText("Waiting for Marcus T. to confirm it's done."),
+      await screen.findByText('Waiting for Marcus T. to say whether they got the help.'),
     ).toBeInTheDocument();
   });
 });

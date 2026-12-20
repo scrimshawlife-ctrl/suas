@@ -329,8 +329,8 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
       {awaitingApproval(request) ? <p className="text-slate">{AWAITING_APPROVAL_MESSAGE}</p> : null}
       {request.status === 'FULFILLED' ? (
         <p className="text-slate">
-          Waiting for {request.counterpart_display_name ?? 'the person you helped'} to confirm it's
-          done.
+          Waiting for {request.counterpart_display_name ?? 'the person you helped'} to say whether
+          they got the help.
         </p>
       ) : null}
       {run.isError ? <p className="font-bold">{commandErrorMessage(run.error)}</p> : null}
