@@ -1,12 +1,12 @@
-# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14, to 0.13.0 on 2026-12-14, to 0.14.0 on 2026-12-16 and to 0.15.0 on 2026-12-19)
+# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14, to 0.13.0 on 2026-12-14, to 0.14.0 on 2026-12-16, to 0.15.0 on 2026-12-19 and to 0.16.0 on 2026-12-19)
 
 Live runtime pin from `src/release/pins.ts`:
 
 | Identity               | Value                                      |
 | ---------------------- | ------------------------------------------ |
-| `SPEC_VERSION`         | `0.15.0`                                   |
-| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.15.0.md`               |
-| `SPECS_COMMIT`         | `e94564c93413fccf58de310f7eb71d18b08c311c` |
+| `SPEC_VERSION`         | `0.16.0`                                   |
+| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.16.0.md`               |
+| `SPECS_COMMIT`         | `68475d8ba17529ad28c524275806c66bcb74f3f3` |
 | `API_VERSION`          | `v0`                                       |
 | `EVENT_SCHEMA_VERSION` | `0.1.0`                                    |
 
@@ -19,6 +19,10 @@ These no longer advertise `0.2.0` as the current pin:
 `AGENTS.md`, `README.md` start-here, `FABLE_HANDOFF.md`, `CONTEXT.md`, `IMPLEMENTATION_BOOTSTRAP.md`, `SPEC017_PLAN.md`, `SPEC017_NEXT.md`, `docs/readiness/env-config-matrix.md`, `docs/runbooks/deployment-rollback.md`, `docs/readiness/spec-runtime-consistency-audit.md`, `src/release/pins.ts` comments.
 
 `suas-specs` STATUS “Next stage” no longer says pin `0.4.0`.
+
+## Living docs re-pinned to 0.16.0 on 2026-12-19
+
+The same pin lines as the 0.15.0 re-pin below. `SPECS_COMMIT` is the suas-specs #146 squash-merge commit that carries tag `v0.16.0` (Round 22 F2, D-095 to D-097: helper preferences). This re-pin changes the pin and its mirrors only; the F2 runtime is in suas #428 and the web PR that follows. Citations that name the release a feature came from ("released in 0.15.0") are history and stay as written. Readiness is unchanged: `NOT_READY`, SPEC-018 `KEEP_BLOCKED` for PRODUCTION.
 
 ## Living docs re-pinned to 0.15.0 on 2026-12-19
 
