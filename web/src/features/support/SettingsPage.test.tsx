@@ -50,7 +50,9 @@ const save = () => userEvent.click(screen.getByRole('button', { name: 'Save chan
 
 beforeEach(() => {
   client.GET.mockReset();
-  client.GET.mockResolvedValue({ data: me });
+  client.GET.mockImplementation((path: string) =>
+    Promise.resolve({ data: path === '/api/v0/me/blocks' ? { blocks: [] } : me }),
+  );
   client.PUT.mockReset();
   client.PUT.mockResolvedValue({ data: {} });
 });

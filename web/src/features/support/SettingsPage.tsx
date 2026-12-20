@@ -14,6 +14,7 @@ import { Page } from '../../components/Page';
 import { useFocusFirstInvalid } from '../../lib/focus-invalid';
 import { countyName } from '../../lib/people';
 import { ProfileFields } from '../public/ProfileFields';
+import { BlockedPeopleSection } from '../safety/BlockedPeopleSection';
 import {
   isCounty,
   profileSaveError,
@@ -135,7 +136,7 @@ function SettingsForm({ me }: { me: Me }) {
 
 /**
  * /settings: change the display name and county (R12.2, contributor proposal, SUAS-specs #79),
- * and the way to account deletion (R21.4). Reached from the avatar menu in both modes.
+ * unblock people (R22.12), and the way to account deletion (R21.4). Reached from the avatar menu.
  */
 export default function SettingsPage() {
   const me = useMe();
@@ -147,6 +148,7 @@ export default function SettingsPage() {
       <BackLink to={home}>Back to home</BackLink>
       <h1 className="heading text-40 max-sm:text-30">Settings</h1>
       <SettingsForm me={me.data} />
+      <BlockedPeopleSection />
       <Card
         aria-labelledby="account"
         padding="none"
