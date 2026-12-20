@@ -11,7 +11,7 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     'Someone who named you as a trusted contact asked SUAS to send you this notice. This notice does not describe their situation.',
   trusted_contact_invited:
     'A Veteran named you as a trusted contact. Open Invitations to see who and to accept.',
-  service_request_expired: 'Your request expired 72 hours after you sent it.',
+  service_request_expired: 'Your request expired before anyone took it.',
   service_request_released: 'The helper released your request. It is back on the open list.',
   service_request_helper_offered:
     'Someone offered to help with your request. Open it to approve or decline them.',

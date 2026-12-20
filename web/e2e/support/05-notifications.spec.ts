@@ -7,7 +7,7 @@ import { newVeteran, type Person } from '../people';
 
 test.afterEach(closePeople);
 
-const EXPIRED_NOTICE = 'Your request expired 72 hours after you sent it.';
+const EXPIRED_NOTICE = 'Your request expired before anyone took it.';
 
 /** A Veteran whose request ran past 72 hours, so the sweep sent them one real notice. */
 async function veteranWithExpiredNotice(

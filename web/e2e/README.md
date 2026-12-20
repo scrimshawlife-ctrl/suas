@@ -45,13 +45,13 @@ Every other spec lives in a folder, one folder per area. Specs in a folder are n
 
 - `auth/`: landing, sign-in, welcome, gates and sign-out, guards and sign-out, session end
 - `verify/`: the VA confirmation form, the licence fallback
-- `request/`: the Intake Assistant, the plain form, request status, edit, cancel, deep links, home and list, then the early gap fixes (edit before accept, edit after a stale accept, the plain form under the assistant, a cancelled request leaving the board)
+- `request/`: the Intake Assistant, the plain form, request status, edit, cancel, deep links, home and list, then the early gap fixes (edit before accept, edit after a stale accept, the plain form under the assistant, a cancelled request leaving the board), then needed-by (the plain form, the board and an edit; the server's own range check)
 - `serve/`: the board, case commands, alerts, wrap-up, release and expiry, Back at once after a reload
 - `chat/`: conversation, errors, the offline outbox, thread paging
 - `support/`: resources, Check-In, trusted contacts, invitations, notifications, consents, crisis, deep links, Check-In resume
 - `admin/`: MFA, overview, resource extraction, draft review, non-admins, consent templates, consent template v2
 - `multi/`: two or more people at once, named by plan ID (`m1`, `m3`, ...)
-- `time/`: time-driven flows (`t1` to `t7`)
+- `time/`: time-driven flows (`t1` to `t8`)
 - `cross/`: accessibility of the main screens and at several viewports, 320 px reflow, a phone run through a request and crisis, double-click safety, browser history, list paging
 - `decided/`: Round 12 decisions (R12.1 to R12.4)
 
@@ -67,7 +67,7 @@ Each folder may have a helper file named after it (`auth/auth.ts`, `request/requ
 
 ## Time skips
 
-A test moves time by moving one stored timestamp into the past in the e2e database, then runs one job-worker pass (`runJobWorkerOnce`, which is `src/cli/job-worker.ts --once`) so the sweeps act on it. Every time skip lives in `time/time.ts`: request `submitted_at`, chat `released_at`, consent `expires_at`, session `expires_at` and `last_seen_at`, `mfa_elevated_at`, and Check-In `started_at`. For timers in the page, `runClock` advances a paused Playwright clock.
+A test moves time by moving one stored timestamp into the past in the e2e database, then runs one job-worker pass (`runJobWorkerOnce`, which is `src/cli/job-worker.ts --once`) so the sweeps act on it. Every time skip lives in `time/time.ts`: request `submitted_at`, chat `released_at`, consent `expires_at`, session `expires_at` and `last_seen_at`, `mfa_elevated_at`, Check-In `started_at`, and a request's needed-by day. For timers in the page, `runClock` advances a paused Playwright clock.
 
 ## UI coverage
 
