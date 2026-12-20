@@ -66,8 +66,9 @@ test('close after a reload, then Back at once: the closed case is gone', async (
   await page.getByRole('button', { name: 'Mark as done' }).click();
   await expect(progress(page)).toContainText('Marked as done');
   await vet.reload();
-  await vet.getByRole('button', { name: "Confirm it's done" }).click();
-  await expect(vet.getByText('You confirmed this request is done.')).toBeVisible();
+  await vet.getByRole('button', { name: 'Yes', exact: true }).click();
+  await vet.getByRole('button', { name: 'Send' }).click();
+  await expect(vet.getByText('You said you got the help.')).toBeVisible();
   // The case page does not poll; the reload shows the confirmation.
   await page.reload();
   await page.getByRole('button', { name: 'Close this request' }).click();

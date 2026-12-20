@@ -29,8 +29,9 @@ test('the helper wraps up and closes the case, then can no longer open it', asyn
   await expect(wrapUp).toHaveCount(0);
 
   await vet.reload();
-  await vet.getByRole('button', { name: "Confirm it's done" }).click();
-  await expect(vet.getByText('You confirmed this request is done.')).toBeVisible();
+  await vet.getByRole('button', { name: 'Yes', exact: true }).click();
+  await vet.getByRole('button', { name: 'Send' }).click();
+  await expect(vet.getByText('You said you got the help.')).toBeVisible();
 
   await page.reload();
   await page.getByRole('button', { name: 'Close this request' }).click();

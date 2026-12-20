@@ -83,10 +83,10 @@ test('the requester follows a request from open to accepted, in progress, done, 
   await expect(helperPage.getByRole('region', { name: 'Progress' })).toContainText('In progress');
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Dee R. accepted your request.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: "Confirm it's done" })).toHaveCount(0);
+  await expect(page.getByText('Did you get the help?')).toHaveCount(0);
   await expectListChip(page, summary, 'Accepted');
 
-  // Done: the requester is asked to confirm; Cancel is no longer offered.
+  // Done: the requester is asked whether they got the help (R22.10); Cancel is no longer offered.
   await helperPage.getByRole('button', { name: 'Mark as done' }).click();
   await expect(helperPage.getByRole('region', { name: 'Progress' })).toContainText(
     'Marked as done',
@@ -97,18 +97,19 @@ test('the requester follows a request from open to accepted, in progress, done, 
   await expectListChip(page, summary, 'Marked done');
 
   await page.goto(detail);
-  await page.getByRole('button', { name: "Confirm it's done" }).click();
-  await expect(page.getByText('You confirmed this request is done.')).toBeVisible();
-  await expect(page.getByRole('button', { name: "Confirm it's done" })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('You said you got the help.')).toBeVisible();
+  await expect(page.getByText('Did you get the help?')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expectListChip(page, summary, 'Done');
 
-  // Back to the request after confirming: still confirmed, nothing to press again.
+  // Back to the request after answering: still confirmed, nothing to press again.
   await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`${detail}$`));
-  await expect(page.getByText('You confirmed this request is done.')).toBeVisible();
-  await expect(page.getByRole('button', { name: "Confirm it's done" })).toHaveCount(0);
+  await expect(page.getByText('You said you got the help.')).toBeVisible();
+  await expect(page.getByText('Did you get the help?')).toHaveCount(0);
 
   // Closed by the helper: the requester's list says Done and shows the closing date.
   await helperPage.goto(`/serve/requests/${id}`);
@@ -121,7 +122,7 @@ test('the requester follows a request from open to accepted, in progress, done, 
   await row.click();
   await expect(page).toHaveURL(new RegExp(`${detail}$`));
   await expect(
-    page.getByRole('button', { name: /Cancel request|Edit request|Confirm/ }),
+    page.getByRole('button', { name: /Cancel request|Edit request|Confirm|^Yes$|^Partly$|^No$/ }),
   ).toHaveCount(0);
 });
 
@@ -154,7 +155,7 @@ test('the requester can cancel after a helper accepted, and the helper sees it c
   await expect(helperPage.getByRole('button', { name: "I've started helping" })).toHaveCount(0);
 });
 
-test("double-clicking Confirm it's done sends one confirmation and shows no error", async ({
+test('double-clicking Send on a Yes sends one answer and shows no error', async ({
   browser,
   request,
 }) => {
@@ -171,10 +172,11 @@ test("double-clicking Confirm it's done sends one confirmation and shows no erro
   );
 
   await page.reload();
-  const posts = recordPosts(page, /\/commands\/CONFIRM$/);
+  const posts = recordPosts(page, /\/commands\/answer-outcome$/);
   const alerts = await recordAlerts(page);
-  await fastDoubleClick(page.getByRole('button', { name: "Confirm it's done" }));
-  await expect(page.getByText('You confirmed this request is done.')).toBeVisible();
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await fastDoubleClick(page.getByRole('button', { name: 'Send' }));
+  await expect(page.getByText('You said you got the help.')).toBeVisible();
   expect(await alerts(), 'no error flashes up').toEqual([]);
   expect(posts.map((p) => p.status)).toEqual([200]);
 });

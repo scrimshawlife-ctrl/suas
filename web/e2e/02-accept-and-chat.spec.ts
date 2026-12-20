@@ -207,7 +207,7 @@ test('a second account accepts the request, sees the meeting place and chats liv
     ).toBe(true);
   }
 
-  // Start → done on the helper side, confirm on the requester side.
+  // Start → done on the helper side, then the requester answers Yes (R22.10).
   await helper.goto(`/serve/requests/${requestId}`);
   await helper.getByRole('button', { name: "I've started helping" }).click();
   await expect(helper.getByRole('region', { name: 'Progress' })).toContainText('In progress');
@@ -216,8 +216,9 @@ test('a second account accepts the request, sees the meeting place and chats liv
 
   await requester.page.goto(`/requests/${requestId}`);
   await expect(requester.page.getByText('Dee R. marked this request as done.')).toBeVisible();
-  await requester.page.getByRole('button', { name: "Confirm it's done" }).click();
-  await expect(requester.page.getByText('You confirmed this request is done.')).toBeVisible();
+  await requester.page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await requester.page.getByRole('button', { name: 'Send' }).click();
+  await expect(requester.page.getByText('You said you got the help.')).toBeVisible();
 
   // The helper closes the confirmed request (DISPATCH.md §14.2); it leaves "You're helping".
   await helper.goto(`/serve/requests/${requestId}`);

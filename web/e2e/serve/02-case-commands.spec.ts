@@ -42,11 +42,11 @@ test('the helper starts, marks done and closes, and the Veteran sees each step',
   await expect(vet.getByText('Dee R. accepted your request.')).toBeVisible();
   await expect(vet.getByRole('link', { name: 'Message' })).toBeVisible();
 
-  // Start: the next step is offered, not run, and release is no longer possible.
+  // Start: the next step is offered, not run, and release stays possible (R22.10).
   await page.getByRole('button', { name: "I've started helping" }).click();
   await expect(progress(page)).toContainText('In progress');
   await expect(page.getByRole('button', { name: 'Mark as done' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Release this request' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Release this request' })).toBeVisible();
   // Back, Forward and refresh show the same state; nothing re-runs.
   await page.goBack();
   await expect(page).toHaveURL(/\/serve$/);
@@ -64,9 +64,10 @@ test('the helper starts, marks done and closes, and the Veteran sees each step',
 
   await vet.reload();
   await expect(vet.getByText('Dee R. marked this request as done.')).toBeVisible();
-  await vet.getByRole('button', { name: "Confirm it's done" }).click();
-  await expect(vet.getByText('You confirmed this request is done.')).toBeVisible();
-  await expect(vet.getByRole('button', { name: "Confirm it's done" })).toHaveCount(0);
+  await vet.getByRole('button', { name: 'Yes', exact: true }).click();
+  await vet.getByRole('button', { name: 'Send' }).click();
+  await expect(vet.getByText('You said you got the help.')).toBeVisible();
+  await expect(vet.getByText('Did you get the help?')).toHaveCount(0);
 
   // The case page does not poll; a refresh shows the confirmation and Close.
   await page.reload();
