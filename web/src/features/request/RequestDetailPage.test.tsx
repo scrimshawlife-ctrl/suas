@@ -246,3 +246,23 @@ describe('RequestDetailPage edit action and destination', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('RequestDetailPage report or block (R22.13)', () => {
+  it('offers Report or block once someone has accepted', async () => {
+    backend('REQUESTER');
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Report or block' }));
+    expect(await screen.findByRole('dialog', { name: 'Report or block' })).toBeVisible();
+  });
+
+  it('offers nothing on a request nobody has accepted', async () => {
+    backend('REQUESTER', {
+      status: 'SUBMITTED',
+      counterpart_display_name: null,
+      accepted_at: null,
+    });
+    renderScreen(<RequestDetailPage />, `/requests/${ID}`, '/requests/:id');
+    await screen.findByRole('heading', { name: 'Your request' });
+    expect(screen.queryByRole('button', { name: 'Report or block' })).toBeNull();
+  });
+});

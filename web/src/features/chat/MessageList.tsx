@@ -22,6 +22,8 @@ export interface MessageListProps {
   /** Resolves true when older messages were added. */
   onLoadEarlier: () => Promise<boolean>;
   onRetry: (clientId: string) => void;
+  /** Offers "Report this message" on the other person's messages (R22.13 (f)). */
+  onReport?: ((message: ChatMessage) => void) | undefined;
 }
 
 const bubble =
@@ -43,6 +45,7 @@ export function MessageList({
   earlierFailed,
   onLoadEarlier,
   onRetry,
+  onReport,
 }: MessageListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -51,6 +54,7 @@ export function MessageList({
   const ends = runEnds(messages);
   const newestId = messages[messages.length - 1]?.chat_message_id;
   const pendingCount = useRef(0);
+  const canReport = onReport !== undefined;
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -64,7 +68,9 @@ export function MessageList({
     } else if (pinned.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [newestId, messages.length, pending.length]);
+    // The report action arrives with the thread, after the messages, and makes every incoming
+    // message taller; re-pin when it appears so the newest message stays in view.
+  }, [newestId, messages.length, pending.length, canReport]);
 
   const loadEarlier = async () => {
     const el = scroller.current;
@@ -122,6 +128,15 @@ export function MessageList({
                   {mine ? 'You' : counterpart},{' '}
                   <time dateTime={message.created_at}>{formatMessageTime(message.created_at)}</time>
                 </p>
+              ) : null}
+              {!mine && onReport ? (
+                <button
+                  type="button"
+                  onClick={() => onReport(message)}
+                  className="min-h-11 cursor-pointer self-start text-16 text-slate underline underline-offset-3 hover:text-ink"
+                >
+                  Report this message
+                </button>
               ) : null}
             </MessageItem>
           );

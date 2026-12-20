@@ -14,6 +14,7 @@ import { ShowMoreButton, type PagedList } from '../../components/ShowMoreButton'
 import { StatusChip } from '../../components/StatusChip';
 import { firstName } from '../../lib/people';
 import { useSingleFlight } from '../../lib/single-flight';
+import { ReportOrBlockLink } from '../safety/SafetyDialogs';
 import { useCaseServiceRequests, useContactAttempts, useRunStep, useSupportCase } from './api';
 import { summaryOrCategory } from './board';
 import {
@@ -221,6 +222,7 @@ function CaseView({
             requester={requester}
           />
           <CaseRequests request={request} />
+          <ReportOrBlockLink serviceRequestId={request.service_request_id} />
         </aside>
       </div>
     </Page>
