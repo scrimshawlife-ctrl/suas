@@ -54,6 +54,7 @@ export function MessageList({
   const ends = runEnds(messages);
   const newestId = messages[messages.length - 1]?.chat_message_id;
   const pendingCount = useRef(0);
+  const canReport = onReport !== undefined;
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -67,7 +68,9 @@ export function MessageList({
     } else if (pinned.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [newestId, messages.length, pending.length]);
+    // The report action arrives with the thread, after the messages, and makes every incoming
+    // message taller; re-pin when it appears so the newest message stays in view.
+  }, [newestId, messages.length, pending.length, canReport]);
 
   const loadEarlier = async () => {
     const el = scroller.current;
