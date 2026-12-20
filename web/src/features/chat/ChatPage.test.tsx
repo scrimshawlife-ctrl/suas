@@ -619,6 +619,30 @@ describe('report and block (R22.13)', () => {
     expect(dialog).toHaveTextContent('This message will be included.');
   });
 
+  it('shows the existing closed state once a report also blocked, with no new copy', async () => {
+    let blocked = false;
+    mockApi({
+      messages: () =>
+        blocked ? new ApiError(409, 'CHAT_UNAVAILABLE', 'Chat opens once someone accepts.') : both,
+    });
+    client.POST.mockImplementation((path: string) => {
+      if (path !== '/api/v0/reports') return Promise.reject(new ApiError(503, 'X', 'x'));
+      blocked = true;
+      return Promise.resolve({ data: { report_id: 'r1' } });
+    });
+    renderChat(`/chat/${REQ}`);
+    const list = await screen.findByRole('list', { name: 'Messages' });
+    await userEvent.click(await within(list).findByRole('button', { name: 'Report this message' }));
+    await userEvent.selectOptions(screen.getByLabelText('Reason'), 'Harassment');
+    await userEvent.type(screen.getByLabelText('What happened?'), 'Kept pushing.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(
+      await screen.findByText('Chat opens once someone accepts your request.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
   it('has Report or block in the thread menu, leading to report or block', async () => {
     mockApi({ messages: () => both });
     renderChat(`/chat/${REQ}`);

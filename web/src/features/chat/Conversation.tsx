@@ -50,6 +50,10 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
   // A thread exists only once someone accepted, so there is another party to report or block.
   const [safety, setSafety] = useState<SafetyStep | null>(null);
   const canReport = thread !== undefined;
+  // A re-read that now answers 404 or 409 (a block ends chat, R22.12) outranks the messages
+  // already on screen, so the conversation shows its closed state instead of a live composer.
+  const closedSinceLoad =
+    messagesQuery.isRefetchError && isPermanentConversationError(messagesQuery.error);
 
   const seenKey = thread === undefined ? serviceRequestId : threadKey(thread);
   // The conversation is on screen, so everything up to its newest message counts as read.
@@ -118,7 +122,7 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
         <p role="status" className="p-6 text-slate">
           Loading messages
         </p>
-      ) : messagesQuery.data === undefined ? (
+      ) : messagesQuery.data === undefined || closedSinceLoad ? (
         <div className="flex flex-col items-start gap-3 p-6">
           <p role="alert">{conversationErrorText(messagesQuery.error)}</p>
           {isPermanentConversationError(messagesQuery.error) ? null : (

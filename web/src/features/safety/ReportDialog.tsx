@@ -86,7 +86,8 @@ export function ReportDialog({ serviceRequestId, message, onClose }: ReportDialo
 
   return (
     <Dialog open onClose={close} title={message ? 'Report this message' : 'Report this person'}>
-      <div className="overflow-hidden rounded-8">
+      {/* shrink-0: the dialog panel is a scrolling flex column, which would clip the strip. */}
+      <div className="shrink-0 overflow-hidden rounded-8">
         <CrisisStrip />
       </div>
       {sent ? (
