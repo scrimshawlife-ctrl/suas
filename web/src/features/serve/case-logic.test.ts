@@ -115,6 +115,7 @@ const waiting: ServiceRequestDetail = {
   counterpart_display_name: null,
   viewer_role: 'ACCEPTER',
   helper_approved: false,
+  outcome: null,
 };
 
 describe('awaitingApproval', () => {

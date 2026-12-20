@@ -163,9 +163,22 @@ export {
   HELPER_OFFERED_REASON,
   notifyHelper,
   notifyRequester,
+  OUTCOME_DISPUTED_REASON,
+  OUTCOME_PENDING_REASON,
+  OUTCOME_THANKED_REASON,
   REQUEST_EXPIRED_REASON,
   REQUEST_RELEASED_REASON,
 } from './request-notices.js';
+export {
+  answerOutcome,
+  OUTCOME_ANSWERS,
+  OutcomeThanksInvalidError,
+  readLatestOutcome,
+  THANKS_MAX,
+  type AnswerOutcomeInput,
+  type OutcomeAnswer,
+  type RequestOutcome,
+} from './request-outcomes.js';
 export {
   decideHelperInTx,
   HELPER_APPROVAL_DECISIONS,

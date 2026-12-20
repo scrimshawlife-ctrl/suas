@@ -2,7 +2,8 @@
  * In-app notices about a request's lifecycle (DISPATCH.md §14.6, §14.7, released in 0.9.0): the
  * request expired, or the helper released it. R19.3 (D-069, released in 0.12.0) adds three: to
  * the requester when someone offers to help, and to that helper when the requester declines them or
- * leaves the offer unanswered until it is released.
+ * leaves the offer unanswered until it is released. Round 22 F3 adds the outcome check's three: to
+ * the helper on a No or a thank-you, and to the requester once when a done request waits 24 hours.
  *
  * The notice goes only to the requester, so it discloses nothing outside SUAS: the basis
  * is the system's internal processing, as for the other in-app notices. The text lives in
@@ -18,6 +19,12 @@ export const HELPER_OFFERED_REASON = 'service_request_helper_offered';
 export const HELPER_DECLINED_REASON = 'service_request_helper_declined';
 /** The requester did not answer the helper's offer in time, so it was released (R19.3). */
 export const HELPER_APPROVAL_EXPIRED_REASON = 'service_request_helper_approval_expired';
+/** The requester said they did not get the help yet, so the request is back with the helper. */
+export const OUTCOME_DISPUTED_REASON = 'service_request_disputed';
+/** The requester left a thank-you; the text stays on the answer, never in the notice. */
+export const OUTCOME_THANKED_REASON = 'service_request_thanked';
+/** The request has waited 24 hours as FULFILLED with no answer (one per fulfil). */
+export const OUTCOME_PENDING_REASON = 'service_request_outcome_pending';
 /** In-app notices render client-side, so no EMAIL catalog entry backs this version. */
 export const REQUEST_NOTICE_TEMPLATE_VERSION = 'request-lifecycle@1';
 
@@ -26,7 +33,10 @@ export interface RequestNoticeInput {
   readonly requesterUserId: string;
   readonly serviceRequestId: string;
   readonly reason:
-    typeof REQUEST_EXPIRED_REASON | typeof REQUEST_RELEASED_REASON | typeof HELPER_OFFERED_REASON;
+    | typeof REQUEST_EXPIRED_REASON
+    | typeof REQUEST_RELEASED_REASON
+    | typeof HELPER_OFFERED_REASON
+    | typeof OUTCOME_PENDING_REASON;
   /** One logical notice, so a replay or a retry never sends it twice. */
   readonly dedupeKey: string;
 }
@@ -45,25 +55,31 @@ export function notifyRequester(pool: Pool, input: RequestNoticeInput): Promise<
   );
 }
 
+type HelperNoticeReason =
+  | typeof HELPER_DECLINED_REASON
+  | typeof HELPER_APPROVAL_EXPIRED_REASON
+  | typeof OUTCOME_DISPUTED_REASON
+  | typeof OUTCOME_THANKED_REASON;
+
+const HELPER_NOTICE_PURPOSES: Record<HelperNoticeReason, string> = {
+  [HELPER_DECLINED_REASON]: 'Tell the helper the requester declined their offer',
+  [HELPER_APPROVAL_EXPIRED_REASON]: 'Tell the helper their offer was not approved in time',
+  [OUTCOME_DISPUTED_REASON]: 'Tell the helper the requester did not get the help yet',
+  [OUTCOME_THANKED_REASON]: 'Tell the helper the requester left a thank-you',
+};
+
 /**
- * Tells a declined helper, or one whose offer went unanswered, the request is no longer theirs;
- * ids and the reason only.
+ * Tells the helper what happened on a request they held: declined, unapproved in time, a No in
+ * the outcome check, or a thank-you. Ids and the reason only.
  */
 export function notifyHelper(
   pool: Pool,
   input: Omit<RequestNoticeInput, 'reason'> & {
     readonly helperUserId: string;
-    readonly reason: typeof HELPER_DECLINED_REASON | typeof HELPER_APPROVAL_EXPIRED_REASON;
+    readonly reason: HelperNoticeReason;
   },
 ): Promise<void> {
-  return writeRequestNotice(
-    pool,
-    input.helperUserId,
-    input,
-    input.reason === HELPER_DECLINED_REASON
-      ? 'Tell the helper the requester declined their offer'
-      : 'Tell the helper their offer was not approved in time',
-  );
+  return writeRequestNotice(pool, input.helperUserId, input, HELPER_NOTICE_PURPOSES[input.reason]);
 }
 
 async function writeRequestNotice(

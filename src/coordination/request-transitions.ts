@@ -63,6 +63,7 @@ export const SERVICE_REQUEST_COMMANDS = [
   'ESCALATE',
   'RETURN_FROM_ESCALATION',
   'RELEASE',
+  'DISPUTE',
 ] as const;
 export type ServiceRequestCommand = (typeof SERVICE_REQUEST_COMMANDS)[number];
 
@@ -142,6 +143,15 @@ export const SERVICE_REQUEST_TRANSITIONS: readonly ServiceRequestTransition[] = 
     from: 'FULFILLED',
     to: 'CONFIRMED',
     command: 'CONFIRM',
+    requiresReason: false,
+    mayDiscloseExternally: false,
+  },
+  // Outcome check (Round 22 F3): the requester says they did not get the help, so the request
+  // goes back to the helper. Run only through the answer (request-outcomes.ts).
+  {
+    from: 'FULFILLED',
+    to: 'IN_PROGRESS',
+    command: 'DISPUTE',
     requiresReason: false,
     mayDiscloseExternally: false,
   },
@@ -321,6 +331,14 @@ export const SERVICE_REQUEST_TRANSITIONS: readonly ServiceRequestTransition[] = 
   // back, and it waits for a new accept like a fresh submit.
   {
     from: 'ACCEPTED',
+    to: 'SUBMITTED',
+    command: 'RELEASE',
+    requiresReason: true,
+    mayDiscloseExternally: false,
+  },
+  // Round 22 F3: the holder may also hand back a started request, for example after a No.
+  {
+    from: 'IN_PROGRESS',
     to: 'SUBMITTED',
     command: 'RELEASE',
     requiresReason: true,

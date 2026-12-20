@@ -162,10 +162,12 @@ describe('who may release, and why', () => {
     expect(live.rowCount).toBe(1);
   });
 
-  it('refuses to release once work has started', async () => {
+  // Round 22 F3 opened RELEASE from IN_PROGRESS; once marked done the helper cannot hand it back.
+  it('refuses to release once the request is marked done', async () => {
     const { requester, helper, id } = await acceptedRequest();
     await approveHelper(app, requester, id);
     expect((await command(helper, id, 'START')).statusCode).toBe(200);
+    expect((await command(helper, id, 'FULFILL')).statusCode).toBe(200);
     const refused = await command(helper, id, 'RELEASE', { reason: 'cannot make it' });
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error.code).toBe('ILLEGAL_TRANSITION');
