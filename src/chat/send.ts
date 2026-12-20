@@ -11,6 +11,7 @@ import type { Pool } from 'pg';
 import { enforceRateLimit, type RateLimitSubject } from '../auth/rate-limit.js';
 import { requestHeldInCurrentCycle } from '../coordination/cases.js';
 import { commandScope, fingerprintRequest, runIdempotentCommand } from '../idempotency/index.js';
+import { isBlockedEitherWay } from '../moderation/block-sql.js';
 import type { ConnectionPushPort } from '../realtime/connection-push.js';
 import type { ChatAccess } from './access.js';
 import { listConnectionIds, removeConnection } from './connections.js';
@@ -147,6 +148,8 @@ export async function pushToCounterpart(
     ) {
       return;
     }
+    // R22.12 (b): no push across a block made after the message was stored.
+    if (await isBlockedEitherWay(deps.pool, message.senderUserId, access.counterpartUserId)) return;
     const connectionIds = await listConnectionIds(deps.pool, tenantId, access.counterpartUserId);
     const payload = pushPayload(message);
     const outcomes = await Promise.allSettled(

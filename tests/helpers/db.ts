@@ -34,7 +34,7 @@ export async function resetKernelTables(pool: Pool): Promise<void> {
              contact_attempts, case_notes, case_assignments, support_cases,
              sessions, auth_challenges, auth_rate_limits,
              suas_admin_grants, chat_messages, chat_threads, service_request_drafts,
-             resource_drafts, users
+             resource_drafts, user_blocks, user_reports, users
     RESTART IDENTITY CASCADE
   `);
 }

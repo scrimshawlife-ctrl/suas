@@ -176,5 +176,11 @@ export async function deleteAccount(
       WHERE tenant_id = $1 AND (veteran_user_id = $2 OR contact_user_id = $2)`,
     [tenantId, userId],
   );
+  // R22.12 (g): every block involving the person goes.
+  await tx.query(
+    `DELETE FROM user_blocks
+      WHERE tenant_id = $1 AND (blocker_user_id = $2 OR blocked_user_id = $2)`,
+    [tenantId, userId],
+  );
   return true;
 }

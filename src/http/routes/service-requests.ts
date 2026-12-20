@@ -70,6 +70,7 @@ import {
   readCommandRecord,
   runIdempotentCommand,
 } from '../../idempotency/index.js';
+import { isBlockedEitherWay } from '../../moderation/index.js';
 import { API_PREFIX } from '../../release/pins.js';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -254,6 +255,13 @@ async function buildRequestDetail(
   const outcome = await readLatestOutcome(pool, tenantId, serviceRequest.serviceRequestId);
   const outcomeVisible =
     outcome !== null && (access.owner || outcome.helperUserId === serviceRequest.acceptedByUserId);
+  // R22.12: across a block either way the helper never sees the thank-you; it stays stored.
+  const thanksHidden =
+    outcomeVisible &&
+    !access.owner &&
+    outcome.thanks !== null &&
+    outcome.helperUserId !== null &&
+    (await isBlockedEitherWay(pool, access.supportCase.veteranUserId, outcome.helperUserId));
   return {
     ...publicServiceRequest(serviceRequest),
     viewer_role: access.owner ? 'REQUESTER' : 'ACCEPTER',
@@ -272,7 +280,7 @@ async function buildRequestDetail(
     outcome: outcomeVisible
       ? {
           answer: outcome.answer,
-          thanks: outcome.thanks,
+          thanks: thanksHidden ? null : outcome.thanks,
           answered_at: outcome.answeredAt.toISOString(),
         }
       : null,
@@ -651,7 +659,7 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
         }),
       },
       async (tx) => {
-        const updated = await answerOutcome(tx, {
+        const answered = await answerOutcome(tx, {
           tenantId: context.tenantId,
           serviceRequestId: id,
           actorId: context.userId,
@@ -660,9 +668,10 @@ export function registerServiceRequestRoutes(app: FastifyInstance, deps: RouteCo
           ...(body.expected_status !== undefined ? { expectedStatus: body.expected_status } : {}),
           correlationId: String(request.id),
         });
-        helperUserId = updated.acceptedByUserId;
+        // Undefined across a block (R22.12): the helper is told nothing.
+        helperUserId = answered.notifyHelperUserId;
         return {
-          result: publicServiceRequest(updated),
+          result: publicServiceRequest(answered.request),
           aggregateType: 'ServiceRequest',
           aggregateId: id,
         };
