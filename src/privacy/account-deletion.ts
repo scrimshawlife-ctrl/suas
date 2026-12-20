@@ -156,6 +156,10 @@ export async function deleteAccount(
                                         AND (lower(destination) = lower($3) OR destination = $4)))`,
     [tenantId, userId, contact.email, contact.phone],
   );
+  await tx.query(`DELETE FROM helper_preferences WHERE tenant_id = $1 AND user_id = $2`, [
+    tenantId,
+    userId,
+  ]);
   // The CHECK needs an invite channel, so the address becomes a per-row placeholder. The label is
   // free text that may hold a name, so it becomes a fixed placeholder (NOT NULL; R21.15 (g)).
   await tx.query(
