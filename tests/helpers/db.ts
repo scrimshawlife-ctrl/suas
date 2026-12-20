@@ -27,7 +27,7 @@ export async function resetKernelTables(pool: Pool): Promise<void> {
              consent_template_versions, support_signals, check_in_responses, check_ins,
              answer_options, questions, questionnaire_versions,
              notification_delivery_callbacks, notifications,
-             notification_preferences, provider_webhook_deliveries, service_fulfillments,
+             notification_preferences, helper_preferences, provider_webhook_deliveries, service_fulfillments,
              fulfillment_attempts, referrals, resources, provider_adapter_configurations,
              service_providers, follow_ups, settlements, service_requests,
              contact_attempts, case_notes, case_assignments, support_cases,
