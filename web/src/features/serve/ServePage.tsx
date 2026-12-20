@@ -75,6 +75,7 @@ export default function ServePage() {
 
   const name = firstName(me.data?.display_name);
   const anyWidened = cards.some((card) => card.widened);
+  const anyFits = cards.some((card) => card.fits);
 
   return (
     <Page>
@@ -89,7 +90,9 @@ export default function ServePage() {
             <h2 id="open" className="heading text-28">
               Open requests
             </h2>
-            <p className="text-16 text-slate">{boardSubtitle(me.data?.county, anyWidened)}</p>
+            <p className="text-16 text-slate">
+              {boardSubtitle(me.data?.county, anyWidened, anyFits)}
+            </p>
           </div>
 
           <p role="status" className="flex items-center gap-2.5 font-bold empty:sr-only">
