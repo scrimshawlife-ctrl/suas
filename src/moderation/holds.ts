@@ -1,5 +1,6 @@
 /**
- * Ending live holds for a block (released in SUAS-specs 0.18.0, R22.12 (b); DISPATCH.md §14.7).
+ * Ending live holds for a block or a suspension (released in SUAS-specs 0.18.0, R22.12 (b) and
+ * R22.14 (b); DISPATCH.md §14.7).
  *
  * Each hold ends as a System RELEASE through the state machine, as the approval timeout does: the
  * holder, approval and widening go, the thread closes and the request returns to the board. A live
@@ -13,6 +14,9 @@ import type { Queryable } from '../db/transaction.js';
 import { notifyRequester, REQUEST_RELEASED_REASON } from '../coordination/request-notices.js';
 import { executeServiceRequestCommandInTx } from '../coordination/requests.js';
 import { HOLD_ENDED_BY_BLOCK_REASON } from './block-sql.js';
+
+/** Stored as the request's status_reason; R22.14 sets no text, and neither person sees it. */
+export const HOLD_ENDED_BY_SUSPENSION_REASON = 'Ended by an operator';
 
 export interface ReleasedHold {
   readonly tenantId: string;
@@ -90,6 +94,19 @@ export function releaseHoldsBetweenInTx(
     pair,
     { actorId, reason: HOLD_ENDED_BY_BLOCK_REASON },
   );
+}
+
+/** End every live hold one person has as the helper (R22.14 (b), `moderation-suspend`). */
+export function releaseHoldsOfInTx(
+  tx: Queryable,
+  tenantId: string,
+  helperUserId: string,
+  actorId: string,
+): Promise<ReleasedHold[]> {
+  return releaseWhere(tx, tenantId, `r.accepted_by_user_id = $3::uuid`, [helperUserId], {
+    actorId,
+    reason: HOLD_ENDED_BY_SUSPENSION_REASON,
+  });
 }
 
 /**

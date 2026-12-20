@@ -15,3 +15,20 @@ export {
 } from './blocks.js';
 export { notifyReleasedRequesters, type ReleasedHold } from './holds.js';
 export { resolveOtherParty } from './parties.js';
+export {
+  isModerationAction,
+  MODERATION_ACTIONS,
+  ModerationRefusedError,
+  runModerationAction,
+  type ModerationAction,
+  type ModerationArguments,
+} from './operator.js';
+export {
+  fileReport,
+  REPORT_NOTE_MAX,
+  REPORT_RATE_LIMIT,
+  REPORT_REASONS,
+  type FileReportInput,
+  type FileReportResult,
+  type ReportReason,
+} from './reports.js';

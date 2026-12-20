@@ -1,5 +1,5 @@
 /**
- * Who may block whom (R22.12 (a)): only the other party of a request
+ * Who may block or report whom (R22.12 (a), R22.13 (a)): only the other party of a request
  * both people shared, the requester and anyone recorded as having accepted it in any cycle. Each
  * accept opens a chat thread, so the threads are the record of past holders; the request's holder
  * column covers a hold from before threads existed. A deleted account is nobody's party.
@@ -74,4 +74,41 @@ export async function resolveOtherParty(
   else return undefined;
   if (other === null) return undefined;
   return (await sharesRequest(db, tenantId, callerId, other)) ? other : undefined;
+}
+
+export interface CitedMessage {
+  /** The other participant of the message's thread: the person reported, and its sender. */
+  readonly otherUserId: string;
+  readonly body: string;
+}
+
+/**
+ * One chat message the caller may cite in a report on `serviceRequestId`: it must be in a thread
+ * of that request that the caller was a participant of, and sent by the other participant, the
+ * person reported. Undefined otherwise, so the caller's own message, a message of another
+ * request's thread, or of a thread the caller was not in, reads as not found.
+ */
+export async function findCitedMessage(
+  db: Queryable,
+  tenantId: string,
+  callerId: string,
+  serviceRequestId: string,
+  chatMessageId: string,
+): Promise<CitedMessage | undefined> {
+  const result = await db.query<{ other_user_id: string; body: string }>(
+    `SELECT CASE WHEN t.requester_user_id = $3::uuid
+                 THEN t.accepted_by_user_id ELSE t.requester_user_id END AS other_user_id,
+            m.body
+       FROM chat_messages m
+       JOIN chat_threads t ON t.tenant_id = m.tenant_id AND t.chat_thread_id = m.chat_thread_id
+       JOIN users o ON o.tenant_id = t.tenant_id AND o.deleted_at IS NULL
+                   AND o.user_id = CASE WHEN t.requester_user_id = $3::uuid
+                                        THEN t.accepted_by_user_id ELSE t.requester_user_id END
+      WHERE m.tenant_id = $1 AND t.service_request_id = $2 AND m.chat_message_id = $4
+        AND $3::uuid IN (t.requester_user_id, t.accepted_by_user_id)
+        AND m.sender_user_id = o.user_id`,
+    [tenantId, serviceRequestId, callerId, chatMessageId],
+  );
+  const row = result.rows[0];
+  return row === undefined ? undefined : { otherUserId: row.other_user_id, body: row.body };
 }

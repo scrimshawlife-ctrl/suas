@@ -6068,6 +6068,131 @@
           }
         }
       }
+    },
+    "/api/v0/reports": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Report the other party of a shared request (R22.13)",
+        "operationId": "createReport",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Report and block, released in SUAS-specs 0.18.0 (R22.13). Saves the reason, the note and, when `chat_message_id` is sent, a copy of that message's text taken now, so a later removal cannot erase it. The message must have been sent by the other participant of a thread of this request that the caller was in, never by the caller; that sender is the person reported, else the caller's other party on the request as for a block. `also_block` defaults to true and blocks that person in the same transaction (see POST /me/blocks). SUAS has no review team during early access: the people who run the service read reports and may suspend an account; there is no reply. The Audit Event USER_REPORT_FILED carries the report id and reason only.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["service_request_id", "reason", "note"],
+                "properties": {
+                  "service_request_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "HARASSMENT",
+                      "THREAT",
+                      "SCAM_OR_MONEY",
+                      "UNSAFE_MEETING",
+                      "INAPPROPRIATE",
+                      "OTHER"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Trimmed; 1 to 500 characters after trimming. Never logged or put in an event."
+                  },
+                  "chat_message_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "also_block": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Filed. A replay with the same Idempotency-Key and body answers the same report_id and files nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: a bad reason, an empty or too-long note, another field, or a missing Idempotency-Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "NOT_FOUND: no such request, the caller is not a party, nobody has accepted it, or the cited message is not one the other participant sent in a thread of this request the caller was in. Nothing is saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT: the key is in flight or reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: this reporter already filed 5 reports in the current day (a fixed 24-hour window on the database clock, UTC). Retry-After gives the seconds until the window ends. Nothing is saved, and a refused or replayed report does not count.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the window ends",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6172,6 +6297,18 @@
           }
         }
       },
+      "ReportCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["report_id"],
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+
       "ErrorBody": {
         "type": "object",
         "required": ["error"],
