@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Answer whether the help happened (requester only)
-         * @description Round 22 F3, the outcome check (proposed for SUAS-specs 0.17.0, not yet released). The requester answers "Did you get the help?" on a FULFILLED request. YES and PARTLY run CONFIRM (FULFILLED to CONFIRMED); NO runs DISPUTE (FULFILLED to IN_PROGRESS), which hands the request back to the person who accepted: they may continue, FULFILL again (which asks the question again) or RELEASE it with a reason. Each answer is one stored row and one `SERVICE_REQUEST_OUTCOME_ANSWERED` Audit Event carrying only `answer` and `has_thanks`; DISPUTE, like CONFIRM, emits no Domain Event. `thanks` (1 to 280 characters after trimming) is allowed only with YES or PARTLY (400 VALIDATION_FAILED with NO, and nothing changes); only the requester and the helper who held the request when it was answered read it, as `outcome` on the request detail, and it never appears in an event, a log, a notification or a list. After the commit the helper gets an in-app notice: `service_request_disputed` on NO, `service_request_thanked` on a thank-you. A request left FULFILLED for 24 hours with no answer gives the requester one `service_request_outcome_pending` notice per FULFILL; it is never confirmed automatically. Any status but FULFILLED is 409 ILLEGAL_TRANSITION, or 409 STALE_STATE when `expected_status` is sent and no longer holds. The accepter gets 403; anyone else 404. Idempotency-Key is required: the same answer with the same key replays the first result (`replayed: true`), and that key with a different body is 409 IDEMPOTENCY_CONFLICT. The older CONFIRM command still works and records no answer.
+         * @description Round 22 F3, the outcome check (proposed for SUAS-specs 0.17.0, not yet released). The requester answers "Did you get the help?" on a FULFILLED request. YES and PARTLY run CONFIRM (FULFILLED to CONFIRMED); NO runs DISPUTE (FULFILLED to IN_PROGRESS), which hands the request back to the person who accepted: they may continue, FULFILL again (which asks the question again) or RELEASE it with a reason. Each answer is one stored row and one `SERVICE_REQUEST_OUTCOME_ANSWERED` Audit Event carrying only `answer` and `has_thanks`; DISPUTE, like CONFIRM, emits no Domain Event. `thanks` (1 to 280 characters after trimming) is allowed only with YES or PARTLY (400 VALIDATION_FAILED with NO, and nothing changes); only the requester and the helper who held the request when it was answered read it, as `outcome` on the request detail, and it never appears in an event, a log, a notification or a list. After the commit the helper gets an in-app notice: `service_request_disputed` on NO, `service_request_thanked` on a thank-you. A request left FULFILLED for 24 hours with no answer gives the requester one `service_request_outcome_pending` notice per FULFILL; it is never confirmed automatically. Any status but FULFILLED is 409 ILLEGAL_TRANSITION, or 409 STALE_STATE when `expected_status` is sent and no longer holds. The accepter gets 403; anyone else 404. Idempotency-Key is required: the same answer with the same key replays the first result (`replayed: true`), and that key with a different body is 409 IDEMPOTENCY_CONFLICT. The older CONFIRM command still works and records no answer. Across a block between the requester and the helper, either way (R22.12, released in SUAS-specs 0.18.0), the helper is told nothing: no `service_request_disputed` or `service_request_thanked` notice is sent, and a thank-you is stored but left out of the helper's `outcome`. NO from a requester who blocked the helper is followed by a System RELEASE ("Ended by a block") that returns the request to the board; NO to a helper who blocked the requester is an ordinary DISPUTE.
          */
         post: operations["answerServiceRequestOutcome"];
         delete?: never;
@@ -1653,10 +1653,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v0/me/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the people the caller blocked (R22.12)
+         * @description Newest first, at most 200, display names only.
+         */
+        get: operations["listMyBlocks"];
+        put?: never;
+        /**
+         * Block the other party of a shared request (R22.12)
+         * @description Send exactly one of `service_request_id` (the server resolves the other party: the requester for an accepter, current or past; for the requester the current holder, else the most recent past one) or `user_id` (a person who was requester or accepter of a request with the caller, in any cycle). A block works both ways and at once: neither person sees the other's open requests, an accept answers 404, and chat read, send, assist and the thread list answer 404 or leave the thread out. A live hold between them (ACCEPTED or IN_PROGRESS) ends as a System RELEASE with the reason "Ended by a block"; the requester gets the ordinary release notice unless they made the block, and nothing tells either person a block happened. A request at FULFILLED or later keeps its state, but its chat closes. Silent: the blocked person is never told. Blocking someone already blocked answers 200 with the same block_id and writes no second block, but still ends any live hold left between them.
+         */
+        post: operations["createBlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v0/me/blocks/{block_id}/commands/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unblock: remove one of the caller's blocks (R22.12)
+         * @description A command, as trusted contacts are removed; there is no DELETE method (R22.12 (e)). Restores visibility both ways. A hold the block released stays released.
+         */
+        post: operations["removeBlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        BlockList: {
+            blocks: {
+                /** Format: uuid */
+                block_id: string;
+                /** @description The blocked person's display name, only when the caller could already see it: always as their requester, as their helper once approved (R19.3). Otherwise null. */
+                display_name: string | null;
+                /** Format: date-time */
+                created_at: string;
+            }[];
+        };
+        BlockCreated: {
+            /** Format: uuid */
+            block_id: string;
+        };
         ErrorBody: {
             error: {
                 code: string;
@@ -2162,7 +2220,7 @@ export interface components {
         ServiceRequestOutcome: {
             /** @enum {string} */
             answer: "YES" | "PARTLY" | "NO";
-            /** @description null when none was given, or after the requester deleted their account. */
+            /** @description null when none was given, or after the requester deleted their account. The helper also reads null while a block stands between the two, either way (R22.12). */
             thanks: string | null;
             /** Format: date-time */
             answered_at: string;
@@ -6776,6 +6834,116 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+        };
+    };
+    listMyBlocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's blocks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockList"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    createBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    service_request_id: string;
+                } | {
+                    /** Format: uuid */
+                    user_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Already blocked; no second block was written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockCreated"];
+                };
+            };
+            /** @description Blocked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockCreated"];
+                };
+            };
+            /** @description VALIDATION_FAILED: neither or both fields, or another field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Error"];
+            /** @description NOT_FOUND: no such request, nobody has accepted it, or the caller and the person shared no request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    removeBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unblocked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            /** @description NOT_FOUND: not one of the caller's blocks, or already removed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
 }
