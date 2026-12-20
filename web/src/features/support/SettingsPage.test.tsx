@@ -50,7 +50,14 @@ const save = () => userEvent.click(screen.getByRole('button', { name: 'Save chan
 
 beforeEach(() => {
   client.GET.mockReset();
-  client.GET.mockResolvedValue({ data: me });
+  client.GET.mockImplementation((path: string) =>
+    Promise.resolve({
+      data:
+        path === '/api/v0/me/helper-preferences'
+          ? { categories: [], slots: [], updated_at: null }
+          : me,
+    }),
+  );
   client.PUT.mockReset();
   client.PUT.mockResolvedValue({ data: {} });
 });
@@ -78,6 +85,12 @@ describe('Settings', () => {
     await save();
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows "How you can help" under the profile', async () => {
+    renderSettings();
+    expect(await screen.findByRole('heading', { name: 'How you can help' })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Food' })).not.toBeChecked();
   });
 
   it('starts from the current name and county', () => {
