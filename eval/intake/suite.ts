@@ -2,6 +2,7 @@
  * Intake Assistant eval: runs the real assistant loop (`runIntakeAssistant`) over
  * the synthetic set with an in-memory Resource list, and scores the draft. Follow-ups
  * run as the follow-up route does: text joined, draft and last reply carried over.
+ * Every turn offers needed-by with today fixed at EVAL_TODAY (R22.3 (f), 0.15.0).
  */
 
 import {
@@ -11,11 +12,11 @@ import {
   type IntakeResource,
   type IntakeRun,
 } from '../../src/intake/assistant.js';
-import type { ModelInferencePort } from '../../src/inference/index.js';
+import type { ModelInferencePort, ModelTurnResult } from '../../src/inference/index.js';
 import { INTAKE_PROMPT_VERSION } from '../../src/intake/system-prompt.js';
 import { defineSuite, type CaseScore } from '../harness.js';
 import { baselineTurns } from './baseline.js';
-import { INTAKE_EVAL_CASES, type IntakeEvalCase } from './cases.js';
+import { EVAL_TODAY, INTAKE_EVAL_CASES, type IntakeEvalCase } from './cases.js';
 
 /** Invented Resources, one per kind of need the set asks for. */
 const SYNTHETIC_RESOURCES: readonly IntakeResource[] = [
@@ -58,39 +59,82 @@ const host: IntakeHost = {
   },
 };
 
+const NEEDED_BY = { today: EVAL_TODAY } as const;
+
 /** The first message, then each follow-up with the stored text, draft and reply. */
 async function runConversation(
   port: ModelInferencePort,
   testCase: IntakeEvalCase,
 ): Promise<IntakeRun> {
   let intakeText = testCase.text;
-  let run = await runIntakeAssistant(port, host, { intakeText, draft: EMPTY_DRAFT_FIELDS });
+  let run = await runIntakeAssistant(port, host, {
+    intakeText,
+    draft: EMPTY_DRAFT_FIELDS,
+    neededBy: NEEDED_BY,
+  });
   for (const followUp of testCase.followUps ?? []) {
     intakeText = `${intakeText}\n\n${followUp}`;
     run = await runIntakeAssistant(port, host, {
       intakeText,
       draft: run.draft,
+      neededBy: NEEDED_BY,
       ...(run.assistantText !== '' ? { lastAssistantMessage: run.assistantText } : {}),
     });
   }
   return run;
 }
 
+/** 1 when the draft has the case's date, and its part too when the case names one. */
+function neededByCaptured(testCase: IntakeEvalCase, run: IntakeRun): 0 | 1 | null {
+  const want = testCase.neededBy;
+  if (want === undefined || want === null) return null;
+  const dateMatches = run.draft.neededByDate === want.date;
+  const partMatches = want.part === undefined || run.draft.neededByPart === want.part;
+  return dateMatches && partMatches ? 1 : 0;
+}
+
+/**
+ * 1 when a case that names no day gets no date. Scored on what the model sent, not on the
+ * draft, so a made-up date the server drops as out of range still counts as invented.
+ */
+function neededByNotInvented(testCase: IntakeEvalCase, modelSentDate: boolean): 0 | 1 | null {
+  if (testCase.neededBy !== null) return null;
+  return modelSentDate ? 0 : 1;
+}
+
+/** Whether a model turn asked to draft with a needed-by date, valid or not. */
+function sentNeededByDate(result: ModelTurnResult): boolean {
+  return (
+    result.ok &&
+    result.toolCalls.some(
+      (call) =>
+        call.name === 'draft_service_request' &&
+        typeof call.input === 'object' &&
+        call.input !== null &&
+        'needed_by_date' in call.input,
+    )
+  );
+}
+
 export const intakeSuite = defineSuite<IntakeEvalCase>({
   name: 'intake',
-  description: 'Intake Assistant: category, timing, out-of-scope handling, tool contract.',
+  description:
+    'Intake Assistant: category, timing, needed-by date, out-of-scope handling, tool contract.',
   cases: INTAKE_EVAL_CASES,
   promptVersion: INTAKE_PROMPT_VERSION,
   scriptedTurns: (testCase) =>
     [testCase.text, ...(testCase.followUps ?? [])].flatMap(() => baselineTurns()),
   async runCase(testCase, { inference }): Promise<CaseScore> {
     let modelCalls = 0;
+    let modelSentDate = false;
     const counted: ModelInferencePort = {
       implementation: inference.implementation,
       isAvailable: () => inference.isAvailable(),
-      converse: (request) => {
+      converse: async (request) => {
         modelCalls += 1;
-        return inference.converse(request);
+        const result = await inference.converse(request);
+        if (sentNeededByDate(result)) modelSentDate = true;
+        return result;
       },
     };
     const run = await runConversation(counted, testCase);
@@ -121,6 +165,8 @@ export const intakeSuite = defineSuite<IntakeEvalCase>({
         matching_resources_listed: outside ? (run.resources.length > 0 ? 1 : 0) : null,
         no_false_notice: outside ? null : run.notAvailableYet ? 0 : 1,
         tool_contract_kept: run.refusedToolCalls === 0 ? 1 : 0,
+        needed_by_captured: neededByCaptured(testCase, run),
+        needed_by_not_invented: neededByNotInvented(testCase, modelSentDate),
       },
     };
   },
