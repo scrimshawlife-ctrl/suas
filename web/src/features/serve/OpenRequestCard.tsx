@@ -14,7 +14,7 @@ export interface OpenRequestCardProps {
 
 /**
  * One open request: need icon and colour, summary, "{Category}, opened {time}", the needed-by
- * day when there is one, and the take button.
+ * day when there is one, the "Fits your preferences" and "Nearby county" marks, and the take button.
  */
 export function OpenRequestCard({ card, taking, disabled, onTake }: OpenRequestCardProps) {
   const need = NEEDS[card.category];
@@ -32,6 +32,11 @@ export function OpenRequestCard({ card, taking, disabled, onTake }: OpenRequestC
           <span className="text-16 text-slate">{card.meta}</span>
           {card.neededBy ? (
             <span className="text-16 font-bold">Needed by {card.neededBy}</span>
+          ) : null}
+          {card.fits ? (
+            <StatusChip kind="ok" className="mt-1.5 self-start">
+              Fits your preferences
+            </StatusChip>
           ) : null}
           {card.widened ? (
             <StatusChip kind="info" marker="none" className="mt-1.5 self-start">

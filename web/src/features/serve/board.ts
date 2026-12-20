@@ -61,6 +61,8 @@ export interface OpenRequestCardModel {
   widened: boolean;
   /** "Thu 24 Dec, morning" when the requester gave a needed-by day (R22.5). */
   neededBy: string | null;
+  /** True when the request fits this helper's own preferences (R22.8, "Fits your preferences"). */
+  fits: boolean;
 }
 
 /**
@@ -82,13 +84,22 @@ export function toOpenCard(
     meta: `${NEEDS[item.category].label}, opened ${relativeTime(item.created_at, now)}`,
     widened: item.widened === true && !!viewerCounty && item.county !== viewerCounty,
     neededBy: neededByText(item.needed_by_date, item.needed_by_part),
+    fits: item.fits_preferences === true,
   };
 }
 
-/** "Santa Clara County, newest first", with bordering counties named only when shown. */
-export function boardSubtitle(county: County | null | undefined, anyWidened: boolean): string {
+/**
+ * "Santa Clara County, soonest needed first", the open list's order (R22.8): requests that fit
+ * the helper lead when any card fits. Bordering counties are named only when shown.
+ */
+export function boardSubtitle(
+  county: County | null | undefined,
+  anyWidened: boolean,
+  anyFits: boolean,
+): string {
   const place = county ? `${countyName(county)} County` : 'Your county';
-  return anyWidened ? `${place} and bordering counties, newest first` : `${place}, newest first`;
+  const where = anyWidened ? `${place} and bordering counties` : place;
+  return `${where}, ${anyFits ? 'requests that fit you first' : 'soonest needed first'}`;
 }
 
 /** Statuses after which a request no longer needs its helper (src/coordination/request-transitions.ts). */
