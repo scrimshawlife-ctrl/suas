@@ -977,7 +977,7 @@ describe('0017 request holder backfill', () => {
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
       expect(result.appliedNow).toEqual([
-        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
       ]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
@@ -1110,7 +1110,7 @@ describe('0020 request expiry and release', () => {
       );
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
+      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const setting = await pool.query<{ value: unknown }>(
@@ -1196,7 +1196,7 @@ describe('0021 resource contacts and area', () => {
       const draftNoContact = await draft(null, null);
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
+      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const read = async (table: string, key: string, id: string) => {
@@ -1466,7 +1466,7 @@ describe('0028 helper approval, no backfill (option C)', () => {
     await insert(ids.UNHELD, 'SUBMITTED', null, null);
 
     const result = await runMigrations(pool, { mode: 'apply', provenance });
-    expect(result.appliedNow).toEqual([28, 29, 30, 31]);
+    expect(result.appliedNow).toEqual([28, 29, 30, 31, 32]);
     return ids;
   }
 
@@ -1714,7 +1714,7 @@ describe('0030 draft model fields and suas_safe_date', () => {
 describe('0031 helper preferences', () => {
   it('keeps one row per person, limited to the four categories and the six slots', async () => {
     await runMigrations(pool, { mode: 'apply', provenance });
-    expect(await readSchemaVersion(pool)).toBe(31);
+    expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
     const tenantId = randomUUID();
     const userId = randomUUID();
     await pool.query(`INSERT INTO users (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`, [
@@ -1744,6 +1744,58 @@ describe('0031 helper preferences', () => {
     );
     expect(row.rows).toEqual([
       { categories: ['FOOD'], slots: ['WEEKDAY_EVENING', 'WEEKEND_MORNING'], stamped: true },
+    ]);
+  });
+});
+
+describe('0032 request outcomes', () => {
+  it('keeps a thank-you only with YES or PARTLY, 1 to 280 characters', async () => {
+    await runMigrations(pool, { mode: 'apply', provenance });
+    expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
+    const tenantId = randomUUID();
+    const [requester, helper, caseId, requestId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    for (const userId of [requester, helper]) {
+      await pool.query(`INSERT INTO users (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`, [
+        userId,
+        tenantId,
+      ]);
+    }
+    await pool.query(
+      `INSERT INTO support_cases (case_id, tenant_id, veteran_user_id) VALUES ($1, $2, $3)`,
+      [caseId, tenantId, requester],
+    );
+    await pool.query(
+      `INSERT INTO service_requests
+         (service_request_id, tenant_id, case_id, category, status, created_by)
+       VALUES ($1, $2, $3, 'FOOD', 'FULFILLED', $4)`,
+      [requestId, tenantId, caseId, requester],
+    );
+    const answer = (value: string, thanks: string | null) =>
+      pool.query(
+        `INSERT INTO request_outcomes
+           (outcome_id, tenant_id, service_request_id, answer, thanks, answered_by, helper_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [randomUUID(), tenantId, requestId, value, thanks, requester, helper],
+      );
+    await expect(answer('NO', 'thanks')).rejects.toThrow(/request_outcomes_thanks_check/);
+    await expect(answer('YES', '')).rejects.toThrow(/request_outcomes_thanks_check/);
+    await expect(answer('YES', 'x'.repeat(281))).rejects.toThrow(/request_outcomes_thanks_check/);
+    await expect(answer('MAYBE', null)).rejects.toThrow(/request_outcomes_answer_check/);
+    await answer('NO', null);
+    await answer('PARTLY', 'x'.repeat(280));
+    const rows = await pool.query(
+      `SELECT answer, char_length(thanks) AS length FROM request_outcomes
+        WHERE service_request_id = $1 ORDER BY answer`,
+      [requestId],
+    );
+    expect(rows.rows).toEqual([
+      { answer: 'NO', length: null },
+      { answer: 'PARTLY', length: 280 },
     ]);
   });
 });
