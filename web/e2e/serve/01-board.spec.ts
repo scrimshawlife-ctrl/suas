@@ -34,7 +34,7 @@ test('a new helper in a county with no requests sees an empty board, zero counts
   await expect(page).toHaveTitle('Serve · SUAS');
   await expect(page.getByRole('heading', { level: 1, name: 'Ready to serve, Ana.' })).toBeVisible();
   await expect(openList(page)).toContainText('No open requests right now.');
-  await expect(page.getByText('Stanislaus County, newest first')).toBeVisible();
+  await expect(page.getByText('Stanislaus County, soonest needed first')).toBeVisible();
   await expect(summaryValue(page, "You're helping now")).toHaveText('0');
   await expect(summaryValue(page, 'Closed in the last 30 days')).toHaveText('0');
   await expect(page.getByRole('region', { name: "You're helping" })).toContainText(
