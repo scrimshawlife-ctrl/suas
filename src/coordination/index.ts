@@ -73,6 +73,15 @@ export {
   type RecordContactResult,
 } from './contact.js';
 export {
+  HELPER_SLOTS,
+  helperPreferencesInput,
+  readHelperPreferences,
+  replaceHelperPreferences,
+  type HelperPreferences,
+  type HelperPreferencesInput,
+  type HelperSlot,
+} from './helper-preferences.js';
+export {
   assertNeededBy,
   NEEDED_BY_HORIZON_DAYS,
   NEEDED_BY_PARTS,

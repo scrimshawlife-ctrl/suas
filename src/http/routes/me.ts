@@ -1,6 +1,6 @@
 /**
- * Commands on the signed-in user's own account, under `/me` (R21.4, SUAS-specs 0.14.0; API.md
- * Round 21). Open to any signed-in person in every environment.
+ * The signed-in user's own account, under `/me`: deletion (R21.4, SUAS-specs 0.14.0; API.md
+ * Round 21) and helper preferences (Round 22 F2). Open to any signed-in person in every environment.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -10,6 +10,12 @@ import { authenticate } from '../authenticate.js';
 import { readIdempotencyKey } from '../idempotency-header.js';
 import { commandScope, fingerprintRequest } from '../../idempotency/fingerprint.js';
 import { runIdempotentCommand } from '../../idempotency/run.js';
+import {
+  helperPreferencesInput,
+  readHelperPreferences,
+  replaceHelperPreferences,
+  type HelperPreferences,
+} from '../../coordination/index.js';
 import { assertRecentSignInForDeletion, deleteAccount } from '../../privacy/index.js';
 import { API_PREFIX } from '../../release/pins.js';
 
@@ -21,7 +27,34 @@ const USER_DELETION_PAYLOAD = {
   automatic_event_purge: false,
 } as const;
 
+function publicHelperPreferences(preferences: HelperPreferences) {
+  return {
+    categories: preferences.categories,
+    slots: preferences.slots,
+    updated_at: preferences.updatedAt?.toISOString() ?? null,
+  };
+}
+
 export function registerMeRoutes(app: FastifyInstance, deps: RouteContext): void {
+  /**
+   * The caller's own helper preferences, and only theirs: the route takes no user id. Helping
+   * needs no ID check, so neither does this. A PUT replaces the whole set.
+   */
+  app.get(`${API_PREFIX}/me/helper-preferences`, async (request) => {
+    const context = await authenticate(deps.pool, deps.sessionSecret, request);
+    return publicHelperPreferences(
+      await readHelperPreferences(deps.pool, context.tenantId, context.userId),
+    );
+  });
+
+  app.put(`${API_PREFIX}/me/helper-preferences`, async (request) => {
+    const context = await authenticate(deps.pool, deps.sessionSecret, request);
+    const body = helperPreferencesInput.parse(request.body);
+    return publicHelperPreferences(
+      await replaceHelperPreferences(deps.pool, context.tenantId, context.userId, body),
+    );
+  });
+
   /**
    * Delete the caller's own account (R21.4): one `DELETION_REQUEST` Audit Event and the scrub
    * commit together, and every session ends, this one included. A repeat changes nothing.
