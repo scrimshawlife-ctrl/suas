@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/errors';
-import { requestErrorMessage } from './errors';
+import { requestErrorMessage, requestFieldErrors } from './errors';
 
 // G3, G4: each status gets its own sentence; only a dropped connection or a timeout asks
 // the person to check their connection.
@@ -28,5 +28,17 @@ describe('requestErrorMessage', () => {
     [new ApiError(410, 'GONE', 'x'), 'That did not go through. Try again.'],
   ])('words %s by its status', (error, message) => {
     expect(requestErrorMessage(error)).toBe(message);
+  });
+});
+
+describe('requestFieldErrors', () => {
+  it('marks the needed-by date or part for their 422 codes', () => {
+    expect(requestFieldErrors(new ApiError(422, 'NEEDED_BY_OUT_OF_RANGE', 'x'))).toEqual({
+      neededByDate: 'Choose a day from today to 14 days from now.',
+    });
+    expect(requestFieldErrors(new ApiError(422, 'NEEDED_BY_INCOMPLETE', 'x'))).toEqual({
+      neededByPart: 'Choose a time of day.',
+    });
+    expect(requestFieldErrors(new ApiError(422, 'VALIDATION_FAILED', 'x'))).toBeUndefined();
   });
 });

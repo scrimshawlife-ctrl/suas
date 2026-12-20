@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useUpdateDraft, type DraftEdit, type IntakeDraft } from './api';
-import { destinationAllowed, isCategory, mergeFields, type RequestFields } from './request-fields';
+import {
+  destinationAllowed,
+  isCategory,
+  mergeFields,
+  neededByEdit,
+  type RequestFields,
+} from './request-fields';
 
 export function fieldsFromDraft(draft: IntakeDraft | null): RequestFields {
   return {
@@ -9,12 +15,14 @@ export function fieldsFromDraft(draft: IntakeDraft | null): RequestFields {
     timing: draft?.timing ?? '',
     meetingPlace: draft?.meeting_place ?? '',
     destination: draft?.destination ?? '',
+    neededByDate: draft?.needed_by_date ?? '',
+    neededByPart: draft?.needed_by_part ?? '',
   };
 }
 
 /** The fields that differ from the saved draft, in the shape PATCH takes. Empty means clear. */
 export function draftEdit(fields: RequestFields, saved: IntakeDraft): DraftEdit {
-  const edit: DraftEdit = {};
+  const edit: DraftEdit = neededByEdit(fields, saved);
   if (fields.category !== '' && fields.category !== saved.category) edit.category = fields.category;
   const summary = fields.summary.trim();
   if (summary !== '' && summary !== saved.summary) edit.summary = summary;

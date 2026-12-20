@@ -44,9 +44,10 @@ export default function PrivacyPage() {
             record that you did, and when.
           </li>
           <li>
-            <strong>Requests.</strong> What you ask for: the category, a short summary, timing, a
-            meeting place and a destination if the request needs one. If you use the intake
-            assistant, we keep the draft it helps you build.
+            <strong>Requests.</strong> What you ask for: the category, a short summary, timing, the
+            day you need help by and the time of day, a meeting place and a destination if the
+            request needs one. If you use the intake assistant, we keep the draft it helps you build
+            and what it last suggested.
           </li>
           <li>
             <strong>Chat messages</strong> between a Veteran and their helper on a request.
@@ -142,9 +143,10 @@ export default function PrivacyPage() {
       <LegalSection heading="Who can see what">
         <LegalList>
           <li>
-            <strong>Other signed-in users in your county</strong> see the category, county and short
-            summary of an open request. After 30 minutes, users in bordering counties see it too.
-            They do not see your name, meeting place or destination.
+            <strong>Other signed-in users in your county</strong> see an open request&rsquo;s
+            category, county, short summary, and the day and time of day you need help by. After 30
+            minutes, users in bordering counties see it too. They do not see your name, meeting
+            place or destination.
           </li>
           <li>
             <strong>A helper who accepts your request</strong> also sees its timing.

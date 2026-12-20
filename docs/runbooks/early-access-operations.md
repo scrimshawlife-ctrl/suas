@@ -202,6 +202,28 @@ hand: that is drift the stack does not know about.
    (its `Errors` metric is 0).
 4. Write an operations record (`secrets-endpoint-outage`): start, end, symptoms seen, recovery path.
 
+## 7. Needed-by extraction: turn it on only after the eval gate (R22.3 (f))
+
+The Intake Assistant proposes a needed-by date only with `SUAS_INTAKE_NEEDED_BY_EXTRACTION=enabled`. It stays
+off (the default) until a recorded Bedrock run of the intake eval meets the gate, which R22.3 fixed before the run.
+
+1. **Run the eval against Bedrock** (Qwen3 32B, `qwen.qwen3-32b-v1:0`, us-east-2), from a checkout of the deployed
+   commit with the operator's credentials:
+   `SUAS_ENV=STAGING SUAS_MODEL_INFERENCE_MODE=bedrock npm run eval -- --suite intake --json`.
+2. **Read the gate.** `needed_by_captured` must be at least 0.85 on the dated cases and `needed_by_not_invented`
+   exactly 1.0 on the undated cases. Note the prompt version the report prints.
+3. **Record the result either way** in SUAS-specs under `docs/implementation/`, one dated file: both metrics, the
+   failing case ids, the prompt version, the model id and the commit. A missed gate keeps the setting off, and
+   people pick the date by hand.
+4. **Turn it on (gate met only).** Redeploy the backend per [`deployment-rollback.md`](deployment-rollback.md)
+   with the stack's existing context plus `-c intakeNeededBy=true` (it needs `modelInference=bedrock`; synth
+   refuses it otherwise). No IAM change: it uses the relay and purpose intake already uses.
+5. **Verify.** The API function has `SUAS_INTAKE_NEEDED_BY_EXTRACTION=enabled` (read that one variable:
+   `aws lambda get-function-configuration --function-name <ApiFunction> --query "Environment.Variables.SUAS_INTAKE_NEEDED_BY_EXTRACTION"`),
+   and `GET https://<ApiUrl>/api/v0/health` answers `status` `ok`.
+6. **Turn it off** by redeploying without `-c intakeNeededBy=true`. Drafts and requests keep any needed-by already
+   set; people pick the date by hand from then on.
+
 ## Tests that back this runbook
 
 - `infra/test/early-access-operations.test.ts`: the redeploy without `vaProduction`; the endpoint on the
@@ -212,3 +234,5 @@ hand: that is drift the stack does not know about.
   container keeps its secrets.
 - `tests/integration/app-role.test.ts`: `suas_app`'s privileges equal the R21.12 (d) set; migrations hold no
   privilege statements.
+- `infra/test/chat-assist.test.ts` ("intake needed-by extraction"): `intakeNeededBy=true` sets the variable on the
+  API only and is refused without `modelInference=bedrock`.

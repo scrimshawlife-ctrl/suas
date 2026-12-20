@@ -5,7 +5,7 @@ import { Button } from '../../components/Button';
 import { useFocusFirstInvalid } from '../../lib/focus-invalid';
 import { useSingleFlight } from '../../lib/single-flight';
 import { useEditRequest } from './api';
-import { requestErrorMessage } from './errors';
+import { requestErrorMessage, requestFieldErrors } from './errors';
 import { InlineError } from './InlineError';
 import { RequestFieldsForm } from './RequestFieldsForm';
 import {
@@ -15,8 +15,6 @@ import {
   validateRequestFields,
   type FieldErrors,
 } from './request-fields';
-
-const MEETING_PLACE_REJECTED = /meeting[_ ]place/i;
 
 /** The 409s an edit gets when the request moved on (accepted, closed) after the form loaded. */
 const MOVED_ON: Readonly<Record<string, string>> = {
@@ -53,7 +51,7 @@ export function EditRequestForm({ request, onDone }: EditRequestFormProps) {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const found = validateRequestFields(fields);
+    const found = validateRequestFields(fields, { sent: request });
     setErrors(found);
     setAttempt((count) => count + 1);
     if (Object.keys(found).length > 0) return;
@@ -70,13 +68,8 @@ export function EditRequestForm({ request, onDone }: EditRequestFormProps) {
       edit.mutateAsync(body, {
         onSuccess: () => onDone(),
         onError: (error) => {
-          if (
-            isApiError(error) &&
-            error.status === 422 &&
-            MEETING_PLACE_REJECTED.test(error.message)
-          ) {
-            setErrors({ meetingPlace: 'Tell us where the helper should meet you.' });
-          }
+          const marked = requestFieldErrors(error);
+          if (marked) setErrors(marked);
         },
       }),
     );

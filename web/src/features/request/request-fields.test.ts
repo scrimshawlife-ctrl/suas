@@ -8,6 +8,7 @@ import {
   fieldsFromDetail,
   meetingPlaceRequired,
   mergeFields,
+  neededByWindow,
   requestEdit,
   toFormBody,
   validateRequestFields,
@@ -20,6 +21,8 @@ const base: RequestFields = {
   timing: '',
   meetingPlace: '',
   destination: '',
+  neededByDate: '',
+  neededByPart: '',
 };
 
 describe('meeting place per category', () => {
@@ -197,6 +200,99 @@ describe('requestEdit', () => {
       summary: 'A ride at 9',
       timing: null,
       destination: null,
+    });
+  });
+});
+
+describe('needed-by', () => {
+  // 07:30Z on the 21st is still the 20th in Pacific time, so today is 2026-12-20.
+  const now = new Date('2026-12-21T07:30:00Z');
+  const peer: RequestFields = { ...base, category: 'PEER_SUPPORT' };
+
+  it('runs from the Pacific today to 14 days on', () => {
+    expect(neededByWindow(now)).toEqual({ min: '2026-12-20', max: '2027-01-03' });
+  });
+
+  it('asks for a time of day when a date has none', () => {
+    const errors = validateRequestFields({ ...peer, neededByDate: '2026-12-22' }, { now });
+    expect(errors).toEqual({ neededByPart: 'Choose a time of day.' });
+  });
+
+  it('refuses a date before today or past 14 days, and takes both ends', () => {
+    const range = 'Choose a day from today to 14 days from now.';
+    const at = (neededByDate: string) =>
+      validateRequestFields({ ...peer, neededByDate, neededByPart: 'MORNING' }, { now });
+    expect(at('2027-01-04').neededByDate).toBe(range);
+    expect(at('2026-12-19').neededByDate).toBe(range);
+    expect(at('2026-12-20')).toEqual({});
+    expect(at('2027-01-03')).toEqual({});
+  });
+
+  it('defaults the part to any time when a date is chosen, and clears it with the date', () => {
+    const dated = mergeFields(base, { neededByDate: '2026-12-22' });
+    expect(dated.neededByPart).toBe('ANY_TIME');
+    const evening = mergeFields(dated, { neededByPart: 'EVENING' });
+    expect(mergeFields(evening, { neededByDate: '2026-12-23' }).neededByPart).toBe('EVENING');
+    expect(mergeFields(evening, { neededByDate: '' }).neededByPart).toBe('');
+  });
+
+  it('is left out of the form body when there is no date', () => {
+    expect(toFormBody({ ...peer, neededByPart: 'MORNING' })).toEqual({
+      category: 'PEER_SUPPORT',
+      summary: 'Groceries for the week',
+    });
+    expect(
+      toFormBody({ ...peer, neededByDate: '2026-12-22', neededByPart: 'MORNING' }),
+    ).toMatchObject({ needed_by_date: '2026-12-22', needed_by_part: 'MORNING' });
+  });
+
+  describe('in an edit', () => {
+    const sent = {
+      service_request_id: 'r1',
+      case_id: 'c1',
+      category: 'PEER_SUPPORT',
+      status: 'MATCHING',
+      summary: 'Someone to talk to',
+      timing: null,
+      meeting_place: null,
+      destination: null,
+      needed_by_date: '2026-12-22',
+      needed_by_part: 'MORNING',
+    } as ServiceRequestDetail;
+
+    it('reads both from the request', () => {
+      expect(fieldsFromDetail(sent)).toMatchObject({
+        neededByDate: '2026-12-22',
+        neededByPart: 'MORNING',
+      });
+    });
+
+    it('sends nothing when it is unchanged', () => {
+      expect(requestEdit(fieldsFromDetail(sent), sent)).toEqual({});
+    });
+
+    it('sends both as null when the date is cleared', () => {
+      const fields = mergeFields(fieldsFromDetail(sent), { neededByDate: '' });
+      expect(requestEdit(fields, sent)).toEqual({ needed_by_date: null, needed_by_part: null });
+    });
+
+    it('sends both values when either changed', () => {
+      const fields = fieldsFromDetail(sent);
+      expect(requestEdit({ ...fields, neededByPart: 'EVENING' }, sent)).toEqual({
+        needed_by_date: '2026-12-22',
+        needed_by_part: 'EVENING',
+      });
+      expect(requestEdit({ ...fields, neededByDate: '2026-12-24' }, sent)).toEqual({
+        needed_by_date: '2026-12-24',
+        needed_by_part: 'MORNING',
+      });
+    });
+
+    it('does not check the range of a stored day that is left as it was', () => {
+      const later = new Date('2026-12-24T20:00:00Z');
+      expect(validateRequestFields(fieldsFromDetail(sent), { now: later, sent })).toEqual({});
+      const moved = { ...fieldsFromDetail(sent), neededByPart: 'EVENING' as const };
+      expect(validateRequestFields(moved, { now: later, sent }).neededByDate).toBeDefined();
     });
   });
 });
