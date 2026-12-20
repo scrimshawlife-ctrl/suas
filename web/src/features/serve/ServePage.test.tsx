@@ -113,7 +113,7 @@ describe('Serve board', () => {
     expect(
       await screen.findByRole('heading', { name: 'Ready to serve, Dee.' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Santa Clara County, newest first')).toBeInTheDocument();
+    expect(screen.getByText('Santa Clara County, soonest needed first')).toBeInTheDocument();
   });
 
   it('summarises from the server counts, and falls back to the list when they are absent', async () => {

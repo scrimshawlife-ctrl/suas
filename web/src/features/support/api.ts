@@ -8,6 +8,7 @@ import { refreshAfterWrite } from '../../api/refresh-after-write';
 import { requireData } from '../../api/require-data';
 import type { Schemas } from '../../api/types';
 import { NOTIFICATION_REFRESH_MS } from '../../app/poll-intervals';
+import type { HelperPreferences, HelperPreferencesBody } from './helper-preferences';
 
 export type CatalogResource = Schemas['CatalogResource'];
 export type CheckInWithQuestions = Schemas['CheckInWithQuestions'];
@@ -26,6 +27,8 @@ export const supportKeys = {
   trustedContacts: resourceKeys('trusted-contacts'),
   invitations: resourceKeys('trusted-contact-invitations'),
   publishedTemplates: resourceKeys('published-consent-templates'),
+  /** The caller's own helper preferences: one record, no list. */
+  helperPreferences: ['helper-preferences'] as const,
 };
 
 const PAGE_SIZE = 10;
@@ -323,5 +326,34 @@ export function useNotifications() {
       },
     }),
     refetchInterval: NOTIFICATION_REFRESH_MS,
+  });
+}
+
+/** GET /me/helper-preferences: the caller's own choices; empty lists when none are saved. */
+export function useHelperPreferences() {
+  return useSignedInQuery({
+    queryKey: supportKeys.helperPreferences,
+    queryFn: async () => {
+      const { data } = await api.GET('/api/v0/me/helper-preferences');
+      return requireData(data, 'helper preferences');
+    },
+  });
+}
+
+/**
+ * PUT /me/helper-preferences replaces the whole set; two empty lists delete it. The open list
+ * is ordered and marked by these choices, so it is read again.
+ */
+export function useSaveHelperPreferences() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: HelperPreferencesBody) => {
+      const { data } = await api.PUT('/api/v0/me/helper-preferences', { body });
+      return requireData(data, 'helper preferences');
+    },
+    onSuccess: (saved: HelperPreferences) => {
+      queryClient.setQueryData(supportKeys.helperPreferences, saved);
+      return refreshAfterWrite(queryClient, queryKeys.serviceRequests.list({ ownership: 'open' }));
+    },
   });
 }
