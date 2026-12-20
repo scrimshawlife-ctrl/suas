@@ -224,6 +224,80 @@ off (the default) until a recorded Bedrock run of the intake eval meets the gate
 6. **Turn it off** by redeploying without `-c intakeNeededBy=true`. Drafts and requests keep any needed-by already
    set; people pick the date by hand from then on.
 
+## 8. Reports and suspensions: read and act on them (R22.14, released in SUAS-specs 0.18.0)
+
+People report the other party of a request from the app (`POST /api/v0/reports`, R22.13). SUAS has no review team
+during early access, and the report screen says so: the people who run the service read reports and may suspend an
+account. A person decides every outcome: nothing acts on a report by itself, no model reads or sorts reports, and
+nobody is promised a reply. These five actions of the migrate function (the same path as `retire-staging-fixtures`)
+are not a SUAS admin surface: they add no admin route or page, and the admin surface stays off on early access
+(R21.5). Each one needs `operator`, your name (1 to 64 letters, digits, `.`, `_` or `-`; anything else is refused before any write),
+and writes an Audit Event with the actor id `operator:<your name>` (actor type `SYSTEM`) and your name as `operator`
+in its payload; the prefix keeps a name from passing for a user or a job. A repeat of a write changes nothing.
+
+**Who ran it is self-declared.** The function cannot verify who invoked it: there is no CloudTrail trail on early
+access (an accepted risk, R21.9), so the invoking identity is not recorded anywhere, and the `operator` name is only
+what the invoker typed. Only people with invoke rights on the migrate function can run these actions at all; keep that
+list to the people who run the service, and use your own name every time.
+
+`<MigrateFunction>` is the migrate function's name (the `MigrateFunctionName` output, or the stack resource whose
+logical id starts `MigrateFunction`). Each command writes its answer to `out.json`; read it, then delete it, because
+`moderation-show` holds a note and a copied chat message.
+
+1. **List open reports**, newest first (ids, reason, time; `limit` 1 to 200, default 50). Each listed report gets a
+   `USER_REPORT_LISTED` Audit Event.
+
+   ```sh
+   aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \
+     --payload '{"action":"moderation-list","operator":"<your name>","limit":50}' out.json
+   ```
+
+2. **Read one report**: the reporter's note, the copied message (or `null`), the reporter's and the reported person's
+   user ids, the cited message's sender (always the reported person), and the request id. Nothing else of the chat is
+   readable, here or anywhere: the copied message is the one part of a chat an operator may read (DISPATCH §14.10 as
+   amended by R22.14 (a)). A `USER_REPORT_VIEWED` Audit Event records the
+   read. After the reporter deletes their account, the note, the copy and the reporter id read `null`.
+
+   ```sh
+   aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \
+     --payload '{"action":"moderation-show","operator":"<your name>","report_id":"<report id>"}' out.json
+   ```
+
+3. **Decide.** A person decides every outcome. Record the decision (date, report id, the `tenant:user` ids, the
+   action taken; no note text, names or addresses) in an operations record.
+4. **Dismiss** a report that needs no action. It leaves the list; `"changed":false` means it was already dismissed.
+
+   ```sh
+   aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \
+     --payload '{"action":"moderation-dismiss","operator":"<your name>","report_id":"<report id>"}' out.json
+   ```
+
+5. **Suspend** an account. Only a live `ACTIVE` account is suspended; any other (`INVITED`, `REVOKED`, deleted or
+   already `SUSPENDED`) answers `"changed":false` with its `status`, and nothing is written. It becomes `SUSPENDED`
+   through the existing account status, every one of its sessions is revoked at once, and every live hold it has as a helper (`ACCEPTED` or `IN_PROGRESS`) ends as a System release,
+   the way a block ends one (R22.12 (b)); each requester gets the ordinary release notice, which does not say why. A
+   request at `FULFILLED` or later keeps its state. The answer lists `released_service_request_ids` and
+   `notice_failures` (a failed notice is not retried: tell that requester another way). The suspension does not
+   dismiss the report: dismiss it once the decision is recorded.
+
+   ```sh
+   aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \
+     --payload '{"action":"moderation-suspend","operator":"<your name>","user_id":"<user id>"}' out.json
+   ```
+
+6. **Unsuspend** restores the account to `ACTIVE`, only when this action suspended it (its latest suspend or unsuspend
+   Audit Event is `USER_SUSPENDED`); an account set `SUSPENDED` any other way answers `"changed":false`. Old sessions
+   stay revoked, so the person signs in again. Holds the suspension released stay released.
+
+   ```sh
+   aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \
+     --payload '{"action":"moderation-unsuspend","operator":"<your name>","user_id":"<user id>"}' out.json
+   ```
+
+An unknown id, a malformed id or a schema this build cannot operate against fails the invocation before any write.
+On LOCAL the same actions run as `npm run moderation -- --operator <your name>` followed by `list [limit]`,
+`show <report_id>`, `dismiss <report_id>`, `suspend <user_id>` or `unsuspend <user_id>`.
+
 ## Tests that back this runbook
 
 - `infra/test/early-access-operations.test.ts`: the redeploy without `vaProduction`; the endpoint on the
@@ -236,3 +310,8 @@ off (the default) until a recorded Bedrock run of the intake eval meets the gate
   privilege statements.
 - `infra/test/chat-assist.test.ts` ("intake needed-by extraction"): `intakeNeededBy=true` sets the variable on the
   API only and is refused without `modelInference=bedrock`.
+- `tests/integration/moderation-operator.test.ts`: the five moderation actions, each refused without a valid
+  `operator`, audited with it and safe to repeat; an accept waiting on a suspension fails;
+  `moderation-show` returns the note and copied message and nothing else of the chat; a suspension releases the
+  helper's holds and revokes their sessions, applies only to an `ACTIVE` account, and is undone only when this flow
+  made it.

@@ -219,6 +219,11 @@ export async function buildPilotExport(
     // Round 22 F3: the person's own outcome answers, with their thank-you text.
     request_outcomes:
       'SELECT outcome_id, tenant_id, service_request_id, answer, thanks, answered_at FROM request_outcomes WHERE tenant_id=$1 AND answered_by=$2',
+    // R22.12 (g): the blocks a person made, never a block against them.
+    user_blocks:
+      'SELECT block_id, tenant_id, blocker_user_id, blocked_user_id, created_at FROM user_blocks WHERE tenant_id=$1 AND blocker_user_id=$2',
+    // R22.13 (j): the reports a person filed, never a report about them.
+    user_reports: 'SELECT * FROM user_reports WHERE tenant_id=$1 AND reporter_user_id=$2',
   })) {
     datasets[name] = (
       await pool.query<Record<string, unknown>>(sql, [input.tenantId, input.subjectUserId])

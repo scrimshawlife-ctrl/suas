@@ -14,7 +14,9 @@ import {
   takePage,
   timestampText,
 } from '../db/cursor.js';
+import { ResourceNotVisibleError } from '../authz/index.js';
 import type { Queryable } from '../db/index.js';
+import { blockSql } from '../moderation/block-sql.js';
 import { ChatClosedError } from './access.js';
 
 export const MAX_MESSAGE_LENGTH = 2000;
@@ -48,10 +50,11 @@ function toMessage(row: MessageRow, serviceRequestId: string): ChatMessage {
 }
 
 /**
- * Stores a message on a live thread; a thread closed by a release or cancel refuses it.
- * Call inside the send's transaction: FOR SHARE waits for an uncommitted close and then
- * rechecks the committed row, so a send cannot land beside a cancel (R19.1). Sends still
- * run side by side, since share locks do not block each other.
+ * Stores a message on a live thread; a thread closed by a release or cancel refuses it, and a
+ * block between its two people (R22.12 (b)) answers 404. Call inside the send's transaction:
+ * FOR SHARE waits for an uncommitted close or block, which locks the thread, and the block check
+ * that follows reads after it, so a send cannot land beside a cancel or after a block. Sends
+ * still run side by side, since share locks do not block each other.
  */
 export async function insertChatMessage(
   db: Queryable,
@@ -62,13 +65,23 @@ export async function insertChatMessage(
     readonly body: string;
   },
 ): Promise<string> {
-  const live = await db.query(
-    `SELECT 1 FROM chat_threads
-      WHERE tenant_id = $1 AND chat_thread_id = $2 AND released_at IS NULL
+  const thread = await db.query<{ released: boolean }>(
+    `SELECT released_at IS NOT NULL AS released FROM chat_threads
+      WHERE tenant_id = $1 AND chat_thread_id = $2
       FOR SHARE`,
     [input.tenantId, input.chatThreadId],
   );
-  if ((live.rowCount ?? 0) === 0) throw new ChatClosedError();
+  const row = thread.rows[0];
+  if (row === undefined) throw new ChatClosedError();
+  // A separate statement, so it sees a block committed while the lock above waited.
+  const blocked = await db.query(
+    `SELECT 1 FROM chat_threads t
+      WHERE t.tenant_id = $1 AND t.chat_thread_id = $2
+        AND ${blockSql('t.requester_user_id', 't.accepted_by_user_id')}`,
+    [input.tenantId, input.chatThreadId],
+  );
+  if ((blocked.rowCount ?? 0) > 0) throw new ResourceNotVisibleError();
+  if (row.released) throw new ChatClosedError();
 
   const chatMessageId = randomUUID();
   await db.query(

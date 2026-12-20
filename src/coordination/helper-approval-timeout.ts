@@ -11,13 +11,16 @@
 
 import type { Pool } from 'pg';
 import { withTransaction } from '../db/transaction.js';
-import { HELPER_APPROVAL_EXPIRED_REASON, notifyHelper } from './request-notices.js';
+import {
+  HELPER_APPROVAL_EXPIRED_REASON,
+  HELPER_APPROVAL_TIMEOUT_ACTOR_ID,
+  notifyHelper,
+} from './request-notices.js';
 import { executeServiceRequestCommandInTx } from './requests.js';
 
 /** How long the requester has to approve the person who accepted (owner's answer 3d). */
 export const HELPER_APPROVAL_TIMEOUT_HOURS = 24;
 const DEFAULT_BATCH_SIZE = 200;
-const ACTOR_ID = 'helper-approval-timeout-job';
 /** Stored as the request's status_reason; fixed so no free text is kept. */
 const TIMEOUT_REASON = 'Not approved within 24 hours';
 
@@ -73,7 +76,7 @@ async function releaseOne(
       tenantId: candidate.tenant_id,
       serviceRequestId: candidate.service_request_id,
       command: 'RELEASE',
-      actorId: ACTOR_ID,
+      actorId: HELPER_APPROVAL_TIMEOUT_ACTOR_ID,
       actorType: 'SYSTEM',
       expectedStatus: 'ACCEPTED',
       reason: TIMEOUT_REASON,

@@ -25,6 +25,11 @@ export const OUTCOME_DISPUTED_REASON = 'service_request_disputed';
 export const OUTCOME_THANKED_REASON = 'service_request_thanked';
 /** The request has waited 24 hours as FULFILLED with no answer (one per fulfil). */
 export const OUTCOME_PENDING_REASON = 'service_request_outcome_pending';
+/**
+ * The approval timeout's System actor. Blocks and suspensions release as the System too (R22.12,
+ * R22.14), so the repair below tells a helper their offer expired only for this actor's releases.
+ */
+export const HELPER_APPROVAL_TIMEOUT_ACTOR_ID = 'helper-approval-timeout-job';
 /** In-app notices render client-side, so no EMAIL catalog entry backs this version. */
 export const REQUEST_NOTICE_TEMPLATE_VERSION = 'request-lifecycle@1';
 
@@ -189,9 +194,10 @@ export async function repairMissedRequestNotices(
                                       AND e.recorded_at + make_interval(mins => $2)))
         AND ${inAppNotDisabled('c.veteran_user_id')}
      UNION ALL
-     -- The helper of a requester's decline (VETERAN) or an approval timeout (SYSTEM, the only
-     -- System release). The release closed their thread in its own transaction, so
-     -- released_at = recorded_at names them; any later notice of that reason counts as sent.
+     -- The helper of a requester's decline (VETERAN) or an approval timeout (SYSTEM, $9; a block's
+     -- or a suspension's System release tells the helper nothing). The release closed their
+     -- thread in its own transaction, so released_at = recorded_at names them; any later notice
+     -- of that reason counts as sent.
      SELECT e.tenant_id, e.aggregate_id, c.veteran_user_id, t.accepted_by_user_id, k.reason,
             k.reason || ':' || e.aggregate_id || ':event:' || e.event_id
        FROM domain_events e
@@ -202,7 +208,7 @@ export async function repairMissedRequestNotices(
        JOIN service_requests r ON r.tenant_id = e.tenant_id AND r.service_request_id = e.aggregate_id
        JOIN support_cases c ON c.tenant_id = r.tenant_id AND c.case_id = r.case_id
       WHERE e.event_type = 'SERVICE_REQUEST_RELEASED'
-        AND e.actor_type IN ('SYSTEM', 'VETERAN')
+        AND (e.actor_type = 'VETERAN' OR (e.actor_type = 'SYSTEM' AND e.actor_id = $9))
         AND e.recorded_at > $5::timestamptz - make_interval(hours => $1)
         AND e.recorded_at <= $5::timestamptz - make_interval(mins => $2)
         AND NOT EXISTS (
@@ -222,6 +228,7 @@ export async function repairMissedRequestNotices(
       REQUEST_EXPIRED_REASON,
       HELPER_APPROVAL_EXPIRED_REASON,
       HELPER_DECLINED_REASON,
+      HELPER_APPROVAL_TIMEOUT_ACTOR_ID,
     ],
   );
 

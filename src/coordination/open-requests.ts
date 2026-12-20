@@ -31,6 +31,7 @@ import {
   timestampText,
 } from '../db/cursor.js';
 import type { ServiceCounty } from '../identity/counties.js';
+import { blockSql } from '../moderation/block-sql.js';
 import { HOLDER_MAY_READ_REQUEST } from './cases.js';
 import { preferenceFitSql } from './helper-preferences.js';
 import { neededByDateSchema, readableNeededByDateSql, type NeededByPart } from './needed-by.js';
@@ -130,6 +131,8 @@ export function visibleToViewerConditions(
     // Never your own request.
     `c.veteran_user_id <> ${viewerIdParam}::uuid`,
     `u.status = 'ACTIVE' AND u.deleted_at IS NULL`,
+    // R22.12 (b): a block either way hides the request and makes an accept a 404.
+    `NOT ${blockSql(`${viewerIdParam}::uuid`, 'c.veteran_user_id')}`,
     `(u.county = ${viewerCountyParam}::suas_county
       OR (r.widened_at IS NOT NULL
           AND EXISTS (SELECT 1 FROM county_adjacency adj

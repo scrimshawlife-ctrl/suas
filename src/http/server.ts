@@ -52,6 +52,7 @@ import { registerIntakeRoutes } from './routes/intake.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerLicenceReviewRoutes } from './routes/licence-reviews.js';
 import { registerMeRoutes } from './routes/me.js';
+import { registerModerationRoutes } from './routes/moderation.js';
 import { registerResourceRoutes } from './routes/resources.js';
 import { registerAdminLicenceReviewRoutes } from './routes/admin-licence-reviews.js';
 import { registerAdminResourceDraftRoutes } from './routes/admin-resource-drafts.js';
@@ -523,7 +524,10 @@ function registerVeteranArea(app: FastifyInstance, { deps, pool }: SignedInArea)
   });
 }
 
-/** Service requests and their chat, trusted contacts, follow-ups, intake, notifications and contact log. */
+/**
+ * Service requests and their chat, trusted contacts, follow-ups, intake, notifications, contact
+ * log, and report and block.
+ */
 function registerRequestArea(app: FastifyInstance, { deps, pool }: SignedInArea): void {
   registerServiceRequestRoutes(app, {
     pool,
@@ -565,6 +569,11 @@ function registerRequestArea(app: FastifyInstance, { deps, pool }: SignedInArea)
   });
 
   registerContactLogRoutes(app, {
+    pool,
+    sessionSecret: deps.config.sessionSecret,
+  });
+
+  registerModerationRoutes(app, {
     pool,
     sessionSecret: deps.config.sessionSecret,
   });

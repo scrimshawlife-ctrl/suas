@@ -18,6 +18,12 @@
  * `{"action": "retire-staging-fixtures", "fixture_registry": "..."}` removes those fixtures again
  * (R21.5, SUAS-specs 0.14.0; src/staging/retire-fixtures.ts) before early access.
  *
+ * `{"action": "moderation-list" | "moderation-show" | "moderation-dismiss" | "moderation-suspend" |
+ * "moderation-unsuspend", ...}` are the operator's report and suspend actions (R22.14, released in
+ * SUAS-specs 0.18.0; src/moderation/operator.ts): `limit` for list, `report_id` for show and
+ * dismiss, `user_id` for suspend and unsuspend, and always `operator`, the self-declared name
+ * recorded as the actor. Each is audited and is safe to repeat.
+ *
  * R21.9(b) (SUAS-specs 0.14.0): with SUAS_APP_DATABASE_SECRET_ID set, each migrate run then ensures
  * the `suas_app` role the API and job worker connect as, with that secret's password.
  */
@@ -27,6 +33,11 @@ import { loadConfig, type ConfigSource } from '../config/index.js';
 import { APP_DATABASE_ROLE, ensureAppRole } from '../db/app-role.js';
 import { createPool } from '../db/index.js';
 import { runMigrations } from '../db/migrator.js';
+import {
+  isModerationAction,
+  MODERATION_ACTIONS,
+  runModerationAction,
+} from '../moderation/index.js';
 import { RELEASE_MANIFEST, SPEC_VERSION } from '../release/pins.js';
 import {
   publishStagingCheckInQuestionnaire,
@@ -46,6 +57,14 @@ export interface MigrateLambdaEvent {
   readonly fixtures?: unknown;
   /** Retire only: `"<tenant-id>:<user-id>,..."`, in place of SUAS_STAGING_FIXTURE_REGISTRY. */
   readonly fixture_registry?: unknown;
+  /** moderation-show and moderation-dismiss: the report. */
+  readonly report_id?: unknown;
+  /** moderation-suspend and moderation-unsuspend: the account. */
+  readonly user_id?: unknown;
+  /** moderation-list: how many open reports, 1 to 200 (default 50). */
+  readonly limit?: unknown;
+  /** Every moderation action: who runs it, self-declared (1 to 64 letters, digits, `.`, `_`, `-`). */
+  readonly operator?: unknown;
 }
 
 export interface MigrateLambdaResult {
@@ -74,11 +93,17 @@ export interface RetireLambdaResult extends RetireStagingFixturesResult {
   readonly environment: string;
 }
 
+export interface ModerationLambdaResult extends Record<string, unknown> {
+  readonly action: (typeof MODERATION_ACTIONS)[number];
+  readonly environment: string;
+}
+
 const ACTIONS = [
   'migrate',
   'seed-staging-fixtures',
   'publish-check-in-questionnaire',
   'retire-staging-fixtures',
+  ...MODERATION_ACTIONS,
 ] as const;
 
 /** Ensures the app role from its secret, read with the shared client; it must hold that login. */
@@ -96,7 +121,11 @@ async function ensureAppRoleFromSecret(pool: Pool, source: ConfigSource): Promis
 export async function handler(
   event: MigrateLambdaEvent = {},
 ): Promise<
-  MigrateLambdaResult | SeedLambdaResult | QuestionnaireLambdaResult | RetireLambdaResult
+  | MigrateLambdaResult
+  | SeedLambdaResult
+  | QuestionnaireLambdaResult
+  | RetireLambdaResult
+  | ModerationLambdaResult
 > {
   const action = event.action ?? 'migrate';
   if (!(ACTIONS as readonly string[]).includes(action)) {
@@ -113,6 +142,10 @@ export async function handler(
     if (action === 'publish-check-in-questionnaire') {
       const published = await publishStagingCheckInQuestionnaire(pool, config);
       return { action, environment: config.environment, ...published };
+    }
+    if (isModerationAction(action)) {
+      const result = await runModerationAction(pool, action, event);
+      return { ...result, action, environment: config.environment };
     }
     if (action === 'retire-staging-fixtures') {
       const retired = await retireStagingFixtures(pool, config, event.fixture_registry);

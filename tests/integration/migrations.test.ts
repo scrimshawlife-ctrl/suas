@@ -977,7 +977,7 @@ describe('0017 request holder backfill', () => {
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
       expect(result.appliedNow).toEqual([
-        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
       ]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
@@ -1110,7 +1110,7 @@ describe('0020 request expiry and release', () => {
       );
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+      expect(result.appliedNow).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const setting = await pool.query<{ value: unknown }>(
@@ -1196,7 +1196,7 @@ describe('0021 resource contacts and area', () => {
       const draftNoContact = await draft(null, null);
 
       const result = await runMigrations(pool, { mode: 'apply', provenance });
-      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+      expect(result.appliedNow).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
       expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
 
       const read = async (table: string, key: string, id: string) => {
@@ -1466,7 +1466,7 @@ describe('0028 helper approval, no backfill (option C)', () => {
     await insert(ids.UNHELD, 'SUBMITTED', null, null);
 
     const result = await runMigrations(pool, { mode: 'apply', provenance });
-    expect(result.appliedNow).toEqual([28, 29, 30, 31, 32]);
+    expect(result.appliedNow).toEqual([28, 29, 30, 31, 32, 33]);
     return ids;
   }
 
@@ -1797,6 +1797,70 @@ describe('0032 request outcomes', () => {
       { answer: 'NO', length: null },
       { answer: 'PARTLY', length: 280 },
     ]);
+  });
+});
+
+describe('0033 blocks and reports', () => {
+  it('keeps one block per pair, never of yourself, and checks the report reason, note and status', async () => {
+    await runMigrations(pool, { mode: 'apply', provenance });
+    expect(await readSchemaVersion(pool)).toBe(EXPECTED_SCHEMA_VERSION);
+    const tenantId = randomUUID();
+    const [a, b] = [randomUUID(), randomUUID()];
+    for (const userId of [a, b]) {
+      await pool.query(`INSERT INTO users (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`, [
+        userId,
+        tenantId,
+      ]);
+    }
+    const block = (blocker: string, blocked: string) =>
+      pool.query(
+        `INSERT INTO user_blocks (block_id, tenant_id, blocker_user_id, blocked_user_id)
+         VALUES ($1, $2, $3, $4)`,
+        [randomUUID(), tenantId, blocker, blocked],
+      );
+    await block(a, b);
+    await expect(block(a, b)).rejects.toThrow(/user_blocks_pair_key/);
+    await expect(block(a, a)).rejects.toThrow(/user_blocks_not_self/);
+    await block(b, a);
+
+    const caseId = randomUUID();
+    const requestId = randomUUID();
+    await pool.query(
+      `INSERT INTO support_cases (case_id, tenant_id, veteran_user_id, status) VALUES ($1, $2, $3, 'OPEN')`,
+      [caseId, tenantId, a],
+    );
+    await pool.query(
+      `INSERT INTO service_requests (service_request_id, tenant_id, case_id, category, status, created_by)
+       VALUES ($1, $2, $3, 'FOOD', 'SUBMITTED', $4)`,
+      [requestId, tenantId, caseId, a],
+    );
+    const report = (fields: { reason?: string; note?: string | null; copy?: string | null }) =>
+      pool.query(
+        `INSERT INTO user_reports
+           (report_id, tenant_id, reporter_user_id, reported_user_id, service_request_id, reason,
+            note, message_copy)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          randomUUID(),
+          tenantId,
+          b,
+          a,
+          requestId,
+          fields.reason ?? 'OTHER',
+          fields.note === undefined ? 'note' : fields.note,
+          fields.copy ?? null,
+        ],
+      );
+    await expect(report({ reason: 'RUDE' })).rejects.toThrow(/user_reports_reason_check/);
+    await expect(report({ note: '' })).rejects.toThrow(/user_reports_note_check/);
+    await expect(report({ note: 'x'.repeat(501) })).rejects.toThrow(/user_reports_note_check/);
+    await expect(report({ copy: 'text' })).rejects.toThrow(/user_reports_copy_needs_message/);
+    await report({ note: 'x'.repeat(500) });
+    // A deleted reporter's note is cleared, so a null note is allowed.
+    await report({ note: null });
+    await expect(
+      pool.query(`UPDATE user_reports SET status = 'DISMISSED' WHERE reporter_user_id = $1`, [b]),
+    ).rejects.toThrow(/user_reports_dismissed_at_check/);
   });
 });
 

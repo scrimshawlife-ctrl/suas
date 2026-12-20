@@ -18,10 +18,13 @@
  * state (not cancelled, not already past matching)? On success the holder is recorded on
  * the request, the chat thread is created and the request moves to `ACCEPTED`, all in
  * one transaction. A first accept on an `OPEN` case also moves the case to `ASSIGNED`.
- * (4) does the caller already hold `MAX_ACTIVE_HELPER_ACCEPTS` requests they can still move (R19.2)?
+ * (4) is the caller's own account still active, read under its row lock so a suspension in flight
+ * is seen (R22.14, released in SUAS-specs 0.18.0)? (5) does the caller already hold
+ * `MAX_ACTIVE_HELPER_ACCEPTS` requests they can still move (R19.2)?
  */
 
 import type { Pool, PoolClient } from 'pg';
+import { UnauthenticatedError } from '../authz/index.js';
 import { withTransaction } from '../db/transaction.js';
 import {
   countActiveHelperSlots,
@@ -136,11 +139,17 @@ export async function acceptServiceRequest(
     // minus one cannot both count the same total and both pass. It is taken as late as it can
     // be, right before the count it guards; Postgres keeps row locks until the commit anyway.
     // NO KEY UPDATE lets the chat thread's key checks through, so two people accepting each
-    // other's requests at once cannot deadlock.
-    await tx.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND user_id = $2 FOR NO KEY UPDATE`, [
-      input.tenantId,
-      input.acceptedByUserId,
-    ]);
+    // other's requests at once cannot deadlock. It also waits for a suspension or deletion of the
+    // helper in flight (R22.14), and an account no longer active gets the answer its session
+    // would get on its next request.
+    const helper = await tx.query<{ active: boolean }>(
+      `SELECT status = 'ACTIVE' AND deleted_at IS NULL AS active FROM users
+        WHERE tenant_id = $1 AND user_id = $2 FOR NO KEY UPDATE`,
+      [input.tenantId, input.acceptedByUserId],
+    );
+    if (helper.rows[0]?.active !== true) {
+      throw new UnauthenticatedError('The session credential is not valid.');
+    }
     const held = await countActiveHelperSlots(tx, input.tenantId, input.acceptedByUserId);
     if (held >= MAX_ACTIVE_HELPER_ACCEPTS) throw new HelperAcceptLimitError();
 

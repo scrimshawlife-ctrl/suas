@@ -176,5 +176,18 @@ export async function deleteAccount(
       WHERE tenant_id = $1 AND (veteran_user_id = $2 OR contact_user_id = $2)`,
     [tenantId, userId],
   );
+  // R22.12 (g): every block involving the person goes.
+  await tx.query(
+    `DELETE FROM user_blocks
+      WHERE tenant_id = $1 AND (blocker_user_id = $2 OR blocked_user_id = $2)`,
+    [tenantId, userId],
+  );
+  // R22.13 (i), open owner question 3: the person's own reports lose the note, the message copy
+  // and the reporter id; a report about them keeps its text, because it is about safety.
+  await tx.query(
+    `UPDATE user_reports SET note = NULL, message_copy = NULL, reporter_user_id = NULL
+      WHERE tenant_id = $1 AND reporter_user_id = $2`,
+    [tenantId, userId],
+  );
   return true;
 }
