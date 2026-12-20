@@ -84,6 +84,7 @@ export default function RequestDetailPage() {
           cancellable={canCancel(input)}
           helperApproved={detail.helper_approved}
           viewerRole={detail.viewer_role}
+          outcome={detail.outcome}
         />
         <Card aria-labelledby="what-you-sent" className="flex flex-col gap-4">
           <h2 id="what-you-sent" className="flex items-center gap-3 text-20 font-bold">

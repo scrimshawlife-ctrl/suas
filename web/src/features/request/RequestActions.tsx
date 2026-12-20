@@ -1,8 +1,10 @@
 import { useId, useMemo, useState } from 'react';
 import { Button } from '../../components/Button';
+import type { Schemas } from '../../api/types';
 import { Dialog } from '../../components/Dialog';
+import { TextArea } from '../../components/TextArea';
 import { useSingleFlight } from '../../lib/single-flight';
-import { useHelperApproval, useRequestCommand, type ViewerRole } from './api';
+import { useAnswerOutcome, useHelperApproval, useRequestCommand, type ViewerRole } from './api';
 import { requestErrorMessage } from './errors';
 
 /**
@@ -55,18 +57,74 @@ export function CancelRequest({ requestId }: { requestId: string }) {
   );
 }
 
-/** "Confirm it's done": the requester says the need was met (CONFIRM, FULFILLED only). */
-export function ConfirmDone({ requestId }: { requestId: string }) {
-  const confirm = useRequestCommand(requestId, 'CONFIRM');
+/** Matches `thanks` max(280) on the answer-outcome route. */
+const THANKS_MAX = 280;
+
+/**
+ * R22.10, the outcome check, in place of "Confirm it's done" on a FULFILLED request. No is sent at
+ * once; Yes and Partly first offer an optional thank-you, sent trimmed and left out when empty.
+ */
+export function OutcomeQuestion({ requestId }: { requestId: string }) {
+  const answer = useAnswerOutcome(requestId);
   const flight = useSingleFlight();
+  const [choice, setChoice] = useState<'YES' | 'PARTLY' | null>(null);
+  const [thanks, setThanks] = useState('');
+  const send = (body: Schemas['AnswerOutcomeRequest']) =>
+    flight(() => answer.mutateAsync({ ...body, expected_status: 'FULFILLED' }));
+  const sendChoice = () => {
+    if (choice === null) return;
+    const trimmed = thanks.trim();
+    send(trimmed === '' ? { answer: choice } : { answer: choice, thanks: trimmed });
+  };
+  const pick = (value: 'YES' | 'PARTLY') => (
+    <Button
+      variant={choice === value ? 'primary' : 'secondary'}
+      aria-pressed={choice === value}
+      disabled={answer.isPending}
+      onClick={() => setChoice(value)}
+    >
+      {value === 'YES' ? 'Yes' : 'Partly'}
+    </Button>
+  );
+
   return (
-    <div className="flex flex-col gap-2.5">
-      <div>
-        <Button disabled={confirm.isPending} onClick={() => flight(() => confirm.mutateAsync())}>
-          {confirm.isPending ? 'Confirming…' : "Confirm it's done"}
+    <div className="flex flex-col gap-3 rounded-8 bg-mist px-4.5 py-4">
+      <p className="font-bold">Did you get the help?</p>
+      <div className="flex flex-wrap gap-2.5">
+        {pick('YES')}
+        {pick('PARTLY')}
+        <Button
+          variant="secondary"
+          disabled={answer.isPending}
+          onClick={() => send({ answer: 'NO' })}
+        >
+          No
         </Button>
       </div>
-      {confirm.isError ? <p role="alert">{requestErrorMessage(confirm.error)}</p> : null}
+      {choice !== null ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sendChoice();
+          }}
+        >
+          <TextArea
+            label="Say thank you (optional)"
+            rows={3}
+            maxLength={THANKS_MAX}
+            value={thanks}
+            onChange={(event) => setThanks(event.target.value)}
+            helper={`${String(thanks.length)} of ${String(THANKS_MAX)} characters`}
+          />
+          <div>
+            <Button type="submit" disabled={answer.isPending}>
+              {answer.isPending ? 'Sending…' : 'Send'}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {answer.isError ? <p role="alert">{requestErrorMessage(answer.error)}</p> : null}
     </div>
   );
 }

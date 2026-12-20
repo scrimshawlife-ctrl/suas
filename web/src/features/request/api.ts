@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import { useBodyIdempotencyKey, useIdempotencyKey } from '../../api/idempotency';
+import { isApiError } from '../../api/errors';
+import { useBodyIdempotencyKey, useCommandKey, useIdempotencyKey } from '../../api/idempotency';
 import { queryKeys } from '../../api/keys';
 import { useSignedInQuery } from '../../api/queries';
 import { refreshAfterWrite } from '../../api/refresh-after-write';
@@ -223,6 +224,37 @@ export function useRequestCommand(requestId: string, command: OwnerCommand) {
     onSuccess: async () => {
       key.renew();
       await refreshAfterWrite(queryClient, queryKeys.serviceRequests.all, queryKeys.me);
+    },
+  });
+}
+
+export type RequestOutcome = Schemas['ServiceRequestOutcome'];
+
+/**
+ * POST /service-requests/{id}/commands/answer-outcome (R22.10): "Did you get the help?". One key
+ * per answer body (`useCommandKey`), so a double tap replays one answer. A 409 means the status
+ * moved under the question, so the request is re-read, as after a success.
+ */
+export function useAnswerOutcome(requestId: string) {
+  const queryClient = useQueryClient();
+  const key = useCommandKey();
+  const refresh = () => refreshAfterWrite(queryClient, queryKeys.serviceRequests.all, queryKeys.me);
+  return useMutation({
+    mutationFn: async (body: Schemas['AnswerOutcomeRequest']) => {
+      const { data } = await api.POST('/api/v0/service-requests/{id}/commands/answer-outcome', {
+        params: { path: { id: requestId } },
+        body,
+        headers: key.headers(body),
+      });
+      return requireData(data, 'request');
+    },
+    onSuccess: async (_data, body) => {
+      key.settle(body);
+      await refresh();
+    },
+    onError: async (error, body) => {
+      key.settle(body, error);
+      if (isApiError(error) && error.status === 409) await refresh();
     },
   });
 }

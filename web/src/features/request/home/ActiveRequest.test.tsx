@@ -42,7 +42,7 @@ describe('ActiveRequest', () => {
         }}
       />,
     );
-    expect(await screen.findByRole('button', { name: "Confirm it's done" })).toBeInTheDocument();
+    expect(await screen.findByText('Did you get the help?')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument();
   });
 

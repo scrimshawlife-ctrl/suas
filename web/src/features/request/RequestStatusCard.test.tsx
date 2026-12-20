@@ -75,18 +75,45 @@ describe('RequestStatusCard', () => {
     expect(screen.getByRole('link', { name: 'Message' })).toBeInTheDocument();
   });
 
-  it('offers "Confirm it\'s done" for FULFILLED only', () => {
+  it('asks "Did you get the help?" in place of "Confirm it\'s done" for FULFILLED', () => {
     show({ card: 'ACCEPTED', status: 'FULFILLED', counterpartName: 'Dee R.' });
-    expect(screen.getByRole('button', { name: "Confirm it's done" })).toBeInTheDocument();
+    expect(screen.getByText('Did you get the help?')).toBeInTheDocument();
+    for (const name of ['Yes', 'Partly', 'No']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: "Confirm it's done" })).not.toBeInTheDocument();
   });
 
   it.each(['ACCEPTED', 'IN_PROGRESS', 'CONFIRMED', 'CLOSED'] as const)(
-    'hides Confirm for %s',
+    'does not ask for %s',
     (status) => {
       show({ card: 'ACCEPTED', status, counterpartName: 'Dee R.' });
-      expect(screen.queryByRole('button', { name: "Confirm it's done" })).not.toBeInTheDocument();
+      expect(screen.queryByText('Did you get the help?')).not.toBeInTheDocument();
     },
   );
+
+  it.each([
+    ['CONFIRMED', 'YES', 'You said you got the help.'],
+    ['CLOSED', 'PARTLY', 'You said you got some of the help.'],
+    ['IN_PROGRESS', 'NO', 'You said you did not get the help yet.'],
+  ] as const)("shows a %s request's answer %s", (status, answer, words) => {
+    const outcome = { answer, thanks: null, answered_at: '2026-12-19T12:00:00Z' };
+    show({ card: 'ACCEPTED', status, counterpartName: 'Dee R.', outcome });
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText('You confirmed this request is done.')).not.toBeInTheDocument();
+  });
+
+  it('asks again, without the earlier No, once the helper marks it done again', () => {
+    const outcome = { answer: 'NO', thanks: null, answered_at: '2026-12-19T12:00:00Z' } as const;
+    show({ card: 'ACCEPTED', status: 'FULFILLED', counterpartName: 'Dee R.', outcome });
+    expect(screen.getByText('Did you get the help?')).toBeInTheDocument();
+    expect(screen.queryByText('You said you did not get the help yet.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the confirmed line for a request confirmed without an answer', () => {
+    show({ card: 'ACCEPTED', status: 'CONFIRMED', counterpartName: 'Dee R.', outcome: null });
+    expect(screen.getByText('You confirmed this request is done.')).toBeInTheDocument();
+  });
 
   it.each(CARDS)('%s has a role=status chip', (card) => {
     show({ card });
