@@ -27,6 +27,7 @@ import {
   HELPER_APPROVAL_TIMEOUT_HOURS,
   releaseUnapprovedHelpers,
 } from '../coordination/helper-approval-timeout.js';
+import { OUTCOME_REMINDER_HOURS, remindPendingOutcomes } from '../coordination/outcome-reminder.js';
 import { repairMissedRequestNotices } from '../coordination/request-notices.js';
 import { widenDueRequests } from '../coordination/widening.js';
 import { assertExpectedSchemaVersion, withTransaction } from '../db/index.js';
@@ -158,6 +159,23 @@ const SWEEPS: readonly Sweep[] = [
           sweep: 'helper_approval_timeout',
           failed: noticeFailures,
         });
+      }
+    },
+  },
+  // A done request left unanswered for 24 hours reminds its requester once per fulfil (R22 F3).
+  {
+    name: 'outcome_reminder',
+    run: async (pool) => {
+      const { reminded, noticeFailures } = await remindPendingOutcomes(pool);
+      for (const request of reminded) {
+        log({
+          msg: 'outcome_reminder_sent',
+          service_request_id: request.serviceRequestId,
+          reminder_hours: OUTCOME_REMINDER_HOURS,
+        });
+      }
+      if (noticeFailures > 0) {
+        logError({ msg: 'sweep_notice_failed', sweep: 'outcome_reminder', failed: noticeFailures });
       }
     },
   },
