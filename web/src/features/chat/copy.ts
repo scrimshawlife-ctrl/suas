@@ -71,6 +71,14 @@ export function assistErrorText(error: unknown): string {
   return conversationErrorText(error);
 }
 
+/**
+ * 404, or 409 `CHAT_UNAVAILABLE` (nobody has accepted, or by design a requester whose helper
+ * blocked them): the same answer comes back until the thread list changes.
+ */
+export function isClosedUntilThreadsChange(error: unknown): boolean {
+  return isApiError(error) && (error.status === 404 || error.code === 'CHAT_UNAVAILABLE');
+}
+
 /** A 409 or 404 will not change on retry, so it gets no "Try again". */
 export function isPermanentConversationError(error: unknown): boolean {
   return (
