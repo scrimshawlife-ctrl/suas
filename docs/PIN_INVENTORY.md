@@ -1,12 +1,12 @@
-# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14, to 0.13.0 on 2026-12-14, to 0.14.0 on 2026-12-16, to 0.15.0 on 2026-12-19, to 0.16.0 on 2026-12-19, to 0.17.0 on 2026-12-19, to 0.18.0 on 2026-12-19 and to 0.19.0 on 2026-12-20)
+# PIN_INVENTORY.md — SPEC-017 pin audit 2026-09-17 (re-pinned to 0.7.0 on 2026-11-02, to 0.9.0 on 2026-11-09 to 0.10.0 on 2026-11-14, to 0.11.0 on 2026-12-01 to 0.12.0 on 2026-12-14, to 0.13.0 on 2026-12-14, to 0.14.0 on 2026-12-16, to 0.15.0 on 2026-12-19, to 0.16.0 on 2026-12-19, to 0.17.0 on 2026-12-19, to 0.18.0 on 2026-12-19, to 0.19.0 on 2026-12-20 and to 0.20.0 on 2026-12-21)
 
 Live runtime pin from `src/release/pins.ts`:
 
 | Identity               | Value                                      |
 | ---------------------- | ------------------------------------------ |
-| `SPEC_VERSION`         | `0.19.0`                                   |
-| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.19.0.md`               |
-| `SPECS_COMMIT`         | `8a04ffd66930e2c873ca324dfcb63bf305773ee0` |
+| `SPEC_VERSION`         | `0.20.0`                                   |
+| `RELEASE_MANIFEST`     | `RELEASE_MANIFEST-0.20.0.md`               |
+| `SPECS_COMMIT`         | `5df04fefa1f0f2769c2003b676a77a8b81d56b96` |
 | `API_VERSION`          | `v0`                                       |
 | `EVENT_SCHEMA_VERSION` | `0.1.0`                                    |
 
@@ -19,6 +19,10 @@ These no longer advertise `0.2.0` as the current pin:
 `AGENTS.md`, `README.md` start-here, `FABLE_HANDOFF.md`, `CONTEXT.md`, `IMPLEMENTATION_BOOTSTRAP.md`, `SPEC017_PLAN.md`, `SPEC017_NEXT.md`, `docs/readiness/env-config-matrix.md`, `docs/runbooks/deployment-rollback.md`, `docs/readiness/spec-runtime-consistency-audit.md`, `src/release/pins.ts` comments.
 
 `suas-specs` STATUS “Next stage” no longer says pin `0.4.0`.
+
+## Living docs re-pinned to 0.20.0 on 2026-12-21
+
+The same pin lines as the 0.19.0 re-pin below. `SPECS_COMMIT` is the suas-specs #154 squash-merge commit that carries tag `v0.20.0` (R22.16, D-105: the F1 live evidence counts). This re-pin changes the pin and its mirrors only; the operator action `evidence-needed-by-counts` follows in its own PR. Readiness is unchanged.
 
 ## Living docs re-pinned to 0.19.0 on 2026-12-20
 
