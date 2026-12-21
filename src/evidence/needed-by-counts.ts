@@ -76,8 +76,17 @@ function instant(value: unknown, name: 'window_start' | 'window_end'): Date {
   return new Date(parsed.data);
 }
 
+/** The R22.15 operator rule, shared with the moderation actions, refused as this action's error. */
+function operatorArgument(value: unknown): string {
+  try {
+    return operatorName(value);
+  } catch (error) {
+    throw new EvidenceRefusedError(error instanceof Error ? error.message : String(error));
+  }
+}
+
 function parseArguments(args: EvidenceArguments, now: Date) {
-  const operator = operatorName(args.operator);
+  const operator = operatorArgument(args.operator);
   const tenant = z.string().uuid().safeParse(args.tenant_id);
   if (!tenant.success) throw new EvidenceRefusedError('`tenant_id` must be a UUID.');
   const start = instant(args.window_start, 'window_start');
@@ -102,6 +111,8 @@ export async function countNeededByEvidence(
   // ENVIRONMENT.md §9: refuse a schema this build cannot operate against.
   await assertExpectedSchemaVersion(pool);
   return withTransaction(pool, async (tx) => {
+    // One snapshot for all three reads, so the totals agree with each other.
+    await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     const window = [tenantId, start, end] as const;
     const submits = await tx.query<{ total: string; without_proposal: string }>(
       `SELECT count(*) AS total,

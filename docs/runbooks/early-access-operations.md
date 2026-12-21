@@ -309,7 +309,9 @@ proposed, so its M1 counts are 0 by design.
 
 1. **Run it** with your name, the tenant (the API function's `SUAS_BROWSER_TENANT_ID`) and a completed window in UTC
    (start before end, end not in the future). The first window starts `2026-12-21T01:45:00Z`, after the contributor's
-   live check.
+   live check. Use that one window, ending at the time of the run; do not run narrow or overlapping windows to
+   subtract one from another, because that splits the counts by date (R22.16 (e)). Every run's window is recorded in
+   its Audit Event.
 
    ```sh
    aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \

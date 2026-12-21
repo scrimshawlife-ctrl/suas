@@ -13,6 +13,7 @@ import { handler, type MigrateLambdaEvent } from '../../src/aws/migrate-lambda.j
 import { pacificDate } from '../../src/coordination/index.js';
 import { withTransaction } from '../../src/db/index.js';
 import { appendAuditEvent } from '../../src/events/index.js';
+import { EvidenceRefusedError } from '../../src/evidence/index.js';
 import { appPool, createPerson, keyed, type Actor } from '../helpers/actors.js';
 import { testDatabaseUrl, validEnv } from '../helpers/env.js';
 
@@ -178,16 +179,27 @@ describe('evidence-needed-by-counts (R22.16)', () => {
       window_end: '2026-01-02T00:00:00.000Z',
     };
     // Without an operator, or with one that is not a plain name.
-    await expect(handler({ action: ACTION, ...good })).rejects.toThrow();
-    await expect(handler({ action: ACTION, operator: 'not a name!', ...good })).rejects.toThrow();
-    // A bad tenant, a date without a time, an empty window and a window ending in the future.
-    for (const event of [
-      { ...good, tenant_id: 'tenant-1' },
-      { ...good, window_start: '2026-01-02' },
-      { ...good, window_start: good.window_end },
-      { ...good, window_end: new Date(Date.now() + 3_600_000).toISOString() },
-    ]) {
-      await expect(count(event)).rejects.toThrow();
+    for (const operator of [undefined, 'not a name!']) {
+      await expect(handler({ action: ACTION, operator, ...good })).rejects.toThrow(
+        new EvidenceRefusedError(
+          '`operator` must name who runs the action: 1 to 64 letters, digits, ".", "_" or "-".',
+        ),
+      );
+    }
+    const refusals: readonly [MigrateLambdaEvent, string][] = [
+      [{ ...good, tenant_id: 'tenant-1' }, '`tenant_id` must be a UUID.'],
+      [
+        { ...good, window_start: '2026-01-02' },
+        '`window_start` must be an ISO 8601 UTC time ending in "Z".',
+      ],
+      [{ ...good, window_start: good.window_end }, '`window_start` must be before `window_end`.'],
+      [
+        { ...good, window_end: new Date(Date.now() + 3_600_000).toISOString() },
+        '`window_end` must not be in the future.',
+      ],
+    ];
+    for (const [event, message] of refusals) {
+      await expect(count(event)).rejects.toThrow(new EvidenceRefusedError(message));
     }
     expect(await countedEvents(vet.tenantId)).toHaveLength(0);
   });
