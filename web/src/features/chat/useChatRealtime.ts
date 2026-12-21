@@ -1,7 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { hashKey, useQueryClient, type Query } from '@tanstack/react-query';
+import { queryKeys } from '../../api/keys';
 import { useEffect, useState } from 'react';
 import { useSessionToken } from '../../api/token-store';
 import { applyMessageToCaches, CHAT_KEY_ROOT, issueConnectTicket } from './api';
+import { isClosedUntilThreadsChange } from './copy';
 import { ChatRealtime, type RealtimeStatus } from './realtime';
 
 /** How often chat refetches over REST while there is no live socket to rely on. */
@@ -10,6 +12,26 @@ export const POLL_INTERVAL_MS = 10_000;
 export const LIVE_POLL_INTERVAL_MS = 60_000;
 /** A tab hidden this long may hold a socket the network already dropped. */
 export const STALE_AFTER_HIDDEN_MS = 30_000;
+
+/**
+ * Whether the timer's refetch skips this query: a conversation that last answered 404 or
+ * 409 `CHAT_UNAVAILABLE` gives the same answer until the thread list changes, so polling it
+ * only repeats the error. That covers a request nobody has accepted yet and, by design, a
+ * requester whose helper blocked them (R22.15 (b)), which the two answers cannot tell apart.
+ */
+export function waitsForThreadChange(query: Query): boolean {
+  return query.state.status === 'error' && isClosedUntilThreadsChange(query.state.error);
+}
+
+const THREADS_HASH = hashKey(queryKeys.chatThreads);
+
+/** Refetch the chat queries the timer polls: every one except those waiting on the thread list. */
+function pollChat(queryClient: ReturnType<typeof useQueryClient>) {
+  return queryClient.invalidateQueries({
+    queryKey: CHAT_KEY_ROOT,
+    predicate: (query) => !waitsForThreadChange(query),
+  });
+}
 
 /**
  * Whether coming back to the tab (or the network) should restart the socket now: always when
@@ -32,7 +54,8 @@ export function shouldRestart(input: {
  * Opens the chat WebSocket while the chat screen is mounted and a session exists, merges
  * pushed messages into the query caches, and refetches over REST: every 10 s while there is
  * no live socket (push unavailable, reconnecting), every 60 s while live, and when the tab
- * regains focus. Returning to the tab, or the network coming back, restarts a reconnecting
+ * regains focus. A conversation that answered 404 or `CHAT_UNAVAILABLE` is left out of the
+ * timer and refetched once whenever the thread list changes (an accept adds a thread). Returning to the tab, or the network coming back, restarts a reconnecting
  * or long-hidden socket at once. Closes the socket on unmount and when the session token
  * goes away (sign-out).
  */
@@ -97,7 +120,7 @@ export function useChatRealtime(): RealtimeStatus {
     const id = setInterval(
       () => {
         if (document.visibilityState === 'hidden') return;
-        void queryClient.invalidateQueries({ queryKey: CHAT_KEY_ROOT });
+        void pollChat(queryClient);
       },
       fast ? POLL_INTERVAL_MS : LIVE_POLL_INTERVAL_MS,
     );
@@ -105,6 +128,24 @@ export function useChatRealtime(): RealtimeStatus {
       clearInterval(id);
     };
   }, [fast, token, queryClient]);
+
+  // A changed thread list (structural sharing keeps an unchanged one the same object) may mean
+  // someone accepted, so the conversations left out of the timer get one fresh read.
+  useEffect(() => {
+    if (token === null) return;
+    let threads: unknown = queryClient.getQueryData(queryKeys.chatThreads);
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      if (event.query.queryHash !== THREADS_HASH) return;
+      const next: unknown = event.query.state.data;
+      if (next === threads) return;
+      threads = next;
+      void queryClient.invalidateQueries({
+        queryKey: CHAT_KEY_ROOT,
+        predicate: waitsForThreadChange,
+      });
+    });
+  }, [token, queryClient]);
 
   return status;
 }

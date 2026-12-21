@@ -10,7 +10,9 @@ import {
   shouldRestart,
   STALE_AFTER_HIDDEN_MS,
   useChatRealtime,
+  waitsForThreadChange,
 } from './useChatRealtime';
+import { queryKeys } from '../../api/keys';
 
 const ticket = vi.hoisted(() => vi.fn());
 vi.mock('./api', async (importOriginal) => ({
@@ -25,7 +27,7 @@ function setup(options: { strict?: boolean } = {}) {
     const inner = <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
     return options.strict === true ? <StrictMode>{inner}</StrictMode> : inner;
   };
-  return { invalidate, wrapper };
+  return { invalidate, queryClient, wrapper };
 }
 
 class FakeWebSocket {
@@ -76,7 +78,9 @@ describe('useChatRealtime polling fallback', () => {
     expect(invalidate).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
     expect(invalidate).toHaveBeenCalledTimes(2);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['chat'] });
+    const [polled] = invalidate.mock.calls.at(-1) ?? [];
+    expect(polled?.queryKey).toEqual(['chat']);
+    expect(typeof polled?.predicate).toBe('function');
   });
 
   it('stops polling and opens no socket after sign-out', async () => {
@@ -219,5 +223,80 @@ describe('shouldRestart', () => {
     expect(shouldRestart({ ...quiet, status: 'reconnecting' })).toBe(true);
     expect(shouldRestart({ ...quiet, hiddenForMs: STALE_AFTER_HIDDEN_MS + 1 })).toBe(true);
     expect(shouldRestart({ ...quiet, networkBack: true })).toBe(true);
+  });
+});
+
+/** A chat query in the cache whose last read failed with `error`. */
+async function failedQuery(queryClient: QueryClient, key: readonly unknown[], error: Error) {
+  await queryClient
+    .fetchQuery({ queryKey: key, queryFn: () => Promise.reject(error), retry: false })
+    .catch(() => undefined);
+  const query = queryClient.getQueryCache().find({ queryKey: key, exact: true });
+  if (query === undefined) throw new Error('query missing');
+  return query;
+}
+
+describe('closed conversations wait for the thread list (R22.15 (b))', () => {
+  it('leaves a 404 or CHAT_UNAVAILABLE conversation out of polling, and keeps polling the rest', async () => {
+    const { queryClient } = setup();
+    const unavailable = await failedQuery(
+      queryClient,
+      ['chat', 'messages', 'a'],
+      new ApiError(409, 'CHAT_UNAVAILABLE', 'Not yet.'),
+    );
+    const gone = await failedQuery(
+      queryClient,
+      ['chat', 'messages', 'b'],
+      new ApiError(404, 'NOT_FOUND', 'No.'),
+    );
+    const awaiting = await failedQuery(
+      queryClient,
+      ['chat', 'messages', 'c'],
+      new ApiError(409, 'HELPER_NOT_APPROVED', 'Wait.'),
+    );
+    const flaky = await failedQuery(
+      queryClient,
+      ['chat', 'messages', 'd'],
+      new ApiError(503, 'UNAVAILABLE', 'Down.'),
+    );
+    expect(waitsForThreadChange(unavailable)).toBe(true);
+    expect(waitsForThreadChange(gone)).toBe(true);
+    expect(waitsForThreadChange(awaiting)).toBe(false);
+    expect(waitsForThreadChange(flaky)).toBe(false);
+  });
+
+  it('polls without the closed conversation, then reads it once when the thread list changes', async () => {
+    ticket.mockRejectedValue(new ApiError(503, 'CHAT_REALTIME_UNAVAILABLE', 'No push.'));
+    const { invalidate, queryClient, wrapper } = setup();
+    const closed = await failedQuery(
+      queryClient,
+      ['chat', 'messages', 'a'],
+      new ApiError(409, 'CHAT_UNAVAILABLE', 'Not yet.'),
+    );
+    queryClient.setQueryData(queryKeys.chatThreads, { pages: [], pageParams: [] });
+    renderHook(() => useChatRealtime(), { wrapper });
+    await flush();
+
+    await flush(POLL_INTERVAL_MS);
+    const polled = invalidate.mock.calls.at(-1)?.[0] as {
+      predicate: (q: typeof closed) => boolean;
+    };
+    expect(polled.predicate(closed)).toBe(false);
+
+    // The same list again changes nothing; a new list (an accept) reads the closed one once.
+    invalidate.mockClear();
+    const same = queryClient.getQueryData(queryKeys.chatThreads);
+    act(() => {
+      queryClient.setQueryData(queryKeys.chatThreads, same);
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+    act(() => {
+      queryClient.setQueryData(queryKeys.chatThreads, { pages: [{ threads: [] }], pageParams: [] });
+    });
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['chat'],
+      predicate: waitsForThreadChange,
+    });
   });
 });
