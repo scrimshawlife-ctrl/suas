@@ -59,7 +59,8 @@ function uuidArgument(value: unknown, name: 'report_id' | 'user_id'): string {
   return parsed.data;
 }
 
-function operatorArgument(value: unknown): string {
+/** The self-declared operator name every operator action requires (R22.15 (a)); refuses anything else. */
+export function operatorName(value: unknown): string {
   if (typeof value !== 'string' || !OPERATOR_NAME.test(value)) {
     throw new ModerationRefusedError(
       '`operator` must name who runs the action: 1 to 64 letters, digits, ".", "_" or "-".',
@@ -72,7 +73,7 @@ function operatorArgument(value: unknown): string {
  * The actor id of every operator write. The prefix keeps a self-declared name from passing for a
  * user id or a job's actor id in any audit, notice or approval query.
  */
-function operatorActorId(operator: string): string {
+export function operatorActorId(operator: string): string {
   return `operator:${operator}`;
 }
 
@@ -326,7 +327,7 @@ export async function runModerationAction(
   action: ModerationAction,
   args: ModerationArguments,
 ): Promise<Record<string, unknown>> {
-  const operator = operatorArgument(args.operator);
+  const operator = operatorName(args.operator);
   const run = (() => {
     switch (action) {
       case 'moderation-list': {
