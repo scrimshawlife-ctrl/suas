@@ -24,6 +24,11 @@
  * dismiss, `user_id` for suspend and unsuspend, and always `operator`, the self-declared name
  * recorded as the actor. Each is audited and is safe to repeat.
  *
+ * `{"action": "evidence-needed-by-counts", "operator", "tenant_id", "window_start", "window_end"}`
+ * returns the F1 live evidence counts (R22.16, released in SUAS-specs 0.20.0;
+ * src/evidence/needed-by-counts.ts): whole-window totals for one tenant, counts only, one Audit
+ * Event per run.
+ *
  * R21.9(b) (SUAS-specs 0.14.0): with SUAS_APP_DATABASE_SECRET_ID set, each migrate run then ensures
  * the `suas_app` role the API and job worker connect as, with that secret's password.
  */
@@ -33,6 +38,13 @@ import { loadConfig, type ConfigSource } from '../config/index.js';
 import { APP_DATABASE_ROLE, ensureAppRole } from '../db/app-role.js';
 import { createPool } from '../db/index.js';
 import { runMigrations } from '../db/migrator.js';
+import {
+  countNeededByEvidence,
+  EVIDENCE_ACTIONS,
+  isEvidenceAction,
+  type EvidenceAction,
+  type NeededByEvidenceCounts,
+} from '../evidence/index.js';
 import {
   isModerationAction,
   MODERATION_ACTIONS,
@@ -63,8 +75,13 @@ export interface MigrateLambdaEvent {
   readonly user_id?: unknown;
   /** moderation-list: how many open reports, 1 to 200 (default 50). */
   readonly limit?: unknown;
-  /** Every moderation action: who runs it, self-declared (1 to 64 letters, digits, `.`, `_`, `-`). */
+  /** Every moderation and evidence action: who runs it, self-declared (1 to 64 letters, digits, `.`, `_`, `-`). */
   readonly operator?: unknown;
+  /** evidence-needed-by-counts: the tenant counted. */
+  readonly tenant_id?: unknown;
+  /** evidence-needed-by-counts: the window, ISO 8601 UTC; start before end, end not in the future. */
+  readonly window_start?: unknown;
+  readonly window_end?: unknown;
 }
 
 export interface MigrateLambdaResult {
@@ -93,6 +110,11 @@ export interface RetireLambdaResult extends RetireStagingFixturesResult {
   readonly environment: string;
 }
 
+export interface EvidenceLambdaResult extends NeededByEvidenceCounts {
+  readonly action: EvidenceAction;
+  readonly environment: string;
+}
+
 export interface ModerationLambdaResult extends Record<string, unknown> {
   readonly action: (typeof MODERATION_ACTIONS)[number];
   readonly environment: string;
@@ -104,6 +126,7 @@ const ACTIONS = [
   'publish-check-in-questionnaire',
   'retire-staging-fixtures',
   ...MODERATION_ACTIONS,
+  ...EVIDENCE_ACTIONS,
 ] as const;
 
 /** Ensures the app role from its secret, read with the shared client; it must hold that login. */
@@ -126,6 +149,7 @@ export async function handler(
   | QuestionnaireLambdaResult
   | RetireLambdaResult
   | ModerationLambdaResult
+  | EvidenceLambdaResult
 > {
   const action = event.action ?? 'migrate';
   if (!(ACTIONS as readonly string[]).includes(action)) {
@@ -146,6 +170,10 @@ export async function handler(
     if (isModerationAction(action)) {
       const result = await runModerationAction(pool, action, event);
       return { ...result, action, environment: config.environment };
+    }
+    if (isEvidenceAction(action)) {
+      const counts = await countNeededByEvidence(pool, event);
+      return { action, environment: config.environment, ...counts };
     }
     if (action === 'retire-staging-fixtures') {
       const retired = await retireStagingFixtures(pool, config, event.fixture_registry);

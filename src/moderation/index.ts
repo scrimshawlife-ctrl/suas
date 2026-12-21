@@ -19,6 +19,8 @@ export {
   isModerationAction,
   MODERATION_ACTIONS,
   ModerationRefusedError,
+  operatorActorId,
+  operatorName,
   runModerationAction,
   type ModerationAction,
   type ModerationArguments,
