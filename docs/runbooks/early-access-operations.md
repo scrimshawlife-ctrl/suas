@@ -298,6 +298,32 @@ An unknown id, a malformed id or a schema this build cannot operate against fail
 On LOCAL the same actions run as `npm run moderation -- --operator <your name>` followed by `list [limit]`,
 `show <report_id>`, `dismiss <report_id>`, `suspend <user_id>` or `unsuspend <user_id>`.
 
+## 9. F1 live evidence counts (R22.16, released in SUAS-specs 0.20.0)
+
+Two internal operations-evidence counts for the F1 evidence record, as whole-window totals for one tenant (R22.16,
+D-105): M1, per draft field, how many submitted drafts kept the Intake Assistant's proposal of those where it proposed
+that field; M2, how many requests submitted in the window have a needed-by date. They are not a `REPORTING` metric:
+`SUAS_SENSITIVE_AGGREGATE_REPORTING` stays `disabled`. Do not split them by county, category, date, part of day,
+origin or person, and do not claim a suppression threshold. While needed-by extraction is off, `needed_by` is never
+proposed, so its M1 counts are 0 by design.
+
+1. **Run it** with your name, the tenant (the API function's `SUAS_BROWSER_TENANT_ID`) and a completed window in UTC
+   (start before end, end not in the future). The first window starts `2026-12-21T01:45:00Z`, after the contributor's
+   live check.
+
+   ```sh
+   aws lambda invoke --function-name <MigrateFunction> --cli-binary-format raw-in-base64-out \
+     --payload '{"action":"evidence-needed-by-counts","operator":"<your name>","tenant_id":"<tenant id>","window_start":"2026-12-21T01:45:00Z","window_end":"<now, UTC>"}' out.json
+   ```
+
+   The answer holds `draft_submits`, `draft_submits_without_proposal`, `kept.<field>.kept` and `.proposed` for
+   `category`, `summary`, `timing`, `meeting_place`, `destination` and `needed_by`, `requests_submitted` and
+   `requests_with_needed_by`; no id and no text. Each run writes one `NEEDED_BY_EVIDENCE_COUNTED` Audit Event with
+   your name and the window.
+
+2. **Record** the counts, the window and the tenant in a dated record in SUAS-specs `docs/implementation/`, each rate
+   with its numerator and denominator. Delete `out.json`.
+
 ## Tests that back this runbook
 
 - `infra/test/early-access-operations.test.ts`: the redeploy without `vaProduction`; the endpoint on the
@@ -315,3 +341,6 @@ On LOCAL the same actions run as `npm run moderation -- --operator <your name>` 
   `moderation-show` returns the note and copied message and nothing else of the chat; a suspension releases the
   helper's holds and revokes their sessions, applies only to an `ACTIVE` account, and is undone only when this flow
   made it.
+- `tests/integration/needed-by-evidence.test.ts`: `evidence-needed-by-counts` returns whole-window totals for one
+  tenant and counts only, writes one Audit Event per run, and refuses a missing operator, a bad tenant and a bad or
+  future window before any write.
