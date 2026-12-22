@@ -38,7 +38,7 @@ export function pacificDate(now: Date): string {
 }
 
 /** Calendar arithmetic only: UTC midnight has no DST, so adding whole days is exact. */
-function addDays(date: string, days: number): string {
+export function addDays(date: string, days: number): string {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + days);
   return day.toISOString().slice(0, 10);
