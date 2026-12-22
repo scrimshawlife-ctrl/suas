@@ -81,7 +81,17 @@ test('many messages: the newest is in view, earlier ones load on request, and re
   await expect(history(requester).getByText(`Note ${String(total)} of ${run}`)).toBeInViewport();
   await expect(history(requester).getByText(`Note 1 of ${run}`, { exact: true })).toHaveCount(0);
   const earlier = history(requester).getByRole('button', { name: 'Load earlier messages' });
-  await earlier.click();
+  // Wait for the older page itself, so a slow runner fails on behaviour, not on timing (#431).
+  await Promise.all([
+    requester.waitForResponse(
+      (r) =>
+        r.request().method() === 'GET' &&
+        r.url().includes('/chat/messages') &&
+        new URL(r.url()).searchParams.has('cursor') &&
+        r.ok(),
+    ),
+    earlier.click(),
+  ]);
   await expect(history(requester).getByText(`Note 1 of ${run}`, { exact: true })).toBeAttached();
   await expect(earlier).toHaveCount(0);
   await expect(history(requester)).toContainText('Dee R. accepted your request on');
