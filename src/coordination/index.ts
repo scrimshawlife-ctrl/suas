@@ -82,6 +82,7 @@ export {
   type HelperSlot,
 } from './helper-preferences.js';
 export {
+  addDays,
   assertNeededBy,
   NEEDED_BY_HORIZON_DAYS,
   NEEDED_BY_PARTS,
