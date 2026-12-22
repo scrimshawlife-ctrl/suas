@@ -14,8 +14,7 @@
  * `loadConfig`: the API's STAGING config requires the in-VPC relay, which a laptop has
  * no use for. It sends only the synthetic cases to Bedrock and refuses any other class.
  *
- * `SUAS_INTAKE_NEEDED_BY_READER=enabled` runs the intake suite with the rule-based reader as the
- * needed-by source (R22.17 (g), released in 0.21.0) in either mode; the report names the source.
+ * `SUAS_INTAKE_NEEDED_BY_READER=enabled` takes intake needed-by from the reader (R22.17 (g)).
  */
 
 import { loadConfig, type ConfigSource } from '../src/config/index.js';

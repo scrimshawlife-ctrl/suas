@@ -1,9 +1,6 @@
 /**
- * Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0): `-c chatAssist=true`
- * sets SUAS_CHAT_ASSIST_MODE=enabled on the API only, and only beside modelInference=bedrock.
- * Needed-by extraction (R22.3, SUAS-specs 0.15.0) follows the same rules with
- * `-c intakeNeededBy=true` and SUAS_INTAKE_NEEDED_BY_EXTRACTION. The needed-by reader (R22.17,
- * 0.21.0) uses no model: `-c intakeNeededByReader=true` sets SUAS_INTAKE_NEEDED_BY_READER alone.
+ * API-only intake and chat settings: `chatAssist` (R18.7) and `intakeNeededBy` (R22.3) need
+ * modelInference=bedrock; `intakeNeededByReader` (R22.17, 0.21.0) uses no model and needs neither.
  */
 
 import { describe, expect, it } from 'vitest';

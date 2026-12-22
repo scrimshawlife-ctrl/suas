@@ -1,9 +1,7 @@
 /**
- * Intake Assistant eval: runs the real assistant loop (`runIntakeAssistant`) over
- * the synthetic set with an in-memory Resource list, and scores the draft. Follow-ups
- * run as the follow-up route does: text joined, draft and last reply carried over.
- * Every turn proposes needed-by with today fixed at EVAL_TODAY (R22.3 (f), 0.15.0): from the model,
- * or from the reader with `SUAS_INTAKE_NEEDED_BY_READER=enabled` (R22.17 (g), 0.21.0).
+ * Intake eval: runs `runIntakeAssistant` over the synthetic set, follow-ups as the route runs them.
+ * Needed-by counts from EVAL_TODAY, proposed by the model (R22.3 (f)) or, with
+ * `SUAS_INTAKE_NEEDED_BY_READER=enabled`, by the reader (R22.17 (g), 0.21.0).
  */
 
 import {
