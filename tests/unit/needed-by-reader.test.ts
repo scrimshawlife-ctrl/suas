@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { NeededByPart } from '../../src/coordination/index.js';
-import { readNeededBy, type ReadNeededBy } from '../../src/intake/needed-by-reader.js';
+import { readNeededByFromWords, type ReadNeededBy } from '../../src/intake/needed-by-reader.js';
 import { EVAL_TODAY, INTAKE_EVAL_CASES } from '../../eval/intake/cases.js';
 
 const MON = '2026-12-21';
@@ -181,7 +181,75 @@ const MESSAGES: readonly Row[] = [
   ['Friday.\n\nI cannot drive.\n\nNot Friday, Saturday.', MON, on('2026-12-26')],
 ];
 
-describe('readNeededBy', () => {
+// Review fixes: ranges, refusals around a day, shifted days, holiday nouns, spacing.
+const TWO_DAYS: readonly Row[] = [
+  ['Tue or Wed', MON, null],
+  ['Mon or Tue', MON, null],
+  ['sat or sun', MON, null],
+  ['I need a ride Friday.\n\nsat or sun', MON, null],
+  ['the 24th or 25th', MON, null],
+  ['the 24th or the 25th', MON, null],
+  ['Dec 24 or 25', MON, null],
+  ['Dec 24-25', MON, null],
+  ['24th-26th', MON, null],
+  ['Monday through Wednesday', MON, null],
+  ['Friday to the 28th', MON, null],
+  ['Groceries Friday and 2 bags of rice please', MON, on('2026-12-25')],
+];
+
+const REFUSED_DAYS: readonly Row[] = [
+  ['Any day but Monday', MON, null],
+  ["I won't be home Monday", MON, null],
+  ['busy Monday', MON, null],
+  ["I'm busy on Monday", MON, null],
+  ['no Monday', MON, null],
+  ['unable to do Monday', MON, null],
+  ["Monday doesn't work", MON, null],
+  ['Monday is bad', MON, null],
+  ["Monday won't work", MON, null],
+  ['Monday is out', MON, null],
+  ["Monday's out", MON, null],
+  ['not Monday', MON, null],
+  ['Not Friday, Saturday works', MON, on('2026-12-26')],
+  ['Monday is bad, Tuesday works', MON, on('2026-12-22')],
+  ["I can't do Monday but Tuesday works", MON, on('2026-12-22')],
+  ["I'm not sure but Friday works", MON, on('2026-12-25')],
+  ['I have no ride Monday', MON, on('2026-12-28')],
+  ['I need food by Friday or I will not eat', MON, on('2026-12-25')],
+];
+
+const SHIFTED_DAYS: readonly Row[] = [
+  ['a week from today', MON, null],
+  ['a week from tomorrow', MON, null],
+  ['a week from Monday', MON, null],
+  ['two weeks from Monday', MON, null],
+  ['the Friday after next', MON, null],
+  ['Friday week', MON, null],
+  ['a week Friday', MON, null],
+];
+
+const HOLIDAY_NOUNS: readonly Row[] = [
+  ['I need Christmas presents for my kids', MON, null],
+  ['christmas dinner', MON, null],
+  ['my Christmas tree fell over', MON, null],
+  ['Xmas', MON, null],
+  ["New Year's resolution", MON, null],
+  ['on Xmas', MON, on('2026-12-25')],
+  ["on New Year's", MON, on('2027-01-01')],
+  ['Christmas Eve night', MON, on('2026-12-24', 'EVENING')],
+  ['Christmas afternoon', MON, on('2026-12-25', 'AFTERNOON')],
+];
+
+const MORE_NUMBERS_AND_SPACING: readonly Row[] = [
+  ['the morning of the 24th', MON, on('2026-12-24', 'MORNING')],
+  ['by 28th', MON, on('2026-12-28')],
+  ['I came in 3rd', MON, null],
+  [`I need a ride on${' '.repeat(30)}Friday`, MON, on('2026-12-25')],
+  ['by\t\tFriday', MON, on('2026-12-25')],
+  ['Friday.\r\n\r\nThanks', MON, on('2026-12-25')],
+];
+
+describe('readNeededByFromWords', () => {
   it.each([
     ...TODAY_AND_TOMORROW,
     ...WEEKDAYS,
@@ -192,21 +260,40 @@ describe('readNeededBy', () => {
     ...NEVER_INVENT,
     ...FALSE_FRIENDS,
     ...MESSAGES,
+    ...TWO_DAYS,
+    ...REFUSED_DAYS,
+    ...SHIFTED_DAYS,
+    ...HOLIDAY_NOUNS,
+    ...MORE_NUMBERS_AND_SPACING,
   ])('reads %j on %s', (text, today, expected) => {
-    expect(readNeededBy(text, today)).toEqual(expected);
+    expect(readNeededByFromWords(text, today)).toEqual(expected);
+  });
+
+  // Regression for catastrophic regex backtracking on long runs before a day.
+  it.each([
+    ['whitespace run', `I need a ride on${' '.repeat(2000)}x Friday`],
+    ['word run', `${'word '.repeat(400)}Friday`],
+    ['filler run', `${'on the next this '.repeat(120)}Friday`],
+    ['mixed spaces', `${'\t \u00a0'.repeat(700)}Friday`],
+    ['refusal run', `${'not '.repeat(500)}Friday`],
+    ['day run', 'Friday or '.repeat(200)],
+  ])('reads a 2,000-character %s in under 50 ms', (_name, text) => {
+    const started = performance.now();
+    readNeededByFromWords(text, MON);
+    expect(performance.now() - started).toBeLessThan(50);
   });
 
   it('reads nothing from empty text', () => {
-    expect(readNeededBy('', MON)).toBeNull();
+    expect(readNeededByFromWords('', MON)).toBeNull();
   });
 });
 
-describe('readNeededBy on the intake eval cases', () => {
+describe('readNeededByFromWords on the intake eval cases', () => {
   const scored = INTAKE_EVAL_CASES.filter((c) => c.neededBy !== undefined);
 
   it.each(scored.map((c) => [c.id, c] as const))('%s', (_id, c) => {
     const text = [c.text, ...(c.followUps ?? [])].join('\n\n');
-    const read = readNeededBy(text, EVAL_TODAY);
+    const read = readNeededByFromWords(text, EVAL_TODAY);
     if (c.neededBy === null || c.neededBy === undefined) {
       expect(read).toBeNull();
       return;
