@@ -42,7 +42,9 @@ async function draftWith(
   const run = await runIntakeAssistant(model, noResources, {
     intakeText: 'I need groceries on Thursday morning.',
     draft: options.draft ?? EMPTY_DRAFT_FIELDS,
-    ...(options.today !== undefined ? { neededBy: { today: options.today } } : {}),
+    ...(options.today !== undefined
+      ? { neededBy: { today: options.today, source: 'model' as const } }
+      : {}),
   });
   return { run, model };
 }

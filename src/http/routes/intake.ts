@@ -35,6 +35,7 @@ import {
   runIntakeAssistant,
   type IntakeResource,
   type IntakeRun,
+  type NeededBySource,
 } from '../../intake/assistant.js';
 import {
   createDraft,
@@ -75,6 +76,8 @@ export interface IntakeRouteDeps extends RouteContext {
   readonly safetyCopyMode: SafetyCopyMode;
   /** `SUAS_INTAKE_NEEDED_BY_EXTRACTION=enabled`: the model may propose needed-by (R22.3). */
   readonly neededByExtraction: boolean;
+  /** `SUAS_INTAKE_NEEDED_BY_READER=enabled`: the reader proposes it instead (R22.17). */
+  readonly neededByReader: boolean;
 }
 
 /** One Veteran message. The bound keeps a prompt, and a stored draft, small. */
@@ -154,9 +157,15 @@ function turnView(run: IntakeRun, draft: ServiceRequestDraft | undefined, mode: 
 }
 
 export function registerIntakeRoutes(app: FastifyInstance, deps: IntakeRouteDeps): void {
+  // The reader wins when both are on (R22.17 (e)).
+  const source: NeededBySource | undefined = deps.neededByReader
+    ? 'reader'
+    : deps.neededByExtraction
+      ? 'model'
+      : undefined;
   // Read per turn, so "today" is the Pacific date when the Veteran writes.
   const neededBy = () =>
-    deps.neededByExtraction ? { neededBy: { today: pacificDate(new Date()) } } : {};
+    source === undefined ? {} : { neededBy: { today: pacificDate(new Date()), source } };
 
   // R19.9 (D-073, released in 0.12.0): each turn that reaches the model spends one of the
   // Veteran's own budget; crisis turns and the plain-form fallback never do (see `beforeModel`).

@@ -560,6 +560,7 @@ function registerRequestArea(app: FastifyInstance, { deps, pool }: SignedInArea)
       modelInference: deps.modelInference,
       safetyCopyMode: deps.config.safetyCopyMode,
       neededByExtraction: deps.config.intake.neededByExtraction,
+      neededByReader: deps.config.intake.neededByReader,
     });
   }
 

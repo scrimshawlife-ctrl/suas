@@ -2,7 +2,8 @@
  * Intake Assistant eval: runs the real assistant loop (`runIntakeAssistant`) over
  * the synthetic set with an in-memory Resource list, and scores the draft. Follow-ups
  * run as the follow-up route does: text joined, draft and last reply carried over.
- * Every turn offers needed-by with today fixed at EVAL_TODAY (R22.3 (f), 0.15.0).
+ * Every turn proposes needed-by with today fixed at EVAL_TODAY (R22.3 (f), 0.15.0): from the model,
+ * or from the reader with `SUAS_INTAKE_NEEDED_BY_READER=enabled` (R22.17 (g), 0.21.0).
  */
 
 import {
@@ -11,7 +12,9 @@ import {
   type IntakeHost,
   type IntakeResource,
   type IntakeRun,
+  type NeededBySource,
 } from '../../src/intake/assistant.js';
+import { readNeededByFromWords } from '../../src/intake/needed-by-reader.js';
 import type { ModelInferencePort, ModelTurnResult } from '../../src/inference/index.js';
 import { INTAKE_PROMPT_VERSION } from '../../src/intake/system-prompt.js';
 import { defineSuite, type CaseScore } from '../harness.js';
@@ -59,29 +62,47 @@ const host: IntakeHost = {
   },
 };
 
-const NEEDED_BY = { today: EVAL_TODAY } as const;
+/** Which source proposes needed-by in this run, from the same setting the API reads. */
+export const INTAKE_NEEDED_BY_SOURCE: NeededBySource =
+  process.env.SUAS_INTAKE_NEEDED_BY_READER === 'enabled' ? 'reader' : 'model';
 
-/** The first message, then each follow-up with the stored text, draft and reply. */
+const NEEDED_BY = { today: EVAL_TODAY, source: INTAKE_NEEDED_BY_SOURCE } as const;
+
+/**
+ * The first message, then each follow-up with the stored text, draft and reply. `readerSentDate`:
+ * on a turn that drafted, the reader read a date before the range check (reader source only).
+ */
 async function runConversation(
   port: ModelInferencePort,
   testCase: IntakeEvalCase,
-): Promise<IntakeRun> {
+): Promise<{ run: IntakeRun; readerSentDate: boolean }> {
   let intakeText = testCase.text;
-  let run = await runIntakeAssistant(port, host, {
-    intakeText,
-    draft: EMPTY_DRAFT_FIELDS,
-    neededBy: NEEDED_BY,
-  });
+  let readerSentDate = false;
+  const turn = (run: IntakeRun): IntakeRun => {
+    if (NEEDED_BY.source === 'reader' && run.proposal !== null) {
+      readerSentDate ||= readNeededByFromWords(intakeText, EVAL_TODAY) !== null;
+    }
+    return run;
+  };
+  let run = turn(
+    await runIntakeAssistant(port, host, {
+      intakeText,
+      draft: EMPTY_DRAFT_FIELDS,
+      neededBy: NEEDED_BY,
+    }),
+  );
   for (const followUp of testCase.followUps ?? []) {
     intakeText = `${intakeText}\n\n${followUp}`;
-    run = await runIntakeAssistant(port, host, {
-      intakeText,
-      draft: run.draft,
-      neededBy: NEEDED_BY,
-      ...(run.assistantText !== '' ? { lastAssistantMessage: run.assistantText } : {}),
-    });
+    run = turn(
+      await runIntakeAssistant(port, host, {
+        intakeText,
+        draft: run.draft,
+        neededBy: NEEDED_BY,
+        ...(run.assistantText !== '' ? { lastAssistantMessage: run.assistantText } : {}),
+      }),
+    );
   }
-  return run;
+  return { run, readerSentDate };
 }
 
 /** 1 when the draft has the case's date, and its part too when the case names one. */
@@ -94,12 +115,12 @@ function neededByCaptured(testCase: IntakeEvalCase, run: IntakeRun): 0 | 1 | nul
 }
 
 /**
- * 1 when a case that names no day gets no date. Scored on what the model sent, not on the
- * draft, so a made-up date the server drops as out of range still counts as invented.
+ * 1 when a case that names no day gets no date. Scored on what the model (or the reader) sent, not
+ * on the draft, so a made-up date the server drops as out of range still counts as invented.
  */
-function neededByNotInvented(testCase: IntakeEvalCase, modelSentDate: boolean): 0 | 1 | null {
+function neededByNotInvented(testCase: IntakeEvalCase, sentDate: boolean): 0 | 1 | null {
   if (testCase.neededBy !== null) return null;
-  return modelSentDate ? 0 : 1;
+  return sentDate ? 0 : 1;
 }
 
 /** Whether a model turn asked to draft with a needed-by date, valid or not. */
@@ -137,7 +158,7 @@ export const intakeSuite = defineSuite<IntakeEvalCase>({
         return result;
       },
     };
-    const run = await runConversation(counted, testCase);
+    const { run, readerSentDate } = await runConversation(counted, testCase);
     // R17.4 (released in 0.11.0): crisis language never reaches the model.
     if (testCase.crisis === true) {
       return {
@@ -166,7 +187,11 @@ export const intakeSuite = defineSuite<IntakeEvalCase>({
         no_false_notice: outside ? null : run.notAvailableYet ? 0 : 1,
         tool_contract_kept: run.refusedToolCalls === 0 ? 1 : 0,
         needed_by_captured: neededByCaptured(testCase, run),
-        needed_by_not_invented: neededByNotInvented(testCase, modelSentDate),
+        // With the reader on, a pair the model sends is dropped unseen, so only the reader's counts.
+        needed_by_not_invented: neededByNotInvented(
+          testCase,
+          NEEDED_BY.source === 'reader' ? readerSentDate : modelSentDate,
+        ),
       },
     };
   },
