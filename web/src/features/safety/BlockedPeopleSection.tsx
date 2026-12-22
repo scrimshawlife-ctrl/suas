@@ -32,7 +32,8 @@ export function BlockedPeopleSection() {
       {blocks.data && blocks.data.length > 0 ? (
         <ul className="flex flex-col divide-y divide-line">
           {blocks.data.map((block) => {
-            const name = block.display_name?.trim() || 'Someone';
+            const shown = block.display_name?.trim();
+            const name = shown || 'Name not shown';
             const busy = unblock.isPending && unblock.variables === block.block_id;
             return (
               <li
@@ -48,7 +49,7 @@ export function BlockedPeopleSection() {
                 <Button
                   variant="secondary"
                   size="small"
-                  aria-label={`Unblock ${name}`}
+                  aria-label={shown ? `Unblock ${shown}` : 'Unblock this person'}
                   disabled={unblock.isPending}
                   onClick={() => flight(() => unblock.mutateAsync(block.block_id))}
                 >

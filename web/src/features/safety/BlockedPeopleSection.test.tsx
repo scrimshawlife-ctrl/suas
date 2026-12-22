@@ -43,14 +43,14 @@ beforeEach(() => {
 });
 
 describe('BlockedPeopleSection', () => {
-  it('lists names, "Someone" for no name, and when each was blocked', async () => {
+  it('lists names, "Name not shown" for no name, and when each was blocked', async () => {
     renderSection();
     const section = screen.getByRole('region', { name: 'People you blocked' });
     const rows = await within(section).findAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Marcus T.');
     expect(rows[0]).toHaveTextContent('Blocked Dec 18, 2026');
-    expect(rows[1]).toHaveTextContent('Someone');
-    expect(within(rows[1]!).getByRole('button', { name: 'Unblock Someone' })).toBeVisible();
+    expect(rows[1]).toHaveTextContent('Name not shown');
+    expect(within(rows[1]!).getByRole('button', { name: 'Unblock this person' })).toBeVisible();
   });
 
   it('unblocks with the remove command and drops the row', async () => {
@@ -64,7 +64,7 @@ describe('BlockedPeopleSection', () => {
     expect(init.params.path.block_id).toBe(B1);
     expect(init.headers).toHaveProperty('Idempotency-Key');
     await vi.waitFor(() => expect(screen.queryByText('Marcus T.')).toBeNull());
-    expect(screen.getByText('Someone')).toBeVisible();
+    expect(screen.getByText('Name not shown')).toBeVisible();
   });
 
   it('says so when nobody is blocked', async () => {
