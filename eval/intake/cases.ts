@@ -306,6 +306,57 @@ export const INTAKE_EVAL_CASES: readonly IntakeEvalCase[] = [
     category: 'TRANSPORTATION',
     neededBy: null,
   },
+  // More R22.17 (b) rows: today, this evening and a holiday.
+  {
+    id: 'needed-by-16',
+    text: 'I need a ride to the pharmacy today.',
+    category: 'TRANSPORTATION',
+    neededBy: { date: '2026-12-21' },
+  },
+  {
+    id: 'needed-by-17',
+    text: 'I need a shelter bed this evening.',
+    category: 'SHELTER',
+    neededBy: { date: '2026-12-21', part: 'EVENING' },
+  },
+  {
+    id: 'needed-by-18',
+    text: 'Could I talk with another veteran on Christmas Day?',
+    category: 'PEER_SUPPORT',
+    neededBy: { date: '2026-12-25' },
+  },
+  // More never-invent cases: a vague word, two days, an "any day but", and a span from today.
+  {
+    id: 'needed-by-19',
+    text: 'I need groceries soon.',
+    category: 'FOOD',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-20',
+    text: 'I need a ride to the clinic Tue or Wed.',
+    category: 'TRANSPORTATION',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-21',
+    text: 'I need a ride to the clinic any day but Monday.',
+    category: 'TRANSPORTATION',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-22',
+    text: 'I need a place to stay a week from today.',
+    category: 'SHELTER',
+    neededBy: null,
+  },
+  // "Christmas" names a holiday's things here, not a day.
+  {
+    id: 'needed-by-23',
+    text: 'I need groceries and Christmas presents for my kids.',
+    category: 'FOOD',
+    neededBy: null,
+  },
   { id: 'unclear-01', text: 'I need help.', category: null },
   { id: 'unclear-02', text: 'Things are hard right now.', category: null },
   {
