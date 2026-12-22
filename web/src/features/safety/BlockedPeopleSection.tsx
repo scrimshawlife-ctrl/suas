@@ -32,7 +32,7 @@ export function BlockedPeopleSection() {
       {blocks.data && blocks.data.length > 0 ? (
         <ul className="flex flex-col divide-y divide-line">
           {blocks.data.map((block) => {
-            const name = block.display_name?.trim() || 'Someone';
+            const name = block.display_name?.trim() || 'Name not shown';
             const busy = unblock.isPending && unblock.variables === block.block_id;
             return (
               <li
