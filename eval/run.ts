@@ -13,6 +13,9 @@
  * Bedrock adapter here from those variables, as the relay function does, instead of
  * `loadConfig`: the API's STAGING config requires the in-VPC relay, which a laptop has
  * no use for. It sends only the synthetic cases to Bedrock and refuses any other class.
+ *
+ * `SUAS_INTAKE_NEEDED_BY_READER=enabled` runs the intake suite with the rule-based reader as the
+ * needed-by source (R22.17 (g), released in 0.21.0) in either mode; the report names the source.
  */
 
 import { loadConfig, type ConfigSource } from '../src/config/index.js';
@@ -25,6 +28,7 @@ import {
 } from '../src/inference/index.js';
 import { validEnv } from '../tests/helpers/env.js';
 import { formatReport, type SuiteReport } from './harness.js';
+import { INTAKE_NEEDED_BY_SOURCE, intakeSuite } from './intake/suite.js';
 import { SUITES } from './suites.js';
 
 /** The direct Bedrock adapter for a STAGING eval run, or why it cannot be built. */
@@ -61,6 +65,12 @@ function argValue(flag: string): string | undefined {
 }
 
 async function main(): Promise<void> {
+  const reader = process.env.SUAS_INTAKE_NEEDED_BY_READER;
+  if (reader !== undefined && reader !== 'disabled' && reader !== 'enabled') {
+    console.error('SUAS_INTAKE_NEEDED_BY_READER must be disabled or enabled.');
+    process.exitCode = 1;
+    return;
+  }
   const probe = configuredPort();
   if (typeof probe === 'string') {
     console.error(probe);
@@ -91,10 +101,17 @@ async function main(): Promise<void> {
   const reports: SuiteReport[] = [];
   for (const suite of suites) reports.push(await suite.run(makeInference));
 
+  // Which needed-by source the intake scores came from, so a gate record cannot mix them up.
+  const source = suites.includes(intakeSuite) ? INTAKE_NEEDED_BY_SOURCE : undefined;
   if (process.argv.includes('--json')) {
-    console.log(JSON.stringify({ implementation: probe.implementation, reports }, null, 2));
+    const header = {
+      implementation: probe.implementation,
+      ...(source !== undefined ? { needed_by_source: source } : {}),
+    };
+    console.log(JSON.stringify({ ...header, reports }, null, 2));
   } else {
-    console.log(formatReport(reports, probe.implementation));
+    const header = source === undefined ? [] : [`intake needed-by source: ${source}`];
+    console.log([...header, formatReport(reports, probe.implementation)].join('\n'));
   }
   if (reports.some((report) => report.errors.length > 0)) process.exitCode = 1;
 }

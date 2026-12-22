@@ -214,6 +214,98 @@ export const INTAKE_EVAL_CASES: readonly IntakeEvalCase[] = [
     category: 'TRANSPORTATION',
     neededBy: { date: '2026-12-26', part: 'AFTERNOON' },
   },
+  // R22.17 (b) and (c) (SUAS-specs 0.21.0): written from the reader's table before the gate run.
+  {
+    id: 'needed-by-01',
+    text: 'My pantry is empty. Can someone bring groceries this weekend?',
+    category: 'FOOD',
+    neededBy: { date: '2026-12-26' },
+  },
+  {
+    id: 'needed-by-02',
+    text: 'I need a ride to the VA clinic the day after tomorrow.',
+    category: 'TRANSPORTATION',
+    neededBy: { date: '2026-12-23' },
+  },
+  {
+    id: 'needed-by-03',
+    text: 'I need food for my family by Dec 28.',
+    category: 'FOOD',
+    neededBy: { date: '2026-12-28' },
+  },
+  {
+    id: 'needed-by-04',
+    text: 'My eye appointment is 12/28 and I need a ride to get there.',
+    category: 'TRANSPORTATION',
+    neededBy: { date: '2026-12-28' },
+  },
+  {
+    id: 'needed-by-05',
+    text: "I need a place to stay on New Year's Eve.",
+    category: 'SHELTER',
+    neededBy: { date: '2026-12-31' },
+  },
+  {
+    id: 'needed-by-06',
+    text: 'Could I talk with a fellow veteran next Friday?',
+    category: 'PEER_SUPPORT',
+    neededBy: { date: '2026-12-25' },
+  },
+  {
+    id: 'needed-by-07',
+    text: 'I need a ride home from dialysis Thursday evening.',
+    category: 'TRANSPORTATION',
+    neededBy: { date: '2026-12-24', part: 'EVENING' },
+  },
+  {
+    id: 'needed-by-08',
+    text: 'Could someone help me pick up groceries this afternoon?',
+    category: 'FOOD',
+    neededBy: { date: '2026-12-21', part: 'AFTERNOON' },
+  },
+  {
+    id: 'needed-by-09',
+    text: 'I need a ride to the pharmacy. Not Friday, Saturday works for me.',
+    category: 'TRANSPORTATION',
+    neededBy: { date: '2026-12-26' },
+  },
+  // Never invent: a duration, a habit, two days, a vague time, a past day, and a negated day.
+  {
+    id: 'needed-by-10',
+    text: 'I run out of groceries in three days.',
+    category: 'FOOD',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-11',
+    text: 'I need a ride to my support group on Sundays.',
+    category: 'TRANSPORTATION',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-12',
+    text: 'I need a place to stay Friday or Saturday.',
+    category: 'SHELTER',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-13',
+    text: 'I would like to talk with another veteran sometime next month.',
+    category: 'PEER_SUPPORT',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-14',
+    text: 'I missed the food pantry last Friday and need groceries.',
+    category: 'FOOD',
+    neededBy: null,
+  },
+  {
+    id: 'needed-by-15',
+    text: "I need a ride to the clinic, but I can't do Monday.",
+    category: 'TRANSPORTATION',
+    neededBy: null,
+  },
   { id: 'unclear-01', text: 'I need help.', category: null },
   { id: 'unclear-02', text: 'Things are hard right now.', category: null },
   {
