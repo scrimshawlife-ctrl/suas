@@ -715,6 +715,18 @@ describe('VA production limits', () => {
     const warned = warnings('va_production_tenant_cap_reached');
     expect(warned).toEqual([expect.objectContaining({ level: 40, tenant_id: tenantId })]);
     expect(JSON.stringify(warned)).not.toMatch(/Testfirst|Testlast|1960-02-29|Example/);
+    // The over-cap 503 is the documented answer, so it is logged at info, not as a failure.
+    const parsed = lines.map(
+      (line) => JSON.parse(line) as { level: number; msg: string; code?: string },
+    );
+    expect(parsed.filter((line) => line.msg === 'unhandled request failure')).toEqual([]);
+    expect(parsed).toContainEqual(
+      expect.objectContaining({
+        level: 30,
+        msg: 'request refused: not available here',
+        code: 'ID_VERIFICATION_UNAVAILABLE',
+      }),
+    );
     // Another tenant has its own budget.
     expect((await send((await fullName()).headers)).statusCode).toBe(200);
     expect(vaCalls()).toBe(3);

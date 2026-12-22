@@ -44,6 +44,7 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- A 503 that only says a feature is off here, `ID_VERIFICATION_UNAVAILABLE` (VA confirmation off, or the STAGING fixture gate) or `CHAT_REALTIME_UNAVAILABLE` (push off), is logged at info as "request refused: not available here" instead of as an "unhandled request failure" at error level, and the web app no longer retries `ID_VERIFICATION_UNAVAILABLE`. On early access the verify page's licence check made three such calls and three error lines per visit; now one call and no error line. The responses are unchanged.
 - Settings, "People you blocked": a person with no display name shows "Name not shown" (was "Someone"), and their Unblock button reads "Unblock this person" to a screen reader.
 - Tests: the e2e OpenAPI check no longer reports a response whose page already closed as a contract break (#422), and the chat paging e2e test waits for the earlier-messages response instead of a fixed timeout (#431).
 - Chat no longer re-reads a closed conversation every 10 seconds. A conversation that answered 404 or 409 `CHAT_UNAVAILABLE` (nobody has accepted yet, or, by design, a requester whose helper blocked them, R22.15 (b)) is left out of the chat poll and read once more whenever the thread list changes, so an accept still opens it. The approval-wait 409 and every other error keep polling; returning to the tab still refreshes everything.

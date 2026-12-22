@@ -118,6 +118,8 @@ interface DomainHttpError {
   readonly code: string;
   readonly httpStatus: number;
   readonly retryAfterSeconds?: number;
+  /** A refusal because the feature is off here, not a failure (see `expected` on the error). */
+  readonly expected?: boolean;
 }
 
 /** Errors that declare a released API error code and HTTP status. API.md §6. */
@@ -133,6 +135,7 @@ function asDomainError(error: unknown): DomainHttpError | undefined {
     code?: unknown;
     httpStatus?: unknown;
     retryAfterSeconds?: unknown;
+    expected?: unknown;
   };
   if (typeof candidate.code !== 'string' || typeof candidate.httpStatus !== 'number') {
     return undefined;
@@ -145,6 +148,7 @@ function asDomainError(error: unknown): DomainHttpError | undefined {
     candidate.retryAfterSeconds > 0
       ? { retryAfterSeconds: Math.ceil(candidate.retryAfterSeconds) }
       : {}),
+    ...(candidate.expected === true ? { expected: true } : {}),
   };
 }
 
@@ -303,7 +307,13 @@ function registerErrorHandlers(app: FastifyInstance): void {
       void reply.header('retry-after', String(domain.retryAfterSeconds));
     }
 
-    if (status >= 500) {
+    // A 503 for a feature that is off here is the documented answer, not a failure (API.md §6).
+    if (domain?.expected === true) {
+      request.log.info(
+        { code: domain.code, route: failureRoute(request) },
+        'request refused: not available here',
+      );
+    } else if (status >= 500) {
       request.log.error({ err: error, route: failureRoute(request) }, 'unhandled request failure');
     }
 

@@ -53,12 +53,16 @@ export function isConnectionError(value: unknown): boolean {
   return !isApiError(value) || value.status === 408;
 }
 
+/** 503 codes the API documents as "not offered here", not an outage: a retry gets the same answer. */
+const NOT_AN_OUTAGE: ReadonlySet<string> = new Set(['ID_VERIFICATION_UNAVAILABLE']);
+
 /**
- * The app wide query `retry` (`query-client.ts`): a 4xx will not change on retry; a 5xx or a
- * dropped connection gets two more tries.
+ * The app wide query `retry` (`query-client.ts`): a 4xx, or a 503 that only says a feature is off
+ * here, will not change on retry; any other 5xx or a dropped connection gets two more tries.
  */
 export function retryServerErrors(failureCount: number, error: unknown): boolean {
-  return !(isApiError(error) && error.status < 500) && failureCount < 2;
+  if (isApiError(error) && (error.status < 500 || NOT_AN_OUTAGE.has(error.code))) return false;
+  return failureCount < 2;
 }
 
 /**
