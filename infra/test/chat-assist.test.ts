@@ -2,7 +2,8 @@
  * Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0): `-c chatAssist=true`
  * sets SUAS_CHAT_ASSIST_MODE=enabled on the API only, and only beside modelInference=bedrock.
  * Needed-by extraction (R22.3, SUAS-specs 0.15.0) follows the same rules with
- * `-c intakeNeededBy=true` and SUAS_INTAKE_NEEDED_BY_EXTRACTION.
+ * `-c intakeNeededBy=true` and SUAS_INTAKE_NEEDED_BY_EXTRACTION. The needed-by reader (R22.17,
+ * 0.21.0) uses no model: `-c intakeNeededByReader=true` sets SUAS_INTAKE_NEEDED_BY_READER alone.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -83,5 +84,36 @@ describe('intake needed-by extraction', () => {
       /intakeNeededBy=true.*modelInference=bedrock/,
     );
     expect(() => synthesize({ ...BEDROCK, intakeNeededBy: 'yes' })).toThrow(/true or false/);
+  });
+});
+
+describe('intake needed-by reader', () => {
+  it('adds no SUAS_INTAKE_NEEDED_BY_READER by default', () => {
+    expect(variablesOf(synthesize({}).backend, 'run.sh')).not.toHaveProperty(
+      'SUAS_INTAKE_NEEDED_BY_READER',
+    );
+  });
+
+  it('enables it on the API alone, with no model inference', async () => {
+    const { backend } = synthesize({ intakeNeededByReader: 'true' });
+    expect(variablesOf(backend, 'run.sh')).toMatchObject({
+      SUAS_INTAKE_NEEDED_BY_READER: 'enabled',
+    });
+    expect(variablesOf(backend, 'run.sh')).not.toHaveProperty(
+      'SUAS_MODEL_INFERENCE_RELAY_FUNCTION',
+    );
+    expect(variablesOf(backend, 'job-worker.handler')).not.toHaveProperty(
+      'SUAS_INTAKE_NEEDED_BY_READER',
+    );
+    // The API's real startup check accepts the synthesized environment.
+    const json = backend.toJSON();
+    const resources = { ...json.Resources, ...(json.Parameters ?? {}) };
+    const result = tryLoadConfig(await validationEnv(variablesOf(backend, 'run.sh'), resources));
+    expect(result.ok ? [] : result.issues).toEqual([]);
+    if (result.ok) expect(result.config.intake.neededByReader).toBe(true);
+  });
+
+  it('refuses values other than true/false', () => {
+    expect(() => synthesize({ intakeNeededByReader: 'yes' })).toThrow(/true or false/);
   });
 });

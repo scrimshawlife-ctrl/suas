@@ -607,6 +607,10 @@ export class BackendStack extends Stack {
         apiFunction.addEnvironment('SUAS_INTAKE_NEEDED_BY_EXTRACTION', 'enabled');
       }
     }
+    // R22.17 (SUAS-specs 0.21.0): rules in the API's own code, no model, so no relay or IAM.
+    if (config.intakeNeededByReader) {
+      apiFunction.addEnvironment('SUAS_INTAKE_NEEDED_BY_READER', 'enabled');
+    }
     apiFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
