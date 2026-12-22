@@ -85,16 +85,30 @@ async function readBody(response: Response): Promise<string> {
 }
 
 /**
+ * Whether the real backend sent this response and it can still be checked. A `page.route`
+ * fulfilment has no server address (a mock). A response whose page, context or browser closed
+ * before the check ran has nothing left to check, so it is skipped, not reported (issue #422).
+ */
+async function fromLiveBackend(response: Response): Promise<boolean> {
+  try {
+    return (await response.serverAddr()) !== null;
+  } catch (error) {
+    if (/Target page, context or browser has been closed/.test(String(error))) return false;
+    throw error;
+  }
+}
+
+/**
  * Checks one response. Returns undefined for anything outside the contract (assets, dev and
- * mocked routes), else the operation, the `{command}` path value if any, and any problem.
+ * mocked routes, closed pages), else the operation, the `{command}` path value if any, and any
+ * problem.
  */
 export async function checkResponse(
   response: Response,
 ): Promise<{ operationId: string; command?: string; problem?: string } | undefined> {
   const { pathname } = new URL(response.url());
   if (!pathname.startsWith('/api/v0/') || pathname.startsWith('/api/v0/dev/')) return undefined;
-  // A `page.route` fulfilment has no server address: it is a mock, not the real backend.
-  if ((await response.serverAddr()) === null) return undefined;
+  if (!(await fromLiveBackend(response))) return undefined;
   const method = response.request().method();
   const label = `${method} ${pathname} ${String(response.status())}`;
   const op = operations.find((o) => o.method === method && o.pattern.test(pathname));
