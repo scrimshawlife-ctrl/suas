@@ -26,6 +26,7 @@ import {
 import { neededByInRange, readNeededBy, type NeededByPart } from '../coordination/index.js';
 import type { JsonObject } from '../jobs/index.js';
 import { detectCrisisLanguage } from './crisis-check.js';
+import { readNeededByFromWords } from './needed-by-reader.js';
 import { INTAKE_SYSTEM_PROMPT, NEEDED_BY_PROMPT_RULE } from './system-prompt.js';
 import {
   draftServiceRequestInput,
@@ -129,6 +130,9 @@ export const EMPTY_DRAFT_FIELDS: IntakeDraftFields = {
  */
 export type IntakeOutcome = 'DRAFT_READY' | 'NO_DRAFT' | 'FALLBACK_FORM' | 'CRISIS_SUPPORT';
 
+/** Where a proposed needed-by pair comes from: the model (R22.3) or the reader (R22.17). */
+export type NeededBySource = 'model' | 'reader';
+
 export interface IntakeRunInput {
   /** Everything the Veteran has typed so far, oldest first. */
   readonly intakeText: string;
@@ -142,10 +146,11 @@ export interface IntakeRunInput {
    */
   readonly beforeModel?: () => Promise<void>;
   /**
-   * Set when `SUAS_INTAKE_NEEDED_BY_EXTRACTION` is enabled (R22.3): the model may propose a
-   * needed-by pair, and `today` is the Pacific date (`pacificDate`) it is counted from.
+   * Unset: no needed-by proposal, and a draft keeps the person's own pair. `today` is the Pacific
+   * date (`pacificDate`) a proposal counts from. `model` (R22.3): the model may propose the pair.
+   * `reader` (R22.17): the rule-based reader proposes it from `intakeText`; the model is not asked.
    */
-  readonly neededBy?: { readonly today: string };
+  readonly neededBy?: { readonly today: string; readonly source: NeededBySource };
 }
 
 export interface IntakeRun {
@@ -153,8 +158,9 @@ export interface IntakeRun {
   readonly assistantText: string;
   readonly draft: IntakeDraftFields;
   /**
-   * R22.4: the draft as the model proposed it this turn, or null when no draft call was accepted.
-   * Needed-by is null when extraction is off, so a person's own date never counts as the model's.
+   * R22.4: the draft as the assistant proposed it this turn, or null when no draft call was
+   * accepted. Needed-by is the model's or the reader's pair, and null when `neededBy` is unset, so
+   * a person's own date never counts as proposed.
    */
   readonly proposal: IntakeDraftFields | null;
   /** Resources returned by search_resources, in the order found, without repeats. */
@@ -195,7 +201,7 @@ function renderUserMessage(input: IntakeRunInput): string {
             needed_by_part: input.draft.neededByPart,
           }),
         );
-  const today = input.neededBy === undefined ? '' : todayLine(input.neededBy.today);
+  const today = input.neededBy?.source === 'model' ? todayLine(input.neededBy.today) : '';
   return `${today}${memory}<intake_text>\n${safeText}\n</intake_text>\n\nCurrent draft: ${current}`;
 }
 
@@ -283,11 +289,29 @@ function proposedNeededBy(input: Record<string, unknown>, today: string): Needed
     : { neededByDate: null, neededByPart: null };
 }
 
-function runDraft(
-  call: ModelToolCall,
-  state: RunState,
-  neededBy: IntakeRunInput['neededBy'],
-): ToolOutcome {
+/**
+ * The pair a draft call leaves. Unset: the person's own pair stays (R22.3 (e)). Model: its new
+ * proposal, so a redraft naming no day clears it. Reader: the reader's pair from the person's words,
+ * range-checked the same way, and whatever the model sent is dropped (R22.17 (e)).
+ */
+function draftNeededBy(
+  input: IntakeRunInput,
+  modelPair: Record<string, unknown>,
+  current: NeededByFields,
+): NeededByFields {
+  const { neededBy } = input;
+  if (neededBy === undefined) {
+    return { neededByDate: current.neededByDate, neededByPart: current.neededByPart };
+  }
+  if (neededBy.source === 'model') return proposedNeededBy(modelPair, neededBy.today);
+  const read = readNeededByFromWords(input.intakeText, neededBy.today);
+  return proposedNeededBy(
+    { needed_by_date: read?.date, needed_by_part: read?.part },
+    neededBy.today,
+  );
+}
+
+function runDraft(call: ModelToolCall, state: RunState, run: IntakeRunInput): ToolOutcome {
   const raw = call.input;
   const input =
     typeof raw === 'object' && raw !== null && !Array.isArray(raw)
@@ -323,14 +347,10 @@ function runDraft(
     timing: parsed.data.timing ?? null,
     meetingPlace: parsed.data.meeting_place ?? null,
     destination: parsed.data.destination ?? null,
-    // Enabled: the model's new proposal, so a redraft naming no day clears it. Disabled: whatever
-    // the model sent is dropped and the person's own choice stays (R22.3 (e)).
-    ...(neededBy === undefined
-      ? { neededByDate: state.draft.neededByDate, neededByPart: state.draft.neededByPart }
-      : proposedNeededBy({ needed_by_date, needed_by_part }, neededBy.today)),
+    ...draftNeededBy(run, { needed_by_date, needed_by_part }, state.draft),
   };
   state.proposal =
-    neededBy === undefined
+    run.neededBy === undefined
       ? { ...state.draft, neededByDate: null, neededByPart: null }
       : state.draft;
   return { content: 'Draft saved. The Veteran will review it before submitting.' };
@@ -340,7 +360,7 @@ async function runTool(
   call: ModelToolCall,
   host: IntakeHost,
   state: RunState,
-  neededBy: IntakeRunInput['neededBy'],
+  run: IntakeRunInput,
 ): Promise<ToolOutcome> {
   if (!isToolName(call.name)) {
     // The contract is two tools. Anything else is refused and never executed.
@@ -349,7 +369,7 @@ async function runTool(
   }
   return call.name === 'search_resources'
     ? runSearch(call, host, state)
-    : runDraft(call, state, neededBy);
+    : runDraft(call, state, run);
 }
 
 /**
@@ -425,7 +445,9 @@ export async function runIntakeAssistant(
   if (!port.isAvailable()) return finish(state, '', 'unavailable');
   await input.beforeModel?.();
 
-  const offerNeededBy = input.neededBy !== undefined;
+  // Only the model source asks the model for a date; the reader needs neither the rule nor the tool
+  // arguments, so with it the model sees exactly what it sees with needed-by off.
+  const offerNeededBy = input.neededBy?.source === 'model';
   const system = offerNeededBy
     ? `${INTAKE_SYSTEM_PROMPT}\n\n${NEEDED_BY_PROMPT_RULE}`
     : INTAKE_SYSTEM_PROMPT;
@@ -471,7 +493,7 @@ export async function runIntakeAssistant(
     const resultParts: ModelMessagePart[] = [];
     for (const toolCall of result.toolCalls) {
       assistantParts.push({ type: 'tool_call', call: toolCall });
-      const outcome = await runTool(toolCall, host, state, input.neededBy);
+      const outcome = await runTool(toolCall, host, state, input);
       resultParts.push({
         type: 'tool_result',
         callId: toolCall.id,

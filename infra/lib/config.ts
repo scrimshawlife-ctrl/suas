@@ -74,6 +74,11 @@ export interface EnvironmentConfig {
    * needs modelInference=bedrock. Turn on only after a recorded Bedrock eval meets the R22.3 gate.
    */
   readonly intakeNeededBy: boolean;
+  /**
+   * R22.17 (SUAS-specs 0.21.0): the rule-based needed-by reader on the API. Off by default; it uses
+   * no model, so it needs no modelInference. Turn on only after the R22.3 gate is met with it on.
+   */
+  readonly intakeNeededByReader: boolean;
 }
 
 /** `disabled` builds nothing; `bedrock` builds the relay and guardrail for one base model. */
@@ -199,6 +204,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
       'Context "intakeNeededBy=true" needs modelInference=bedrock: the API refuses needed-by extraction without the inference relay (R22.3, released in SUAS-specs 0.15.0).',
     );
   }
+  const intakeNeededByReader = trueOrFalse(node, 'intakeNeededByReader', 'false');
 
   const tenant = text(node, 'browserTenantId') ?? '00000000-0000-4000-8000-000000000001';
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenant)) {
@@ -279,6 +285,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
     modelInference,
     chatAssist,
     intakeNeededBy,
+    intakeNeededByReader,
   };
 }
 

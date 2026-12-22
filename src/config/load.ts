@@ -86,6 +86,7 @@ export function describeConfig(config: SuasConfig): Record<string, string | numb
     chat_push_mode: config.chatPush.mode,
     chat_assist_mode: config.chatAssist.mode,
     intake_needed_by_extraction: config.intake.neededByExtraction,
+    intake_needed_by_reader: config.intake.neededByReader,
     id_verification_mode: config.idVerification.mode,
     va_confirmation_mode: config.vaConfirmation.mode,
     va_confirmation_api_key_configured: config.vaConfirmation.apiKey !== undefined,

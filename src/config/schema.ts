@@ -84,7 +84,10 @@ export type ChatPushMode = (typeof CHAT_PUSH_MODES)[number];
 /** Helper-side chat assistance (R18.7, released in SUAS-specs 0.11.0); off by default. */
 export const CHAT_ASSIST_MODES = ['disabled', 'enabled'] as const;
 export type ChatAssistMode = (typeof CHAT_ASSIST_MODES)[number];
-/** Intake Assistant proposes a needed-by date (R22.3, released in SUAS-specs 0.15.0); off by default. */
+/**
+ * Intake needed-by proposals, each off by default: from the model (R22.3, SUAS-specs 0.15.0) or
+ * from the rule-based reader (R22.17, 0.21.0).
+ */
 export const INTAKE_NEEDED_BY_MODES = ['disabled', 'enabled'] as const;
 export type IdVerificationMode = (typeof ID_VERIFICATION_MODES)[number];
 /**
@@ -438,6 +441,11 @@ const rawConfigSchema = z.object({
     INTAKE_NEEDED_BY_MODES,
     'disabled',
   ),
+  SUAS_INTAKE_NEEDED_BY_READER: optionalEnum(
+    'SUAS_INTAKE_NEEDED_BY_READER',
+    INTAKE_NEEDED_BY_MODES,
+    'disabled',
+  ),
   // `https://{api-id}.execute-api.{region}.amazonaws.com/{stage}` of the WebSocket API.
   SUAS_CHAT_WS_ENDPOINT: optionalRaw,
   // Optional `wss://` URL clients open instead of the execute-api host, such as a custom
@@ -641,6 +649,8 @@ export interface SuasConfig {
   readonly intake: {
     /** The model may propose a needed-by date and part of day in the draft (R22.3). */
     readonly neededByExtraction: boolean;
+    /** The rule-based reader proposes the pair instead, with no model (R22.17); it wins over R22.3. */
+    readonly neededByReader: boolean;
   };
   readonly adapters: {
     readonly transportation: AdapterMode;
@@ -949,6 +959,12 @@ function validateAwsCapabilities(
   validateModelInference(raw, environment, issue);
   validateModelFeature('SUAS_CHAT_ASSIST_MODE', 'R18.7', raw, environment, issue);
   validateModelFeature('SUAS_INTAKE_NEEDED_BY_EXTRACTION', 'R22.3', raw, environment, issue);
+  // R22.17 (SUAS-specs 0.21.0): no model, so no inference rule; only PRODUCTION refuses it.
+  if (environment === 'PRODUCTION' && raw.SUAS_INTAKE_NEEDED_BY_READER === 'enabled') {
+    issue(
+      'SUAS_INTAKE_NEEDED_BY_READER=enabled is forbidden in PRODUCTION (R22.17 covers STAGING only).',
+    );
+  }
   if (environment === 'PRODUCTION' && raw.SUAS_OBJECT_STORAGE_MODE === 'fake') {
     issue('SUAS_OBJECT_STORAGE_MODE=fake is forbidden in PRODUCTION (V1_PROJECT_PLAN.md §7).');
   }
@@ -1874,7 +1890,10 @@ export function shapeConfig(
       .principals,
     stagingFixtureMailbox: raw.SUAS_STAGING_FIXTURE_MAILBOX?.toLowerCase(),
     chatAssist: { mode: raw.SUAS_CHAT_ASSIST_MODE },
-    intake: { neededByExtraction: raw.SUAS_INTAKE_NEEDED_BY_EXTRACTION === 'enabled' },
+    intake: {
+      neededByExtraction: raw.SUAS_INTAKE_NEEDED_BY_EXTRACTION === 'enabled',
+      neededByReader: raw.SUAS_INTAKE_NEEDED_BY_READER === 'enabled',
+    },
     chatPush: {
       mode: raw.SUAS_CHAT_PUSH_MODE,
       apiGatewayEndpoint: raw.SUAS_CHAT_WS_ENDPOINT,
