@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, apiErrorFromResponse, hasApiCode, isApiError } from './errors';
+import {
+  ApiError,
+  apiErrorFromResponse,
+  hasApiCode,
+  isApiError,
+  retryServerErrors,
+} from './errors';
 
 describe('apiErrorFromResponse', () => {
   it('reads code and message from the error envelope', async () => {
@@ -51,5 +57,20 @@ describe('apiErrorFromResponse', () => {
     expect(dated.retryAfterSeconds).toBeNull();
     const plain = await apiErrorFromResponse(new Response('', { status: 500 }));
     expect(plain.retryAfterSeconds).toBeNull();
+  });
+});
+
+describe('retryServerErrors', () => {
+  it('retries an outage twice, and never a 4xx or a feature that is off here', () => {
+    const outage = new ApiError(503, 'SERVICE_UNAVAILABLE', 'Down.');
+    expect(retryServerErrors(0, outage)).toBe(true);
+    expect(retryServerErrors(1, outage)).toBe(true);
+    expect(retryServerErrors(2, outage)).toBe(false);
+    expect(retryServerErrors(0, new TypeError('Failed to fetch'))).toBe(true);
+    expect(retryServerErrors(0, new ApiError(404, 'NOT_FOUND', 'No.'))).toBe(false);
+    // The verify page's licence check on early access: documented as not an outage.
+    expect(retryServerErrors(0, new ApiError(503, 'ID_VERIFICATION_UNAVAILABLE', 'Off.'))).toBe(
+      false,
+    );
   });
 });
