@@ -55,6 +55,8 @@ export interface ChatRouteDeps extends RouteContext {
 class ChatRealtimeUnavailableError extends Error {
   readonly code = 'CHAT_REALTIME_UNAVAILABLE';
   readonly httpStatus = 503;
+  /** Push is off here, so this is the documented answer: logged at info, not as a failure. */
+  readonly expected = true;
 
   constructor() {
     super('Live chat updates are not available. Messages can still be sent and listed.');

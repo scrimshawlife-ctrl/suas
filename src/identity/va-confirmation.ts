@@ -159,6 +159,8 @@ export interface VeteranConfirmationPort {
 export class VeteranConfirmationUnavailableError extends Error {
   readonly code = 'ID_VERIFICATION_UNAVAILABLE';
   readonly httpStatus = 503;
+  /** Not an outage (the API contract says so): logged at info, not as a failure. */
+  readonly expected = true;
 
   constructor() {
     super('Veteran confirmation is not available right now. Try again later.');
