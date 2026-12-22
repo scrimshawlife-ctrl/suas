@@ -1,6 +1,7 @@
 /**
  * R22.3 (SUAS-specs 0.15.0, D-092): `SUAS_INTAKE_NEEDED_BY_EXTRACTION` follows the environment
- * rules of `SUAS_CHAT_ASSIST_MODE` (R18.7) and is off by default.
+ * rules of `SUAS_CHAT_ASSIST_MODE` (R18.7) and is off by default. R22.17 (0.21.0, D-106):
+ * `SUAS_INTAKE_NEEDED_BY_READER` uses no model, so only PRODUCTION refuses it.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -17,7 +18,10 @@ const enabled = { SUAS_INTAKE_NEEDED_BY_EXTRACTION: 'enabled' };
 
 describe('SUAS_INTAKE_NEEDED_BY_EXTRACTION', () => {
   it('defaults to disabled', () => {
-    expect(loadConfig(validEnv()).intake).toEqual({ neededByExtraction: false });
+    expect(loadConfig(validEnv()).intake).toEqual({
+      neededByExtraction: false,
+      neededByReader: false,
+    });
   });
 
   it('needs fake or bedrock inference in LOCAL and TEST', () => {
@@ -45,6 +49,27 @@ describe('SUAS_INTAKE_NEEDED_BY_EXTRACTION', () => {
     );
     expect(issuesFor(validEnv({ SUAS_INTAKE_NEEDED_BY_EXTRACTION: 'on' }))).toContain(
       'SUAS_INTAKE_NEEDED_BY_EXTRACTION="on"',
+    );
+  });
+});
+
+describe('SUAS_INTAKE_NEEDED_BY_READER', () => {
+  const reader = { SUAS_INTAKE_NEEDED_BY_READER: 'enabled' };
+
+  it('is allowed in LOCAL, TEST and STAGING with no model inference', () => {
+    for (const environment of ['LOCAL', 'TEST', 'STAGING']) {
+      const config = loadConfig(validEnv({ SUAS_ENV: environment, ...reader }));
+      expect(config.modelInference.mode).toBe('disabled');
+      expect(config.intake).toEqual({ neededByExtraction: false, neededByReader: true });
+    }
+  });
+
+  it('refuses enabled in PRODUCTION and an unknown value', () => {
+    expect(issuesFor(validEnv({ SUAS_ENV: 'PRODUCTION', ...reader }))).toContain(
+      'SUAS_INTAKE_NEEDED_BY_READER=enabled is forbidden in PRODUCTION',
+    );
+    expect(issuesFor(validEnv({ SUAS_INTAKE_NEEDED_BY_READER: 'on' }))).toContain(
+      'SUAS_INTAKE_NEEDED_BY_READER="on"',
     );
   });
 });

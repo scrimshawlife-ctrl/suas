@@ -21,6 +21,7 @@ Pin source: `src/release/pins.ts`. Living values must match that file.
 | `SUAS_VA_CONFIRMATION_MODE`           | disabled/fixture/sandbox                    | disabled/fixture | `disabled`; `sandbox` with `-c vaSandbox=true` | `disabled` only                          |
 | `SUAS_VA_CONFIRMATION_API_KEY`        | your sandbox key (sandbox only)             | unused           | verify function secret only (never API env)    | n/a                                      |
 | `SUAS_VA_CONFIRMATION_RELAY_FUNCTION` | unused                                      | unused           | the verify function name (CDK, vaSandbox only) | n/a                                      |
+| `SUAS_INTAKE_NEEDED_BY_READER`        | disabled/enabled                            | disabled/enabled | `disabled` until the gate (see below)          | refused when `enabled`                   |
 
 `SUAS_JOB_QUEUE` accepts only `in-memory-fake` or `postgres-outbox`; any other value fails startup (ENVIRONMENT.md §5). `DATABASE_QUERY_TIMEOUT_MS` must be a positive integer; it is a client-side mechanism bound (ARCHITECTURE.md §13), not an SLO.
 
@@ -36,5 +37,11 @@ in STAGING requires `SUAS_VA_CONFIRMATION_RELAY_FUNCTION`, and with it set the A
 `SUAS_VA_CONFIRMATION_API_KEY`. The verify function outside the VPC reads the key from its own
 Secrets Manager secret, uses the fixed sandbox base URL, has no database access and returns only the
 normalized result and failure class. LOCAL `sandbox` calls VA directly with the key and base URL.
+
+Needed-by reader (R22.17, D-106, released in 0.21.0): `SUAS_INTAKE_NEEDED_BY_READER=enabled` lets a
+reader in code, with no model, propose the needed-by pair on the Intake Assistant's draft from the
+person's own words, replacing any pair from the model. It needs no model inference mode. STAGING sets
+it with CDK context `intakeNeededByReader=true`, only after the R22.3 (f) eval gate is met with the
+reader on.
 
 Source of truth: `src/config/schema.ts` + ENVIRONMENT.md + `src/release/pins.ts`.
