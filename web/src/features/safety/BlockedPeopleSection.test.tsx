@@ -50,7 +50,7 @@ describe('BlockedPeopleSection', () => {
     expect(rows[0]).toHaveTextContent('Marcus T.');
     expect(rows[0]).toHaveTextContent('Blocked Dec 18, 2026');
     expect(rows[1]).toHaveTextContent('Name not shown');
-    expect(within(rows[1]!).getByRole('button', { name: 'Unblock Name not shown' })).toBeVisible();
+    expect(within(rows[1]!).getByRole('button', { name: 'Unblock this person' })).toBeVisible();
   });
 
   it('unblocks with the remove command and drops the row', async () => {

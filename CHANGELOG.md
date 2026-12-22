@@ -43,6 +43,8 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- Settings, "People you blocked": a person with no display name shows "Name not shown" (was "Someone"), and their Unblock button reads "Unblock this person" to a screen reader.
+- Tests: the e2e OpenAPI check no longer reports a response whose page already closed as a contract break (#422), and the chat paging e2e test waits for the earlier-messages response instead of a fixed timeout (#431).
 - Chat no longer re-reads a closed conversation every 10 seconds. A conversation that answered 404 or 409 `CHAT_UNAVAILABLE` (nobody has accepted yet, or, by design, a requester whose helper blocked them, R22.15 (b)) is left out of the chat poll and read once more whenever the thread list changes, so an accept still opens it. The approval-wait 409 and every other error keep polling; returning to the tab still refreshes everything.
 - Tests: the web e2e check "the fourth code request in 15 minutes is a real 429" failed when its requests crossed a 15-minute boundary (PR #396 CI, 21:45:00 UTC). Rate limits count in fixed windows aligned to the epoch, so the fourth request rightly got a new budget. Every test that bursts toward a fixed-window limit now waits, when needed, until the burst fits inside one window on the database clock (`tests/helpers/rate-window.ts`, `startInOneWindow`): web e2e sign-in issue and verify and the trusted-contact invite cap; the integration sign-in, public demo, chat assist, chat send, intake turn, invite and worker tests; and the deployed STAGING rate-limit check, which reads the runner's clock instead. Server rate-limit behaviour is unchanged.
 
