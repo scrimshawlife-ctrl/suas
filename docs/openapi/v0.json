@@ -215,6 +215,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "description": "MFA_UNAVAILABLE: no MFA factor is offered here. Early-access STAGING serves no test factor (R21.5, SUAS-specs 0.14.0), so no session can be elevated there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -248,6 +258,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "description": "MFA_UNAVAILABLE: no MFA factor is offered here. Early-access STAGING serves no test factor (R21.5, SUAS-specs 0.14.0), so no session can be elevated there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -5054,6 +5074,16 @@
               }
             }
           },
+          "400": {
+            "description": "VALIDATION_FAILED: a malformed cursor or limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "$ref": "#/components/responses/Error"
           },
@@ -6217,10 +6247,12 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": true,
-        "description": "Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT.",
+        "description": "Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT.",
         "schema": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
         }
       },
       "CaseIdPath": {
