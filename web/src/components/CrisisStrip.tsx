@@ -11,7 +11,8 @@ const link =
 export function CrisisStrip() {
   return (
     <aside aria-label="Crisis support" className="bg-harbor text-16 text-white">
-      <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-8 gap-y-1.5 px-6 py-2.5 max-sm:gap-x-4 max-sm:gap-y-0.5 max-sm:px-4 max-sm:py-2">
+      {/* Phones: no top padding or row gap; each link's 44 px target already spaces the rows. */}
+      <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-8 gap-y-1.5 px-6 py-2.5 max-sm:gap-x-4 max-sm:gap-y-0 max-sm:px-4 max-sm:pt-0 max-sm:pb-2">
         <p>
           <span className={label}>Emergency:</span>{' '}
           <a href="tel:911" className={link} aria-label="Call 911">

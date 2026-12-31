@@ -170,7 +170,8 @@ export default function ResourcesPage() {
             <NeedIcon size={34} />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="heading text-56 break-words hyphens-auto max-sm:text-40 max-[380px]:text-30">
+            {/* `!`: Tailwind emits max-[440px] before max-sm, so max-sm:text-40 would win. */}
+            <h1 className="heading text-56 break-words hyphens-auto max-sm:text-40 max-[440px]:text-28!">
               {need.label}
             </h1>
             <p className="text-slate">

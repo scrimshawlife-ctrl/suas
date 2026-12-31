@@ -48,8 +48,8 @@ function PageFrame({
         // Phones: leave room under the footer for the fixed tab bar (64 px plus its bottom
         // padding, which grows with the device safe-area inset).
         signedInChrome
-          ? 'flex min-h-screen flex-col max-sm:pb-[calc(4.25rem+max(1.125rem,env(safe-area-inset-bottom)))]'
-          : 'flex min-h-screen flex-col'
+          ? 'flex min-h-dvh flex-col max-sm:pb-[calc(4.25rem+max(1.125rem,env(safe-area-inset-bottom)))]'
+          : 'flex min-h-dvh flex-col'
       }
     >
       <SkipLink />
@@ -77,7 +77,7 @@ export function PublicLayout() {
   const signOut = useSignOut();
   const landing = pathname === paths.landing;
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <SkipLink />
       <CrisisStrip />
       <PublicHeader

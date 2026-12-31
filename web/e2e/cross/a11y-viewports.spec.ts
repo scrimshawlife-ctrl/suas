@@ -13,8 +13,9 @@ import {
 } from '../helpers';
 import { closePeople } from '../support/support';
 import { elevatedAdmin } from '../admin/admin';
-import { newHelper } from '../people';
+import { newHelper, newVeteran } from '../people';
 import { take } from '../serve/serve';
+import { pair } from '../chat/chat';
 
 test.afterEach(closePeople);
 
@@ -161,4 +162,155 @@ test('every routed page: no serious or critical axe violation and no sideways sc
   for (const [where, problems] of Object.entries(found)) {
     expect.soft(problems, where).toEqual([]);
   }
+});
+
+/**
+ * Element-level layout faults the page-level scroll check misses: a box wider than its parent, a
+ * form control whose value is cut off, or a word broken across lines (Round 23 U7, U8 and polish).
+ */
+async function layoutFaults(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const faults: string[] = [];
+    const name = (el: Element) =>
+      `<${el.tagName.toLowerCase()}> "${(el.textContent ?? '').trim().slice(0, 40)}"`;
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      if (style.position === 'absolute' || style.position === 'fixed' || box.width === 0) continue;
+      const parent = el.parentElement?.getBoundingClientRect();
+      if (parent && (box.right > parent.right + 1 || box.left < parent.left - 1)) {
+        faults.push(`${name(el)} is wider than its parent`);
+      }
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
+        const text =
+          el instanceof HTMLSelectElement ? (el.selectedOptions[0]?.text ?? '') : el.value;
+        const context = document.createElement('canvas').getContext('2d');
+        if (context === null) continue;
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const room =
+          el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        if (context.measureText(text).width > room + 0.5)
+          faults.push(`#${el.id} cuts off "${text}"`);
+      }
+    }
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const word of (node.textContent ?? '').matchAll(/[^\s\u2010-\u2014-]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const lines = new Set(
+          Array.from(range.getClientRects())
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        );
+        if (lines.size > 1) faults.push(`"${word[0]}" breaks across lines`);
+      }
+    }
+    return faults;
+  });
+}
+
+test('from 390 to 1280 px, Landing, Home, Verify, a resource page, Admin and the report dialog keep every element inside its card', async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(300_000);
+  async function check(
+    page: Page,
+    route: string,
+    widths: readonly number[] = [390, 768, 900, 1024],
+  ): Promise<void> {
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => document.fonts.ready);
+      expect.soft(await layoutFaults(page), `${route} @${String(width)}`).toEqual([]);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
+
+  // Landing titles at the widths the audit named; the cards switch to two columns at 641 px.
+  const visitor = await newPerson(browser);
+  await visitor.goto('/');
+  await check(visitor, '/', [641, 680, 700]);
+
+  // Verify with a realistic ZIP and the second-longest state name, which narrow columns cut off (U8).
+  const { page: unverified } = await newVeteran(browser, request, {
+    name: 'Ana P.',
+    verified: false,
+  });
+  await unverified.goto('/verify');
+  await unverified.getByLabel('City').fill('Santa Clara');
+  await unverified.getByLabel('State').selectOption('DC');
+  await unverified.getByLabel('ZIP code').fill('95050');
+  await check(unverified, '/verify', [390, 768, 900, 1024, 1100, 1280]);
+
+  // Home in both Find help layouts: the full grid, then the compact row under a request (U7).
+  const { page: vet } = await newVeteran(browser, request, { name: 'Bo Q.' });
+  await check(vet, '/home');
+  await vet.goto('/resources/transportation');
+  await check(vet, '/resources/transportation');
+  await requestHelp(
+    vet,
+    request,
+    { category: 'FOOD', summary: uniqueText('Groceries'), timing: 'Tomorrow' },
+    'Front entrance of the library',
+  );
+  await vet.goto('/home');
+  await check(vet, '/home with a request');
+
+  // Admin: up to 819 px the sidebar spans the page and its sections fold into a menu (U9).
+  const admin = await elevatedAdmin(browser, request);
+  await check(admin, '/admin');
+  const menu = admin.locator('summary', { hasText: 'Sections' });
+  await admin.setViewportSize({ width: 819, height: 900 });
+  expect(
+    await admin
+      .locator('aside')
+      .evaluate((aside) => aside.clientWidth === document.documentElement.clientWidth),
+  ).toBe(true);
+  await expect(menu).toContainText('Overview');
+  await expect(admin.getByRole('link', { name: 'Resource drafts' })).toBeHidden();
+  await menu.click();
+  const sections = admin.getByRole('navigation', { name: 'SUAS Admin sections' });
+  await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await sections.getByRole('link', { name: 'Resource drafts' }).click();
+  await expect(admin).toHaveURL(/\/admin\/drafts$/);
+  await expect(menu).toContainText('Resource drafts');
+  await expect(sections).toBeHidden();
+  await admin.setViewportSize({ width: 820, height: 900 });
+  await expect(menu).toBeHidden();
+  await expect(sections.getByRole('link', { name: 'Overview' })).toBeVisible();
+
+  // The report dialog fills a 320 x 640 phone: it stays inside the screen, the form scrolls
+  // inside it, and Send report stays reachable (plan polish; the crisis strip is unchanged).
+  const { requester, id } = await pair(browser, request);
+  await requester.setViewportSize({ width: 320, height: 640 });
+  await requester.goto(`/requests/${id}`);
+  await requester.getByRole('button', { name: 'Report or block' }).click();
+  await requester.getByRole('button', { name: 'Report', exact: true }).click();
+  const dialog = requester.getByRole('dialog', { name: 'Report this person' });
+  await expect(dialog.getByRole('complementary', { name: 'Crisis support' })).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? -1) >= 0 && (box?.y ?? -1) >= 0).toBe(true);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(640);
+  await expect(dialog.getByRole('button', { name: 'Send report' })).toBeInViewport();
+  // Scrolled into view inside the dialog, the Reason field is not under the sticky actions.
+  const reason = dialog.getByLabel('Reason');
+  await reason.evaluate((field) => field.scrollIntoView({ block: 'center' }));
+  await expect(reason).toBeInViewport();
+  expect(
+    await reason.evaluate((field) => {
+      const r = field.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === field;
+    }),
+  ).toBe(true);
+  await expect(dialog.getByRole('button', { name: 'Send report' })).toBeInViewport();
+  expect.soft(await layoutFaults(requester), 'report dialog @320').toEqual([]);
 });

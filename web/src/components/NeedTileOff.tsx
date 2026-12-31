@@ -41,7 +41,7 @@ export function NeedTileOff({
           <StatusChip kind="off">{status}</StatusChip>
         </span>
       </span>
-      <span className="text-21 font-bold break-words hyphens-auto">{title}</span>
+      <span className="text-21 font-bold break-words hyphens-auto max-sm:text-18">{title}</span>
       <span className="text-16 text-slate max-sm:hidden">{description}</span>
       <span className="hidden text-16 font-bold text-slate max-sm:block">{status}</span>
     </Link>

@@ -85,7 +85,12 @@ export function ReportDialog({ serviceRequestId, message, onClose }: ReportDialo
   };
 
   return (
-    <Dialog open onClose={close} title={message ? 'Report this message' : 'Report this person'}>
+    <Dialog
+      open
+      onClose={close}
+      title={message ? 'Report this message' : 'Report this person'}
+      phoneFullScreen
+    >
       {/* shrink-0: the dialog panel is a scrolling flex column, which would clip the strip. */}
       <div className="shrink-0 overflow-hidden rounded-8">
         <CrisisStrip />
@@ -147,7 +152,9 @@ export function ReportDialog({ serviceRequestId, message, onClose }: ReportDialo
               {reportErrorText(report.error)}
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-3">
+          {/* Phones: the actions stick to the screen's bottom edge (over the panel's 20 px
+              padding) while the form scrolls under them. */}
+          <div className="flex flex-wrap gap-3 max-sm:sticky max-sm:-bottom-5 max-sm:border-t max-sm:border-line max-sm:bg-card max-sm:py-4">
             <Button type="submit" disabled={report.isPending}>
               {report.isPending ? 'Sending…' : 'Send report'}
             </Button>

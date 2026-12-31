@@ -107,7 +107,11 @@ function Chip({ card, variant }: { card: RequestCard; variant: 'home' | 'detail'
   return (
     // role=status: the label is read out when the state changes while the page is open.
     <div role="status">
-      <StatusChip kind={chip.kind} {...(marker ? { marker } : {})}>
+      <StatusChip
+        kind={chip.kind}
+        className="max-sm:whitespace-normal"
+        {...(marker ? { marker } : {})}
+      >
         {card === 'CANCELLED' ? <XIcon size={16} strokeWidth={2.5} /> : null}
         {chip.label}
       </StatusChip>
@@ -155,7 +159,7 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
       emphasis={home || accepted}
       padding={home ? 'xl' : 'lg'}
       aria-labelledby={`status-${requestId}`}
-      className={`flex flex-col gap-5.5 ${accepted && !home ? 'border-service-blue' : ''}`}
+      className={`flex flex-col gap-5.5 max-sm:p-5 ${accepted && !home ? 'border-service-blue' : ''}`}
     >
       {home ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
