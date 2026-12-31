@@ -3065,7 +3065,7 @@ export interface components {
     };
     parameters: {
         IdPath: string;
-        /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+        /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
         IdempotencyKey: string;
         CaseIdPath: string;
         /** @description Opaque keyset cursor taken from a prior response's next_cursor (API.md §5). Without it the first page is returned. */
@@ -3189,6 +3189,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+            /** @description MFA_UNAVAILABLE: no MFA factor is offered here. Early-access STAGING serves no test factor (R21.5, SUAS-specs 0.14.0), so no session can be elevated there. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     verifyMfaChallenge: {
@@ -3216,6 +3225,15 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             413: components["responses"]["Error"];
+            /** @description MFA_UNAVAILABLE: no MFA factor is offered here. Early-access STAGING serves no test factor (R21.5, SUAS-specs 0.14.0), so no session can be elevated there. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     logoutSession: {
@@ -3463,7 +3481,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -3846,7 +3864,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -3933,7 +3951,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4051,7 +4069,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -4135,7 +4153,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4164,7 +4182,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4224,7 +4242,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4258,7 +4276,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4292,7 +4310,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4365,7 +4383,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -4423,7 +4441,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4519,7 +4537,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4582,7 +4600,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4626,7 +4644,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4670,7 +4688,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4761,7 +4779,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4797,7 +4815,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4833,7 +4851,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4869,7 +4887,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4905,7 +4923,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4941,7 +4959,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -4977,7 +4995,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -5049,7 +5067,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5179,7 +5197,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5252,7 +5270,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5484,7 +5502,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -5564,7 +5582,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5748,7 +5766,7 @@ export interface operations {
                 thread?: string;
             };
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -5914,7 +5932,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -6286,6 +6304,15 @@ export interface operations {
                     "application/json": components["schemas"]["AdminLicenceReviewQueue"];
                 };
             };
+            /** @description VALIDATION_FAILED: a malformed cursor or limit. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             401: components["responses"]["Error"];
             /** @description FORBIDDEN or MFA_REQUIRED. */
             403: {
@@ -6395,7 +6422,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6461,7 +6488,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6527,7 +6554,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6593,7 +6620,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6657,7 +6684,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6747,7 +6774,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -6974,7 +7001,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-chosen key that makes a retried command safe (API.md §7). Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
+                /** @description Client-chosen key that makes a retried command safe (API.md §7): 1 to 128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-' after trimming (a UUID fits). A missing or malformed key is 400 VALIDATION_FAILED. Reusing it with a different request is 409 IDEMPOTENCY_CONFLICT. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;

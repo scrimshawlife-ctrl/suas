@@ -44,6 +44,12 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- Auth and request hygiene (Round 23 S1, S4, S13 and part of S15; spec record pending in the Round 23 SUAS-specs PR):
+  - Early-access STAGING serves no test MFA factor (R21.5, SUAS-specs 0.14.0). Both MFA routes answer `503 MFA_UNAVAILABLE`, logged at info, and admin routes keep answering `403 MFA_REQUIRED`. LOCAL, TEST and STAGING without early access keep the test factor.
+  - `Idempotency-Key` must be 1 to 128 characters of `A-Z a-z 0-9 . _ : -` after trimming. Anything else answers `400 VALIDATION_FAILED`, where an over-long key was a 500, and a malformed key on a RELEASE reads no stored result.
+  - The `idempotency_reservation_purge` worker sweep deletes records left `RESERVED` or `FAILED_RETRYABLE` for over 24 hours, up to 10 batches of 1000 per pass. `COMPLETED` records stay until D-007 sets their retention.
+  - `GET /api/v0/admin/licence-reviews` uses the shared keyset cursor: a malformed cursor answers `400 VALIDATION_FAILED` (was a 500 or the first page). Cursor keys are microsecond-exact; an older cursor still decodes.
+  - A client `X-Request-Id` is kept only when it is 8 to 64 characters of `A-Z a-z 0-9 -`; otherwise the server generates one.
 - A 503 that only says a feature is off here, `ID_VERIFICATION_UNAVAILABLE` (VA confirmation off, or the STAGING fixture gate) or `CHAT_REALTIME_UNAVAILABLE` (push off), is logged at info as "request refused: not available here" instead of as an "unhandled request failure" at error level, and the web app no longer retries `ID_VERIFICATION_UNAVAILABLE`. On early access the verify page's licence check made three such calls and three error lines per visit; now one call and no error line. The responses are unchanged.
 - Settings, "People you blocked": a person with no display name shows "Name not shown" (was "Someone"), and their Unblock button reads "Unblock this person" to a screen reader.
 - Tests: the e2e OpenAPI check no longer reports a response whose page already closed as a contract break (#422), and the chat paging e2e test waits for the earlier-messages response instead of a fixed timeout (#431).

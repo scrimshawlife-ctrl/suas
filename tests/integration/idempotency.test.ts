@@ -16,10 +16,12 @@ import {
   IdempotencyConflictError,
   IdempotencyResultTooLargeError,
   MAX_IDEMPOTENCY_RESULT_BYTES,
+  purgeStaleReservations,
   readCommandRecord,
   RESERVATION_LEASE_SECONDS,
   reserveCommand,
   runIdempotentCommand,
+  STALE_RESERVATION_HOURS,
   type FingerprintableValue,
 } from '../../src/idempotency/index.js';
 import {
@@ -323,5 +325,44 @@ describe('DATA_MODEL.md §10 — the stored result stays bounded', () => {
         Promise.resolve({ result: { blob: 'x'.repeat(MAX_IDEMPOTENCY_RESULT_BYTES + 1) } }),
       ),
     ).rejects.toThrow(IdempotencyResultTooLargeError);
+  });
+});
+
+describe('Round 23 S13 — stale reservations are purged', () => {
+  it('purges expired reservations only', async () => {
+    const tenantId = syntheticTenantId();
+    const age = async (key: string, hours: number) => {
+      await pool.query(
+        `UPDATE command_idempotency_records
+            SET updated_at = now() - make_interval(hours => $3)
+          WHERE tenant_id = $1 AND idempotency_key = $2`,
+        [tenantId, key, hours],
+      );
+    };
+    await reserveCommand(pool, input(tenantId, 'stale-reserved'));
+    await expect(
+      runIdempotentCommand(pool, input(tenantId, 'stale-failed'), () =>
+        Promise.reject(new Error('refused')),
+      ),
+    ).rejects.toThrow('refused');
+    await runIdempotentCommand(pool, input(tenantId, 'old-completed'), () =>
+      Promise.resolve({ result: { ok: true } }),
+    );
+    await reserveCommand(pool, input(tenantId, 'fresh-reserved'));
+    for (const key of ['stale-reserved', 'stale-failed', 'old-completed']) {
+      await age(key, STALE_RESERVATION_HOURS + 1);
+    }
+
+    expect(await purgeStaleReservations(pool)).toBe(2);
+
+    const left = await pool.query<{ idempotency_key: string; state: string }>(
+      `SELECT idempotency_key, state FROM command_idempotency_records
+        WHERE tenant_id = $1 ORDER BY idempotency_key`,
+      [tenantId],
+    );
+    expect(left.rows).toEqual([
+      { idempotency_key: 'fresh-reserved', state: 'RESERVED' },
+      { idempotency_key: 'old-completed', state: 'COMPLETED' },
+    ]);
   });
 });

@@ -306,6 +306,31 @@ describe('API.md §8 — request correlation', () => {
     );
   });
 
+  it('echoes a UUID correlation id (Round 23 S15)', async () => {
+    const id = randomUUID();
+    const response = await app.server.inject({
+      method: 'GET',
+      url: '/api/v0/health',
+      headers: { 'x-request-id': id },
+    });
+    expect(response.headers['x-request-id']).toBe(id);
+  });
+
+  it.each([
+    ['under 8 characters', 'corr-12'],
+    ['over 64 characters', 'c'.repeat(65)],
+    ['a dot or underscore', 'corr.id_1234'],
+  ])('replaces a correlation id with %s by a generated one (Round 23 S15)', async (_label, id) => {
+    const response = await app.server.inject({
+      method: 'GET',
+      url: '/api/v0/health',
+      headers: { 'x-request-id': id },
+    });
+    expect(response.headers['x-request-id']).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+  });
+
   it('rejects a malformed correlation id rather than reflecting it', async () => {
     const response = await app.server.inject({
       method: 'GET',
