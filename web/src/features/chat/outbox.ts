@@ -40,6 +40,8 @@ export interface Outbox {
    * SUAS-specs 0.12.0).
    */
   crisis: (serviceRequestId: string) => boolean;
+  /** How many sends here came back with the notice, so each new one can reopen the panel. */
+  crisisNotices: (serviceRequestId: string) => number;
   send: (queryClient: QueryClient, serviceRequestId: string, body: string) => void;
   retry: (queryClient: QueryClient, serviceRequestId: string, clientId: string) => void;
   /** Forgets everything and ignores sends still in flight (sign-out). */
@@ -55,7 +57,7 @@ export interface Outbox {
  */
 export function createOutbox(send: SendFn = postChatMessage): Outbox {
   let byRequest = new Map<string, readonly PendingMessage[]>();
-  let crisisFor: ReadonlySet<string> = new Set();
+  let crisisFor = new Map<string, number>();
   // The tail of each conversation's send chain: one POST in flight at a time, so the server
   // stores messages in the order they were typed (it orders by arrival).
   let queues = new Map<string, Promise<void>>();
@@ -80,7 +82,8 @@ export function createOutbox(send: SendFn = postChatMessage): Outbox {
     const stored = ({ notice, ...message }: SentChatMessage) => {
       if (startedIn !== epoch) return;
       applyMessageToCaches(queryClient, message, true);
-      if (notice !== undefined) crisisFor = new Set(crisisFor).add(id);
+      if (notice !== undefined)
+        crisisFor = new Map(crisisFor).set(id, (crisisFor.get(id) ?? 0) + 1);
       update(id, (list) => list.filter((p) => p.clientId !== item.clientId));
     };
     const sending = send(id, item.body, item.key);
@@ -118,6 +121,7 @@ export function createOutbox(send: SendFn = postChatMessage): Outbox {
   return {
     get: (id) => byRequest.get(id) ?? NONE,
     crisis: (id) => crisisFor.has(id),
+    crisisNotices: (id) => crisisFor.get(id) ?? 0,
     send(queryClient, id, body) {
       const item: PendingMessage = {
         clientId: crypto.randomUUID(),
@@ -138,7 +142,7 @@ export function createOutbox(send: SendFn = postChatMessage): Outbox {
     clear() {
       epoch += 1;
       byRequest = new Map();
-      crisisFor = new Set();
+      crisisFor = new Map();
       queues = new Map();
       emit();
     },
@@ -160,6 +164,9 @@ export function useOutbox(serviceRequestId: string) {
   const queryClient = useQueryClient();
   const pending = useSyncExternalStore(outbox.subscribe, () => outbox.get(serviceRequestId));
   const crisis = useSyncExternalStore(outbox.subscribe, () => outbox.crisis(serviceRequestId));
+  const crisisNotices = useSyncExternalStore(outbox.subscribe, () =>
+    outbox.crisisNotices(serviceRequestId),
+  );
   const send = useCallback(
     (body: string) => {
       outbox.send(queryClient, serviceRequestId, body);
@@ -172,5 +179,5 @@ export function useOutbox(serviceRequestId: string) {
     },
     [queryClient, serviceRequestId],
   );
-  return { pending, crisis, send, retry };
+  return { pending, crisis, crisisNotices, send, retry };
 }

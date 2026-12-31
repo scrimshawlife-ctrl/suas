@@ -9,9 +9,8 @@ import { allThreads, pickThread, THREAD_PARAM, threadKey } from './threads';
 import { useChatRealtime } from './useChatRealtime';
 
 /**
- * Chat for both modes, at /chat (the list) and /chat/:serviceRequestId (one conversation).
- * `?thread=<chat_thread_id>` opens one of a request's earlier (closed) threads; without it the
- * live thread opens. Two panes from 861 px up; below that, one column at a time with a back link.
+ * Chat at /chat and /chat/:serviceRequestId (`?thread=` opens an earlier thread). Two panes from
+ * 861 px up, else one column with a back link; phones fill the screen above the tab bar (R23 U1).
  */
 export default function ChatPage() {
   const { serviceRequestId } = useParams();
@@ -23,10 +22,17 @@ export default function ChatPage() {
   const thread = pickThread(list, serviceRequestId, threadParam);
 
   return (
-    <Page>
+    <Page className="max-sm:w-full max-sm:flex-1 max-sm:gap-4 max-sm:pt-4 max-sm:pb-4">
       <title>Chat · SUAS</title>
-      <h1 className="heading text-40 max-sm:text-32">Chat</h1>
-      <div className="grid h-[clamp(480px,calc(100dvh-20rem),720px)] grid-cols-[340px_minmax(0,1fr)] overflow-hidden rounded-12 border border-line bg-white max-[860px]:h-[clamp(360px,calc(100dvh-26rem),720px)] max-[860px]:grid-cols-1">
+      <h1
+        className={cn(
+          'heading text-40 max-sm:text-32',
+          serviceRequestId !== undefined && 'max-sm:sr-only',
+        )}
+      >
+        Chat
+      </h1>
+      <div className="grid h-[clamp(480px,calc(100dvh-20rem),720px)] grid-cols-[340px_minmax(0,1fr)] overflow-hidden rounded-12 border border-line bg-white max-[860px]:h-[clamp(360px,calc(100dvh-26rem),720px)] max-[860px]:grid-cols-1 max-sm:h-auto max-sm:min-h-min max-sm:flex-1 max-sm:basis-0">
         <ThreadList
           threads={list}
           more={threads}

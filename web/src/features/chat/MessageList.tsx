@@ -24,6 +24,7 @@ export interface MessageListProps {
   onRetry: (clientId: string) => void;
   /** Offers "Report this message" on the other person's messages (R22.13 (f)). */
   onReport?: ((message: ChatMessage) => void) | undefined;
+  className?: string | undefined;
 }
 
 const bubble =
@@ -46,6 +47,7 @@ export function MessageList({
   onLoadEarlier,
   onRetry,
   onReport,
+  className,
 }: MessageListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -89,7 +91,12 @@ export function MessageList({
         const el = event.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       }}
-      className="min-h-0 flex-1 overflow-y-auto bg-mist p-6 max-sm:p-4"
+      className={cn(
+        // Phones: at least 240 px of messages however tall the chrome is (R23 U1); the page
+        // scrolls instead. A zero basis keeps a long history scrolling here, not growing the page.
+        'min-h-0 flex-1 basis-0 overflow-y-auto bg-mist p-6 max-sm:min-h-60 max-sm:p-4',
+        className,
+      )}
     >
       {hasEarlier ? (
         <div className="mb-3.5 flex flex-col items-center gap-2">

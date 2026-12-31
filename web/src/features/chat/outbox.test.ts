@@ -100,6 +100,26 @@ describe('outbox', () => {
     expect(outbox.crisis('r1')).toBe(false);
   });
 
+  // R23 U2: each notice is counted, so a phone that closed the panel shows it again on the next.
+  it('counts every send that comes back with a notice, a repeat included', async () => {
+    const outbox = createOutbox((_id, body) =>
+      Promise.resolve(body.includes('die') ? { ...sent(body), notice: 'notice' } : sent(body)),
+    );
+    const queryClient = new QueryClient();
+    expect(outbox.crisisNotices('r1')).toBe(0);
+    outbox.send(queryClient, 'r1', 'I want to die');
+    outbox.send(queryClient, 'r1', 'Running late');
+    outbox.send(queryClient, 'r1', 'I still want to die');
+    await vi.waitFor(() => {
+      expect(outbox.get('r1')).toHaveLength(0);
+    });
+    expect(outbox.crisisNotices('r1')).toBe(2);
+    expect(outbox.crisisNotices('r2')).toBe(0);
+
+    outbox.clear();
+    expect(outbox.crisisNotices('r1')).toBe(0);
+  });
+
   it('sends one message at a time per conversation, in the order typed (SERVE-6)', async () => {
     const finish: (() => void)[] = [];
     const send = vi.fn(

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -236,6 +236,38 @@ describe('chat assistance', () => {
     expect(screen.queryByRole('button', { name: 'Suggest a reply' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Catch me up' })).not.toBeInTheDocument();
     expect(box()).toHaveValue('');
+  });
+
+  // R23 U2: an assist crisis and a crisis send show one panel (with one Back), not two.
+  it('shows one crisis panel when the helper then sends a message with crisis language', async () => {
+    mockApi({ assist: () => ({ outcome: 'CRISIS_SUPPORT', notice: 'Placeholder banner.' }) });
+    const assisted = client.POST.getMockImplementation();
+    client.POST.mockImplementation((path: string, init?: { body?: { body?: string } }) => {
+      if (path !== '/api/v0/service-requests/{id}/chat/messages')
+        return assisted?.(path, init) as Promise<unknown>;
+      const body = init?.body?.body ?? '';
+      const sent = { chat_message_id: crypto.randomUUID(), service_request_id: REQ, body };
+      return Promise.resolve({
+        data: { ...sent, sender_user_id: ME, created_at: new Date().toISOString(), notice: 'n' },
+      });
+    });
+    const user = userEvent.setup();
+    renderChat();
+    await user.click(await screen.findByRole('button', { name: 'Suggest a reply' }));
+    await screen.findByRole('heading', { name: 'Need help right now?' });
+
+    await user.type(box(), 'I want to die');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(outbox.crisisNotices(REQ)).toBe(1);
+    });
+    expect(screen.getAllByRole('heading', { name: 'Need help right now?' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Back to messages' })).toHaveLength(1);
+    expect(
+      screen.getByText(
+        'Suggestions are off for this conversation. You can share these resources with the Veteran.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it.each([

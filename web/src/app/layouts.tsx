@@ -13,8 +13,9 @@ import { PublicHeader } from '../components/PublicHeader';
 import { useBuildInfo } from '../features/admin/api';
 import { adminScopeLine } from '../features/admin/scope';
 import { useChatUnreadCount } from '../features/chat/unread';
+import { cn } from '../lib/cn';
 import { setMode, useMode } from './mode-store';
-import { navCurrent, type NavCurrent } from './nav-current';
+import { isChatConversation, navCurrent, type NavCurrent } from './nav-current';
 import { paths } from './paths';
 import { useSignOut } from './useSignOut';
 
@@ -32,12 +33,18 @@ function PageFrame({
   header,
   mode,
   current,
+  fillViewport = false,
+  hideModeSwitch = false,
   chatUnread = 0,
   children,
 }: {
   header: ReactNode;
   mode?: Mode;
   current?: NavCurrent;
+  /** Phones: strip, header and page fill the screen above the tab bar; the footer follows. */
+  fillViewport?: boolean;
+  /** Phones: leave out the mode switch (a chat conversation needs the room, R23 U1). */
+  hideModeSwitch?: boolean;
   chatUnread?: number;
   children: ReactNode;
 }) {
@@ -46,23 +53,30 @@ function PageFrame({
     <div
       className={
         // Phones: leave room under the footer for the fixed tab bar (64 px plus its bottom
-        // padding, which grows with the device safe-area inset).
+        // padding, which grows with the device safe-area inset). fillViewport reads the same space.
         signedInChrome
-          ? 'flex min-h-screen flex-col max-sm:pb-[calc(4.25rem+max(1.125rem,env(safe-area-inset-bottom)))]'
+          ? 'flex min-h-screen flex-col max-sm:pb-(--tab-bar-space) max-sm:[--tab-bar-space:calc(4.25rem+max(1.125rem,env(safe-area-inset-bottom)))]'
           : 'flex min-h-screen flex-col'
       }
     >
       <SkipLink />
-      <CrisisStrip />
-      {header}
-      <main id="main" className="flex-1">
-        {signedInChrome ? (
-          <div className="mx-auto max-w-[1200px] px-6 pt-4 sm:hidden max-sm:px-4">
-            <ModeSwitch mode={mode} fullWidth onSelect={setMode} />
-          </div>
-        ) : null}
-        {children}
-      </main>
+      <div
+        className={cn(
+          'flex flex-1 flex-col',
+          fillViewport && 'max-sm:min-h-[calc(100dvh-var(--tab-bar-space))]',
+        )}
+      >
+        <CrisisStrip />
+        {header}
+        <main id="main" className={cn('flex-1', fillViewport && 'max-sm:flex max-sm:flex-col')}>
+          {signedInChrome && !hideModeSwitch ? (
+            <div className="mx-auto max-w-[1200px] px-6 pt-4 sm:hidden max-sm:px-4">
+              <ModeSwitch mode={mode} fullWidth onSelect={setMode} />
+            </div>
+          ) : null}
+          {children}
+        </main>
+      </div>
       <Footer />
       {signedInChrome ? (
         <BottomTabBar mode={mode} current={current ?? 'none'} chatUnread={chatUnread} />
@@ -95,7 +109,8 @@ export function PublicLayout() {
 function SignedInChrome({ mode }: { mode: Mode }) {
   const me = useMe();
   const signOut = useSignOut();
-  const current = navCurrent(useLocation().pathname);
+  const { pathname } = useLocation();
+  const current = navCurrent(pathname);
   const chatUnread = useChatUnreadCount();
   const header = (
     <AppHeader
@@ -109,7 +124,14 @@ function SignedInChrome({ mode }: { mode: Mode }) {
     />
   );
   return (
-    <PageFrame header={header} mode={mode} current={current} chatUnread={chatUnread}>
+    <PageFrame
+      header={header}
+      mode={mode}
+      current={current}
+      fillViewport={current === 'chat'}
+      hideModeSwitch={isChatConversation(pathname)}
+      chatUnread={chatUnread}
+    >
       <Outlet />
     </PageFrame>
   );

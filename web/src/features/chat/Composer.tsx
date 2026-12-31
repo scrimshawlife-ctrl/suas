@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { SendIcon } from '../../components/icons';
 import { TextArea } from '../../components/TextArea';
+import { cn } from '../../lib/cn';
 import { ASSIST_THINKING, SUGGEST_LABEL, SUGGESTION_NO_ROOM, SUGGESTION_NOTE } from './copy';
 import type { ChatAssist } from './useChatAssist';
 
@@ -16,7 +17,11 @@ export interface ComposerProps {
   assist?: ChatAssist | undefined;
 }
 
-/** Message box and Send. The label is for assistive tech only; the box is the board's. */
+/**
+ * Message box and Send. The label is for assistive tech only; the box is the board's. The box
+ * grows up to 160 px; on phones Send is an icon named "Send", and with Suggest the box takes its
+ * own row so the visual order stays the tab order (R23 U1).
+ */
 export function Composer({ name, onSend, assist }: ComposerProps) {
   const [text, setText] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -63,7 +68,12 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
       onSubmit={submit}
       className="flex items-end gap-2.5 border-t border-line px-5 py-4 max-sm:flex-wrap max-sm:px-4"
     >
-      <div className="min-w-0 flex-1 max-sm:basis-full [&_label]:sr-only">
+      <div
+        className={cn(
+          'min-w-0 flex-1 [&_label]:sr-only',
+          assist !== undefined && 'max-sm:basis-full',
+        )}
+      >
         <TextArea
           label={`Message ${name}`}
           placeholder={`Message ${name}`}
@@ -73,7 +83,7 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
           onChange={(event) => {
             update(event.target.value);
           }}
-          className="max-h-40 text-18"
+          className="max-h-40 text-18 [field-sizing:content]"
           helper={
             text.length >= COUNT_FROM
               ? `${String(text.length)} of ${String(MAX_MESSAGE_LENGTH)} characters`
@@ -90,6 +100,7 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
       {assist !== undefined ? (
         <Button
           variant="secondary"
+          className="max-sm:flex-1"
           disabled={assist.pending !== null}
           onClick={() => {
             assist.suggest(insert);
@@ -98,8 +109,14 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
           {assist.pending === 'SUGGEST_REPLY' ? ASSIST_THINKING : SUGGEST_LABEL}
         </Button>
       ) : null}
-      <Button type="submit" icon={<SendIcon />} disabled={body === ''}>
-        Send
+      <Button
+        type="submit"
+        icon={<SendIcon />}
+        aria-label="Send"
+        className="max-sm:w-13 max-sm:px-0"
+        disabled={body === ''}
+      >
+        <span className="max-sm:hidden">Send</span>
       </Button>
     </form>
   );
