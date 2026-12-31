@@ -142,6 +142,8 @@ describe('Licence page form (L2)', () => {
     // Front and back take files; the selfie is camera only (L2.2).
     const inputs = document.body.querySelectorAll('input[type="file"]');
     expect(inputs).toHaveLength(2);
+    // No `capture`, so phones offer the photo library as well as the camera (U5, Round 23).
+    inputs.forEach((input) => expect(input).not.toHaveAttribute('capture'));
     expect(screen.getByRole('button', { name: 'Turn on the camera' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tell us you served' })).toBeInTheDocument();
     expectCrisisAndHelp();

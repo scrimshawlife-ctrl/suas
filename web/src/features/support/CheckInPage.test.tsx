@@ -275,4 +275,44 @@ describe('CheckInPage', () => {
       expect.anything(),
     );
   });
+
+  it('Save and finish later saves an answer picked but not yet saved, then leaves', async () => {
+    route(completed());
+    const user = renderPage();
+    await user.click(await screen.findByLabelText('Option one B'));
+    await user.click(screen.getByRole('link', { name: 'Save and finish later' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/home'));
+    expect(client.POST).toHaveBeenCalledWith('/api/v0/check-ins/{id}/responses', {
+      params: { path: { id: 'c1' } },
+      body: { question_id: 'q1', answer_option_id: 'o1b' },
+    });
+  });
+
+  it('lets a modified click on Save and finish later follow the link without saving', async () => {
+    route(completed());
+    const user = renderPage();
+    await user.click(await screen.findByLabelText('Option one B'));
+    const link = screen.getByRole('link', { name: 'Save and finish later' });
+    // fireEvent returns false only when a handler called preventDefault.
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(client.POST).not.toHaveBeenCalledWith(
+      '/api/v0/check-ins/{id}/responses',
+      expect.anything(),
+    );
+  });
+
+  it('stays on the question when that save fails', async () => {
+    route(completed());
+    client.POST.mockImplementation((path: string) =>
+      path === '/api/v0/check-ins'
+        ? Promise.resolve({ data: checkIn })
+        : Promise.reject(new ApiError(500, 'INTERNAL', 'x')),
+    );
+    const user = renderPage();
+    await user.click(await screen.findByLabelText('Option one B'));
+    await user.click(screen.getByRole('link', { name: 'Save and finish later' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent('/check-in');
+  });
 });

@@ -20,9 +20,9 @@ const pickClass =
   'inline-flex min-h-13 cursor-pointer items-center justify-center rounded-8 border-2 border-ink bg-white px-5.5 text-18 font-bold text-ink select-none hover:bg-mist peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-service-blue peer-aria-invalid:border-[3px]';
 
 /**
- * One side of the licence (L2.2): camera or files (`capture` opens the back camera on phones), a
- * preview of exactly what will be sent, and replace or remove. The native input stays in the
- * tab order; its styled label is what people see and press.
+ * One side of the licence (L2.2): camera or files, so no `capture` (it would force the camera on
+ * phones), a preview of exactly what will be sent, and replace or remove. The native input stays
+ * in the tab order; its styled label is what people see and press.
  */
 export function PhotoPicker({
   id,
@@ -59,7 +59,6 @@ export function PhotoPicker({
           id={id}
           type="file"
           accept="image/*"
-          capture="environment"
           className="peer sr-only"
           aria-labelledby={`${id}-label ${id}-action`}
           aria-describedby={describedBy}

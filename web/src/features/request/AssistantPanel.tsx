@@ -109,7 +109,9 @@ export function AssistantPanel({ onFallback }: AssistantPanelProps) {
           rows={4}
           maxLength={INTAKE_TEXT_MAX}
           value={text}
-          disabled={send.isPending}
+          // readOnly, not disabled: a disabled box drops focus and closes the phone keyboard.
+          readOnly={send.isPending}
+          aria-busy={send.isPending}
           onChange={(event) => setText(event.target.value)}
         />
         {failure ? <InlineError>{requestErrorMessage(failure)}</InlineError> : null}

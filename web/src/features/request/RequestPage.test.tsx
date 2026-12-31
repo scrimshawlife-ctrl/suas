@@ -185,6 +185,24 @@ describe('RequestPage with the assistant', () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
+  // U6 (Round 23): a disabled box drops focus, which closes the phone keyboard every turn.
+  it('keeps the message box focused and read-only while a message sends, and sends it once', async () => {
+    mocks.post.mockImplementation(() => new Promise(() => undefined));
+    renderScreen(<RequestPage />);
+    await talkToAssistant();
+    const box = screen.getByLabelText('Tell us what you need');
+    await screen.findByText('Reading what you wrote…');
+    expect(box).not.toBeDisabled();
+    expect(box).toHaveAttribute('readonly');
+    expect(box).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(box);
+    expect(box).toHaveFocus();
+    await userEvent.keyboard('more');
+    expect(box).toHaveValue('I need groceries for the week.');
+    await userEvent.click(screen.getByRole('button', { name: 'Sending…' }));
+    expect(postCalls('/api/v0/intake/drafts')).toHaveLength(1);
+  });
+
   it('disables the button while the submit is pending, so a second click sends nothing', async () => {
     mocks.post.mockImplementation((path: string) =>
       path === '/api/v0/intake/drafts'
