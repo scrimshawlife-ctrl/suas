@@ -104,6 +104,11 @@ export function createStagingApp(app: App): StagingStacks {
     zone: dns?.zone,
     webHostname: config.webHostname,
     certificate: webCert?.certificate ?? config.webCertificateArn,
+    // Without custom domains the API is on its execute-api URL, which the web stack does not know.
+    apiOrigin: config.customDomains
+      ? `https://${config.apiHostname}`
+      : `https://*.execute-api.${config.region}.amazonaws.com`,
+    enforceCsp: config.webCspEnforce,
     description: `SUAS ${config.name} web app: S3 and CloudFront`,
   });
 

@@ -2,6 +2,7 @@
  * The web SPA: a private S3 bucket behind CloudFront with Origin Access Control, on the
  * web hostname, HTTPS only, with unknown paths answered by index.html (client-side routes).
  * Without a zone and certificate it serves on the distribution's own cloudfront.net domain.
+ * Responses carry the web security headers below (R23.8).
  *
  * `web/dist` is uploaded only when it exists at synth time, so a synth works before the web
  * app has been built. Build it with VITE_SUAS_API_BASE_URL set to the API origin first.
@@ -28,7 +29,35 @@ export interface WebStackProps extends StackProps {
   readonly webHostname: string;
   /** Certificate for `webHostname`: from the us-east-1 stack, or the ARN of one made by CLI. */
   readonly certificate?: acm.ICertificate | string;
+  /** The API origin the SPA calls (its only connect-src), e.g. https://api.staging.suasqrf.com. */
+  readonly apiOrigin: string;
+  /** true: Content-Security-Policy; false: the same policy as Content-Security-Policy-Report-Only. */
+  readonly enforceCsp: boolean;
 }
+
+/**
+ * The SPA's CSP. The built app has no inline script or style tag; React sets style props through
+ * the CSSOM, which style-src does not govern. Blob images are the licence photo previews; the app
+ * uses no data: URLs, so they stay blocked.
+ */
+export function webContentSecurityPolicy(apiOrigin: string): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "font-src 'self'",
+    "img-src 'self' blob:",
+    `connect-src ${apiOrigin}`,
+    "manifest-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+/** The licence selfie step uses the camera on this origin; nothing else is allowed. */
+export const WEB_PERMISSIONS_POLICY =
+  'camera=(self), geolocation=(), microphone=(), payment=(), usb=()';
 
 export class WebStack extends Stack {
   readonly bucket: s3.Bucket;
@@ -54,6 +83,37 @@ export class WebStack extends Stack {
       autoDeleteObjects: true,
     });
 
+    const csp = webContentSecurityPolicy(props.apiOrigin);
+    const headers = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeaders', {
+      comment: `SUAS web security headers (CSP ${props.enforceCsp ? 'enforced' : 'report-only'})`,
+      securityHeadersBehavior: {
+        ...(props.enforceCsp
+          ? { contentSecurityPolicy: { contentSecurityPolicy: csp, override: true } }
+          : {}),
+        strictTransportSecurity: {
+          accessControlMaxAge: Duration.days(365),
+          includeSubdomains: true,
+          override: true,
+        },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        contentTypeOptions: { override: true },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+        // Kept from the AWS managed security-headers policy this replaces.
+        xssProtection: { protection: true, modeBlock: true, override: true },
+      },
+      customHeadersBehavior: {
+        customHeaders: [
+          { header: 'Permissions-Policy', value: WEB_PERMISSIONS_POLICY, override: true },
+          ...(props.enforceCsp
+            ? []
+            : [{ header: 'Content-Security-Policy-Report-Only', value: csp, override: true }]),
+        ],
+      },
+    });
+
     const spaFallback = (httpStatus: number): cloudfront.ErrorResponse => ({
       httpStatus,
       responseHttpStatus: 200,
@@ -71,7 +131,7 @@ export class WebStack extends Stack {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        responseHeadersPolicy: headers,
         compress: true,
         // Pipeline builds revalidate index.html at the edge; hashed assets keep their own long TTL.
         ...(pipeline

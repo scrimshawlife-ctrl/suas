@@ -79,6 +79,11 @@ export interface EnvironmentConfig {
    * no model, so it needs no modelInference. Turn on only after the R22.3 gate is met with it on.
    */
   readonly intakeNeededByReader: boolean;
+  /**
+   * R23.8: `true` sends the web CSP as Content-Security-Policy. Off by default, so it ships as
+   * Content-Security-Policy-Report-Only until a clean e2e run against the built app.
+   */
+  readonly webCspEnforce: boolean;
 }
 
 /** `disabled` builds nothing; `bedrock` builds the relay and guardrail for one base model. */
@@ -205,6 +210,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
     );
   }
   const intakeNeededByReader = trueOrFalse(node, 'intakeNeededByReader', 'false');
+  const webCspEnforce = trueOrFalse(node, 'webCspEnforce', 'false');
 
   const tenant = text(node, 'browserTenantId') ?? '00000000-0000-4000-8000-000000000001';
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenant)) {
@@ -286,6 +292,7 @@ export function loadEnvironmentConfig(node: Node): EnvironmentConfig {
     chatAssist,
     intakeNeededBy,
     intakeNeededByReader,
+    webCspEnforce,
   };
 }
 
