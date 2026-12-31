@@ -1,5 +1,6 @@
 import type { InfiniteData } from '@tanstack/react-query';
 import type { Schemas } from '../../api/types';
+import { formatDay, formatTime } from '../../lib/format-date';
 
 export type ChatMessage = Schemas['ChatMessage'];
 
@@ -65,29 +66,7 @@ export function runEnds(messages: readonly ChatMessage[]): ReadonlySet<string> {
 
 /** "Tue at 7:58 PM" within the last week; "Nov 3 at 7:58 PM" otherwise. Empty if not a date. */
 export function formatAcceptedAt(iso: string, now: Date = new Date()): string {
-  // en-US, like the Case history formatter (case-logic.ts formatWhen), so one accept time
-  // reads the same on both screens.
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const ageMs = now.getTime() - date.getTime();
-  const day =
-    ageMs >= 0 && ageMs < 6 * 86_400_000
-      ? date.toLocaleDateString('en-US', { weekday: 'short' })
-      : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${day} at ${time}`;
-}
-
-/** "8:14 PM" today; "Tue 8:14 PM" within a week; "Nov 3, 8:14 PM" otherwise. Local time. */
-export function formatMessageTime(iso: string, now: Date = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (days === 0) return time;
-  if (days > 0 && days < 7) {
-    return `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
-  }
-  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+  // The shared formatter's parts, so one accept time reads the same as the Case history.
+  const day = formatDay(iso, now);
+  return day === '' ? '' : `${day} at ${formatTime(iso)}`;
 }

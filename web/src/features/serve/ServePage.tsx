@@ -151,11 +151,19 @@ function OpenList({
   takingId: string | undefined;
   onTake: (id: string) => void;
 }) {
-  if (state.pending) return <p className="text-slate">Loading open requests…</p>;
+  if (state.pending) {
+    return (
+      <p role="status" className="text-slate">
+        Loading open requests…
+      </p>
+    );
+  }
   if (state.failed && cards.length === 0) {
     return (
       <Card className="flex flex-col items-start gap-3">
-        <p className="font-bold">We couldn't load the open requests.</p>
+        <p role="alert" className="font-bold">
+          We couldn't load the open requests.
+        </p>
         <Button variant="secondary" onClick={state.onRetry}>
           Try again
         </Button>
@@ -210,8 +218,16 @@ function HelpingCard() {
       <h2 id="helping" className="text-20 font-bold">
         You're helping
       </h2>
-      {mine.isPending ? <p className="text-slate">Loading…</p> : null}
-      {mine.isError ? <p className="text-slate">We couldn't load this list.</p> : null}
+      {mine.isPending ? (
+        <p role="status" className="text-slate">
+          Loading…
+        </p>
+      ) : null}
+      {mine.isError ? (
+        <p role="alert" className="text-slate">
+          We couldn't load this list.
+        </p>
+      ) : null}
       {mine.isSuccess && items.length === 0 ? (
         <p className="text-slate">You're not helping anyone right now. Take a request to start.</p>
       ) : null}
@@ -318,8 +334,16 @@ function AlertsCard({ now }: { now: number }) {
       <h2 id="alerts" className="mb-1.5 text-20 font-bold">
         Alerts
       </h2>
-      {alerts.isPending ? <p className="py-3 text-slate">Loading…</p> : null}
-      {alerts.isError ? <p className="py-3 text-slate">We couldn't load alerts.</p> : null}
+      {alerts.isPending ? (
+        <p role="status" className="py-3 text-slate">
+          Loading…
+        </p>
+      ) : null}
+      {alerts.isError ? (
+        <p role="alert" className="py-3 text-slate">
+          We couldn't load alerts.
+        </p>
+      ) : null}
       {alerts.isSuccess && rows.length === 0 ? (
         <p className="py-3 text-slate">No alerts right now.</p>
       ) : null}

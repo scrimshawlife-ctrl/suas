@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { formatDateTime } from '../../lib/format-date';
 import {
-  formatMessageTime,
   insertMessage,
   isMine,
   runEnds,
@@ -102,13 +102,18 @@ describe('outgoing and incoming', () => {
   });
 });
 
-describe('formatMessageTime', () => {
+// Message times use the shared formatter (lib/format-date.ts), in Pacific time on any machine.
+describe('formatDateTime for message times', () => {
   it('shows only the time for today and adds the day for older messages', () => {
-    const now = new Date(2026, 10, 4, 21, 0);
-    const today = new Date(2026, 10, 4, 20, 14).toISOString();
-    const lastWeek = new Date(2026, 9, 20, 20, 14).toISOString();
-    expect(formatMessageTime(today, now)).toMatch(/^8:14\s?PM$/i);
-    expect(formatMessageTime(lastWeek, now)).toMatch(/Oct 20, 8:14\s?PM/i);
-    expect(formatMessageTime('not a date', now)).toBe('');
+    const now = new Date('2026-11-05T05:00:00Z'); // Nov 4, 9:00 PM PST
+    const today = '2026-11-05T04:14:00Z'; // Nov 4, 8:14 PM PST
+    const yesterday = '2026-11-04T04:14:00Z'; // Tue Nov 3, 8:14 PM PST
+    const lastWeek = '2026-10-21T03:14:00Z'; // Oct 20, 8:14 PM PDT
+    expect(formatDateTime(today, now)).toMatch(/^8:14\s?PM$/i);
+    // A different UTC day from `now`, but the same Pacific day.
+    expect(formatDateTime('2026-11-04T23:00:00Z', now)).toMatch(/^3:00\s?PM$/i);
+    expect(formatDateTime(yesterday, now)).toMatch(/^Tue 8:14\s?PM$/i);
+    expect(formatDateTime(lastWeek, now)).toMatch(/Oct 20, 8:14\s?PM/i);
+    expect(formatDateTime('not a date', now)).toBe('');
   });
 });

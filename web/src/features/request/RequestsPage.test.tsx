@@ -41,4 +41,20 @@ describe('RequestsPage', () => {
     expect(options.params.query).toMatchObject({ ownership: 'requested', cursor: 'c1' });
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   });
+
+  it('dates each row by its Pacific day, whatever the browser zone', async () => {
+    // Both instants are the next day in UTC: 9:30 PM PST on Nov 4 and 10 PM PST on Nov 5.
+    const sent = { ...item(1), created_at: '2026-11-05T05:30:00.000Z' };
+    const closed = {
+      ...item(2),
+      status: 'CLOSED',
+      created_at: '2026-11-01T18:00:00.000Z',
+      closed_at: '2026-11-06T06:00:00.000Z',
+    };
+    get.mockResolvedValueOnce({ data: { service_requests: [sent, closed], next_cursor: null } });
+    renderScreen(<RequestsPage />, '/requests');
+
+    expect(await screen.findByText('Sent Nov 4')).toBeInTheDocument();
+    expect(screen.getByText('Closed Nov 5')).toBeInTheDocument();
+  });
 });

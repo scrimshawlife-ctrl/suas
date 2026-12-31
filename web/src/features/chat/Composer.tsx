@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { SendIcon } from '../../components/icons';
 import { TextArea } from '../../components/TextArea';
@@ -23,6 +23,7 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
   // The box as last set, read when a suggestion arrives after the helper kept typing.
   const latest = useRef('');
   const form = useRef<HTMLFormElement>(null);
+  const reasonId = useId();
   const body = text.trim();
   const update = (next: string) => {
     latest.current = next;
@@ -81,6 +82,12 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
           }
         />
         {note !== null ? <p className="mt-1.5 text-16 text-slate">{note}</p> : null}
+        {/* Why Send is off, read with it. Not shown: the empty box says it, and phones lack room. */}
+        {body === '' ? (
+          <p id={reasonId} className="sr-only">
+            Type a message to send.
+          </p>
+        ) : null}
         {assist !== undefined ? (
           <p role="status" aria-live="polite" className="mt-1.5 text-16 empty:hidden">
             {assistStatus}
@@ -98,7 +105,12 @@ export function Composer({ name, onSend, assist }: ComposerProps) {
           {assist.pending === 'SUGGEST_REPLY' ? ASSIST_THINKING : SUGGEST_LABEL}
         </Button>
       ) : null}
-      <Button type="submit" icon={<SendIcon />} disabled={body === ''}>
+      <Button
+        type="submit"
+        icon={<SendIcon />}
+        disabled={body === ''}
+        aria-describedby={body === '' ? reasonId : undefined}
+      >
         Send
       </Button>
     </form>

@@ -53,7 +53,8 @@ export function validateCode(code: string): string | null {
   return /^\d{6}$/.test(code) ? null : 'Enter all 6 digits.';
 }
 
-function waitPhrase(seconds: number): string {
+/** "2 minutes", "1 second": a wait in plain words, rounded up. */
+export function waitPhrase(seconds: number): string {
   if (seconds < 60) {
     const whole = Math.max(1, Math.ceil(seconds));
     return whole === 1 ? '1 second' : `${whole} seconds`;

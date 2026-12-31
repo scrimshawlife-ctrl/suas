@@ -19,6 +19,11 @@ export function ContactLog({ caseId }: { caseId: string }) {
   const [outcome, setOutcome] = useState<ContactOutcome>('REACHED');
   const save = useSaveContact(caseId);
   const flight = useSingleFlight();
+  // A new choice clears the last result, so "Saved." never describes a different attempt.
+  // A save still in flight keeps its result, so its failure is not hidden.
+  const clearResult = () => {
+    if (!save.isPending) save.reset();
+  };
 
   return (
     <Card aria-labelledby="log" padding="lg" className="flex flex-col gap-5 max-sm:p-5">
@@ -30,14 +35,20 @@ export function ContactLog({ caseId }: { caseId: string }) {
         name="channel"
         options={CHANNEL_OPTIONS}
         value={channel}
-        onChange={setChannel}
+        onChange={(value) => {
+          clearResult();
+          setChannel(value);
+        }}
       />
       <PillGroup
         legend="What happened?"
         name="outcome"
         options={OUTCOME_OPTIONS}
         value={outcome}
-        onChange={setOutcome}
+        onChange={(value) => {
+          clearResult();
+          setOutcome(value);
+        }}
       />
       <div className="flex flex-wrap items-center gap-4">
         <Button

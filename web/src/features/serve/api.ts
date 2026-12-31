@@ -198,8 +198,9 @@ function withoutHeld<T extends HeldList>(
 /**
  * POST the RELEASE command with the helper's reason. The key follows the reason, so a retry
  * of the same text reuses it and an edited reason (a different body) gets a fresh one.
+ * `onReleased` runs from the hook's own onSuccess, so it still fires if the dialog unmounted.
  */
-export function useReleaseRequest(serviceRequestId: string) {
+export function useReleaseRequest(serviceRequestId: string, onReleased?: () => void) {
   const queryClient = useQueryClient();
   const keys = useKeyedIdempotency();
   return useMutation({
@@ -223,6 +224,7 @@ export function useReleaseRequest(serviceRequestId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.serviceRequests.all, ...stale });
       void queryClient.invalidateQueries({ queryKey: caseKeys.serviceRequests.all, ...stale });
       void queryClient.invalidateQueries({ queryKey: queryKeys.chatThreads, ...stale });
+      onReleased?.();
     },
   });
 }

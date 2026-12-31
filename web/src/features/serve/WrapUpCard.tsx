@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { paths } from '../../app/paths';
 import { Button } from '../../components/Button';
@@ -76,6 +76,7 @@ function SettlementForm({ caseId, status }: { caseId: string; status: 'ASSIGNED'
   });
   const wrapUp = useWrapUpCase(caseId);
   const flight = useSingleFlight();
+  const reasonId = useId();
   const settlement: SettlementText = {
     requested: text.requested.trim(),
     occurred: text.occurred.trim(),
@@ -117,7 +118,18 @@ function SettlementForm({ caseId, status }: { caseId: string; status: 'ASSIGNED'
           {commandErrorMessage(wrapUp.error)}
         </p>
       ) : null}
-      <Button type="submit" className="self-start" disabled={!complete || wrapUp.isPending}>
+      {/* Why the button is off, read with it (aria-describedby) and shown beside it. */}
+      {complete ? null : (
+        <p id={reasonId} className="text-16 text-slate">
+          Fill in all four parts to wrap up.
+        </p>
+      )}
+      <Button
+        type="submit"
+        className="self-start"
+        disabled={!complete || wrapUp.isPending}
+        aria-describedby={complete ? undefined : reasonId}
+      >
         {wrapUp.isPending ? 'Saving…' : 'Wrap up'}
       </Button>
     </form>

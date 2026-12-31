@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { hasApiCode, isApiError } from '../../api/errors';
 import { paths } from '../../app/paths';
 import { Button } from '../../components/Button';
@@ -45,7 +45,7 @@ function Segments({ total, index }: { total: number; index: number }) {
         <li
           key={i}
           className={cn(
-            'h-2 rounded-4 bg-line',
+            'h-2 rounded-[4px] bg-line',
             i < index && 'bg-service-blue',
             i === index && 'bg-[#8DB5F2]',
           )}
@@ -141,6 +141,7 @@ function CheckInFlow({
   const [result, setResult] = useState<CheckInCompleted | null>(null);
   const [incomplete, setIncomplete] = useState(false);
   const questionRef = useRef<HTMLHeadingElement>(null);
+  const navigate = useNavigate();
 
   const questions: readonly Question[] = checkIn.questions;
   const question = questions[position.index];
@@ -171,6 +172,18 @@ function CheckInFlow({
     } else {
       goTo(next.position);
     }
+  }
+
+  /** "Save and finish later" keeps an answer picked but not yet saved; a failed save stays here. */
+  async function saveAndLeave() {
+    if (question && choice !== undefined) {
+      try {
+        await save.mutateAsync({ questionId: question.question_id, answerOptionId: choice });
+      } catch {
+        return; // shown from `save.error`
+      }
+    }
+    await navigate(paths.home);
   }
 
   async function onSkip() {
@@ -205,7 +218,22 @@ function CheckInFlow({
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <h1 className="text-20 font-bold">Check-In</h1>
-          <Link to={paths.home} className="inline-flex min-h-11 items-center font-bold">
+          <Link
+            to={paths.home}
+            className="inline-flex min-h-11 items-center font-bold"
+            onClick={(event) => {
+              // Only a plain primary click; a modified or middle click opens the link as usual.
+              const plain =
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey;
+              if (choice === undefined || !plain) return;
+              event.preventDefault();
+              flight(saveAndLeave);
+            }}
+          >
             Save and finish later
           </Link>
         </div>

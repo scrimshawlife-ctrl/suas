@@ -6,27 +6,32 @@ import { useSingleFlight } from '../../lib/single-flight';
 import { useReleaseRequest } from './api';
 import { RELEASE_REASON_MAX, commandErrorMessage } from './case-logic';
 
+const noop = () => undefined;
+
 export interface ReleaseDialogProps {
   serviceRequestId: string;
   onClose: () => void;
   onReleased: () => void;
 }
 
-/** Asks the helper for a required reason, then hands the request back to the open list. */
+/**
+ * Asks the helper for a required reason, then hands the request back to the open list. While the
+ * release is in flight the dialog cannot be dismissed, as ConfirmDialog, so nobody is left stranded.
+ */
 export function ReleaseDialog({ serviceRequestId, onClose, onReleased }: ReleaseDialogProps) {
   const [reason, setReason] = useState('');
-  const release = useReleaseRequest(serviceRequestId);
+  const release = useReleaseRequest(serviceRequestId, onReleased);
   const flight = useSingleFlight();
   const trimmed = reason.trim();
 
   return (
-    <Dialog open onClose={onClose} title="Release this request?">
+    <Dialog open onClose={release.isPending ? noop : onClose} title="Release this request?">
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (trimmed === '') return;
-          flight(() => release.mutateAsync(trimmed, { onSuccess: onReleased }));
+          flight(() => release.mutateAsync(trimmed));
         }}
       >
         <p>
@@ -51,7 +56,7 @@ export function ReleaseDialog({ serviceRequestId, onClose, onReleased }: Release
           <Button type="submit" disabled={trimmed === '' || release.isPending}>
             {release.isPending ? 'Releasing…' : 'Confirm release'}
           </Button>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={release.isPending}>
             Cancel
           </Button>
         </div>

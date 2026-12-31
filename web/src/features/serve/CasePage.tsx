@@ -12,6 +12,7 @@ import { NEEDS } from '../../components/needs';
 import { Page } from '../../components/Page';
 import { ShowMoreButton, type PagedList } from '../../components/ShowMoreButton';
 import { StatusChip } from '../../components/StatusChip';
+import { formatDateTime } from '../../lib/format-date';
 import { firstName } from '../../lib/people';
 import { useSingleFlight } from '../../lib/single-flight';
 import { ReportOrBlockLink } from '../safety/SafetyDialogs';
@@ -27,7 +28,6 @@ import {
   type ContactAttempt,
   canRelease,
   commandErrorMessage,
-  formatWhen,
   isNotHelperError,
   nextStep,
   outcomeHeading,
@@ -55,7 +55,9 @@ export default function CasePage() {
     return (
       <Shell>
         <Card className="flex flex-col items-start gap-3">
-          <p className="font-bold">We couldn't load this request.</p>
+          <p role="alert" className="font-bold">
+            We couldn't load this request.
+          </p>
           <Button
             variant="secondary"
             onClick={() => {
@@ -72,7 +74,9 @@ export default function CasePage() {
   if (!request.data || !attempts.data) {
     return (
       <Shell>
-        <p className="text-slate">Loading the request…</p>
+        <p role="status" className="text-slate">
+          Loading the request…
+        </p>
       </Shell>
     );
   }
@@ -137,7 +141,9 @@ function CancelledOrNotFound({ id }: { id: string }) {
   if (searching) {
     return (
       <Shell>
-        <p className="text-slate">Loading the request…</p>
+        <p role="status" className="text-slate">
+          Loading the request…
+        </p>
       </Shell>
     );
   }
@@ -151,7 +157,9 @@ function CancelledCase({ caseId }: { caseId: string }) {
   if (!supportCase.data) {
     return (
       <Shell>
-        <p className="text-slate">Loading the request…</p>
+        <p role="status" className="text-slate">
+          Loading the request…
+        </p>
       </Shell>
     );
   }
@@ -206,14 +214,16 @@ function CaseView({
         ) : null}
       </div>
 
-      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-5">
+      {/* grid-cols-1 bounds the phone column: WebKit sizes an implicit track to the text's
+          min-content, which ignores overflow-wrap:anywhere there, so long text widened the page. */}
+      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-5">
           <OutcomeCard request={request} />
           <WhatsNeeded request={request} />
           {request.viewer_role === 'ACCEPTER' ? <WrapUpCard caseId={request.case_id} /> : null}
           <ContactLog caseId={request.case_id} />
         </div>
-        <aside className="flex flex-col gap-4">
+        <aside className="flex min-w-0 flex-col gap-4">
           <Progress request={request} />
           <History
             request={request}
@@ -261,7 +271,9 @@ function WhatsNeeded({ request }: { request: ServiceRequestDetail }) {
         What's needed
       </h2>
       {request.summary ? (
-        <p className="text-20 leading-[1.55] [overflow-wrap:anywhere]">“{request.summary}”</p>
+        <p className="text-20 leading-[1.55] [overflow-wrap:anywhere] [word-break:break-word]">
+          “{request.summary}”
+        </p>
       ) : null}
       <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-5 gap-y-3.5 max-sm:grid-cols-1 max-sm:gap-y-0.5">
         {rows
@@ -269,9 +281,11 @@ function WhatsNeeded({ request }: { request: ServiceRequestDetail }) {
           .map((row) => (
             <div key={row.label} className="contents">
               <dt className="font-bold text-slate">{row.label}</dt>
-              <dd className="flex gap-2 [overflow-wrap:anywhere] max-sm:mb-2.5">
-                {row.pin ? <MapPinIcon className="mt-0.5" /> : null}
-                {row.value}
+              <dd className="flex gap-2 max-sm:mb-2.5">
+                {row.pin ? <MapPinIcon className="mt-0.5 shrink-0" /> : null}
+                <span className="min-w-0 [overflow-wrap:anywhere] [word-break:break-word]">
+                  {row.value}
+                </span>
               </dd>
             </div>
           ))}
@@ -335,7 +349,11 @@ function Progress({ request }: { request: ServiceRequestDetail }) {
           they got the help.
         </p>
       ) : null}
-      {run.isError ? <p className="font-bold">{commandErrorMessage(run.error)}</p> : null}
+      {run.isError ? (
+        <p role="alert" className="font-bold">
+          {commandErrorMessage(run.error)}
+        </p>
+      ) : null}
     </Card>
   );
 }
@@ -378,7 +396,7 @@ function History({
               className="absolute top-1.5 left-0 size-3.5 rounded-full bg-harbor"
             />
             <span className="block font-bold">{event.label}</span>
-            <span className="text-16 text-slate">{formatWhen(event.when)}</span>
+            <span className="text-16 text-slate">{formatDateTime(event.when)}</span>
           </li>
         ))}
       </ol>
@@ -398,9 +416,15 @@ function CaseRequests({ request }: { request: ServiceRequestDetail }) {
       <h2 id="sr" className="text-20 font-bold">
         Service requests
       </h2>
-      {list.isPending ? <p className="text-slate">Loading…</p> : null}
+      {list.isPending ? (
+        <p role="status" className="text-slate">
+          Loading…
+        </p>
+      ) : null}
       {list.isError && !list.data ? (
-        <p className="text-slate">We couldn't load this list.</p>
+        <p role="alert" className="text-slate">
+          We couldn't load this list.
+        </p>
       ) : null}
       <ul className="flex flex-col gap-3">
         {items.map((item) => (

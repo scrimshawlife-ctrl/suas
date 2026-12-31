@@ -119,6 +119,43 @@ describe('ReleaseDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("That step isn't available");
   });
 
+  // U3 (Round 23): a dismissal mid-request used to drop onReleased and strand the helper.
+  it('release completes after Escape mid-request', async () => {
+    let finish: (value: { data: object }) => void = () => undefined;
+    client.POST.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { onClose, onReleased } = open();
+    await userEvent.type(screen.getByRole('textbox'), 'My car broke down.');
+    await userEvent.click(confirm());
+    expect(confirm()).toHaveTextContent('Releasing…');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    finish({ data: {} });
+    await waitFor(() => expect(onReleased).toHaveBeenCalledTimes(1));
+  });
+
+  it('still reports the release when the dialog unmounts before the answer', async () => {
+    let finish: (value: { data: object }) => void = () => undefined;
+    client.POST.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const queryClient = new QueryClient();
+    const onReleased = vi.fn();
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <ReleaseDialog serviceRequestId="r1" onClose={vi.fn()} onReleased={onReleased} />
+      </QueryClientProvider>,
+    );
+    await userEvent.type(screen.getByRole('textbox'), 'My car broke down.');
+    await userEvent.click(confirm());
+    unmount();
+
+    finish({ data: {} });
+    await waitFor(() => expect(onReleased).toHaveBeenCalledTimes(1));
+  });
+
   it('closes on Cancel without calling the API', async () => {
     const { onClose } = open();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

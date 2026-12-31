@@ -3,17 +3,15 @@ import { paths } from '../../../app/paths';
 import { NEEDS } from '../../../components/needs';
 import { StatusChip } from '../../../components/StatusChip';
 import { cn } from '../../../lib/cn';
+import { formatDay } from '../../../lib/format-date';
 import type { ServiceRequestListItem } from '../../../api/types';
 import { listChipForStatus } from '../request-card';
 
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
-}
-
+/** "Sent Tue" or "Closed Nov 3": the Pacific day, as on the status card (lib/format-date). */
 function subLine(item: ServiceRequestListItem): string {
   return item.closed_at
-    ? `Closed ${shortDate(item.closed_at)}`
-    : `Sent ${shortDate(item.created_at)}`;
+    ? `Closed ${formatDay(item.closed_at)}`
+    : `Sent ${formatDay(item.created_at)}`;
 }
 
 /** One of the requester's own requests: a link to its status page. Shared by Home and /requests. */

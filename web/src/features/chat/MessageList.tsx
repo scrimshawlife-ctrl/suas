@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { AlertCircleIcon } from '../../components/icons';
 import { cn } from '../../lib/cn';
-import { formatMessageTime, isMine, runEnds, type ChatMessage } from './messages';
+import { formatDateTime } from '../../lib/format-date';
+import { isMine, runEnds, type ChatMessage } from './messages';
 import type { PendingMessage } from './outbox';
 
 export interface MessageListProps {
@@ -126,7 +127,7 @@ export function MessageList({
               {ends.has(message.chat_message_id) ? (
                 <p className={cn('mt-1.5 text-16 text-slate', mine ? 'text-right' : 'text-left')}>
                   {mine ? 'You' : counterpart},{' '}
-                  <time dateTime={message.created_at}>{formatMessageTime(message.created_at)}</time>
+                  <time dateTime={message.created_at}>{formatDateTime(message.created_at)}</time>
                 </p>
               ) : null}
               {!mine && onReport ? (
