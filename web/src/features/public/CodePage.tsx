@@ -10,6 +10,7 @@ import { Page } from '../../components/Page';
 import { ChevronLeftIcon } from '../../components/icons';
 import { useFocusFirstInvalid } from '../../lib/focus-invalid';
 import { useSingleFlight } from '../../lib/single-flight';
+import { ResendCode } from './ResendCode';
 import {
   afterSignInPath,
   cleanCode,
@@ -23,7 +24,10 @@ interface CodeState {
   from?: unknown;
 }
 
-/** Enter code (Code board): six digit boxes over one input, then the session and on to the right home. */
+/**
+ * Enter code (Code board): six digit boxes over one input, then the session and on to the right
+ * home. "Send a new code" asks for another one to the same email.
+ */
 export default function CodePage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -107,6 +111,9 @@ export default function CodePage() {
             {verify.isPending ? 'Checking code' : 'Verify and continue'}
           </Button>
         </form>
+        <div className="mt-5">
+          <ResendCode email={email} />
+        </div>
       </Card>
     </Page>
   );

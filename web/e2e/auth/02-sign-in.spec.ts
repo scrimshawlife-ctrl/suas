@@ -177,8 +177,12 @@ test('asking again for a code keeps the earlier code working', async ({ browser,
   await askForCode(page, email);
   const firstCode = await readSignInCode(request, email);
 
-  // There is no "send a new code" button; "Use a different email" is the way back.
-  await expect(page.getByRole('button', { name: /resend|new code|send again/i })).toHaveCount(0);
+  // "Send a new code" waits 30 seconds after a send (U4, Round 23; its own test is below), so
+  // this test asks again the other way: "Use a different email" and the same address.
+  await expect(page.getByRole('button', { name: 'Send a new code' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   await page.getByRole('link', { name: 'Use a different email' }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByLabel('Email address')).toHaveValue('');
@@ -202,6 +206,31 @@ test('asking again for a code keeps the earlier code working', async ({ browser,
   // R19.6 (released in SUAS-specs 0.12.0): any live code verifies, so the earlier code
   // still signs in.
   await enterCode(page, firstCode);
+  await expect(page).toHaveURL(/\/welcome$/);
+});
+
+test('Send a new code delivers a new code once 30 seconds have passed', async ({
+  browser,
+  request,
+}) => {
+  const page = await newPerson(browser);
+  await page.clock.install();
+  const email = uniqueEmail('resend-button');
+  await askForCode(page, email);
+  const first = await readSignInChallenge(request, email);
+  const resend = page.getByRole('button', { name: 'Send a new code' });
+  await expect(resend).toHaveAttribute('aria-disabled', 'true');
+
+  await page.clock.fastForward(30_000);
+  await expect(resend).not.toHaveAttribute('aria-disabled');
+  await resend.click();
+  await expect(page.getByText('If this email is enrolled, a new code was sent.')).toBeVisible();
+  await expect(resend).toHaveAttribute('aria-disabled', 'true');
+  // A new delivery: each new challenge expires later than the one before.
+  const second = await readSignInChallenge(request, email);
+  expect(second.expiresAt).toBeGreaterThan(first.expiresAt);
+
+  await enterCode(page, second.code);
   await expect(page).toHaveURL(/\/welcome$/);
 });
 

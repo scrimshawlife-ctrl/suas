@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, type InitialEntry } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { tokenStore } from '../../api/token-store';
 import { getMode, setMode } from '../../app/mode-store';
@@ -181,5 +181,55 @@ describe('Enter code', () => {
     await userEvent.type(screen.getByLabelText('6-digit code'), '123456');
     await userEvent.click(screen.getByRole('button', { name: 'Verify and continue' }));
     await waitFor(() => expect(screen.getByText(page)).toBeInTheDocument());
+  });
+});
+
+// U4 (Round 23): a new code from the code screen, paced on the client and limited by the server.
+describe('Send a new code', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function openCodeScreen() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderAt({ pathname: '/sign-in/code', state: { email: 'a@example.invalid' } });
+    return { user, resend: () => screen.getByRole('button', { name: /new code/ }) };
+  }
+
+  it('waits 30 seconds after a send, then sends one to the same email and waits again', async () => {
+    client.POST.mockResolvedValue({ data: { status: 'accepted' } });
+    const { user, resend } = openCodeScreen();
+    expect(resend()).toHaveAttribute('aria-disabled', 'true');
+    expect(resend()).toHaveAccessibleDescription('You can send a new code in 30 seconds.');
+    await user.click(resend());
+    expect(client.POST).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(resend()).not.toHaveAttribute('aria-disabled');
+    await user.click(resend());
+    expect(client.POST).toHaveBeenCalledWith('/api/v0/auth/challenges', {
+      body: { destination: 'a@example.invalid', method: 'EMAIL_OTP' },
+    });
+    expect(
+      await screen.findByText('If this email is enrolled, a new code was sent.'),
+    ).toBeInTheDocument();
+    expect(resend()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it("shows the server's 429 wait and holds the button for it", async () => {
+    client.POST.mockRejectedValue(new ApiError(429, 'RATE_LIMITED', 'slow down', 600));
+    const { user, resend } = openCodeScreen();
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await user.click(resend());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many tries. Try again in 10 minutes.',
+    );
+    expect(resend()).toHaveAccessibleDescription('You can send a new code in 10 minutes.');
+    expect(screen.queryByText(/a new code was sent/)).not.toBeInTheDocument();
   });
 });

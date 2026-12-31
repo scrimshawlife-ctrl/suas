@@ -25,7 +25,7 @@ export function ProfileFields({
         label="Name other veterans will see"
         helper="First name and last initial, like Marcus T."
         name="display_name"
-        autoComplete="given-name"
+        autoComplete="nickname"
         value={displayName}
         onChange={(event) => onDisplayNameChange(event.target.value)}
         error={errors.displayName}
