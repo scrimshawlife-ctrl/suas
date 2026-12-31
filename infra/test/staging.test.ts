@@ -118,11 +118,11 @@ describe('network', () => {
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     expect(principals).toEqual(roles);
     expect(roles).toHaveLength(3);
-    // The Lambda endpoint keeps its default policy.
+    // Round 23 S5: the Lambda endpoint has its own policy (endpoint-policies.test.ts).
     const lambdaEndpoint = ofType(s.backend, 'AWS::EC2::VPCEndpoint').find(([, r]) =>
       JSON.stringify(r.Properties?.ServiceName).includes('lambda'),
     );
-    expect(lambdaEndpoint?.[1].Properties?.PolicyDocument).toBeUndefined();
+    expect(lambdaEndpoint?.[1].Properties?.PolicyDocument?.Statement).toHaveLength(1);
     // Only the two in-VPC function groups may reach the endpoints.
     const endpointIngress = ofType(s.backend, 'AWS::EC2::SecurityGroupIngress')
       .map(([, r]) => r.Properties)
