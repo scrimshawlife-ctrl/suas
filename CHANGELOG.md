@@ -155,7 +155,7 @@ SPEC-018 is still blocked. Release steps: [RELEASING.md](RELEASING.md).
 
 ### Security
 
-- STAGING infra hardening (Round 23 S5, S6, S8). The S3 gateway and Lambda interface endpoints get endpoint policies: only the API and job worker roles of this account, on this account's assets bucket (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket`) and relay functions (`lambda:InvokeFunction` on the email relay and, when built, the VA verify function and inference relay). New alarms (`infra/lib/alarms.ts`) on the HTTP API `5xx`, the API and job worker Lambda `Errors` and `Throttles`, and the database `FreeStorageSpace` and `CPUUtilization`, sent to the existing alarm topic. Every `.npmrc` sets `ignore-scripts=true`, so `npm ci` runs no dependency install script; esbuild runs from its platform package and Playwright browsers still come from `npx playwright install`.
+- STAGING infra hardening (R23.9). The S3 gateway and Lambda interface endpoints get endpoint policies: only the API and job worker roles of this account, on this account's assets bucket (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket`) and relay functions (`lambda:InvokeFunction` on the email relay and, when built, the VA verify function and inference relay). New alarms (`infra/lib/alarms.ts`) on the HTTP API `5xx`, the API and job worker Lambda `Errors` and `Throttles`, and the database `FreeStorageSpace` and `CPUUtilization`, sent to the existing alarm topic. Every `.npmrc` sets `ignore-scripts=true`, so `npm ci` runs no dependency install script; esbuild runs from its platform package and Playwright browsers still come from `npx playwright install`.
 
 ### Added
 

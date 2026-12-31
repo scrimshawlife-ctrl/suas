@@ -1,5 +1,5 @@
 /**
- * Round 23 S6: service-metric alarms on the HTTP API, the API and job worker functions and the
+ * R23.9 (b): service-metric alarms on the HTTP API, the API and job worker functions and the
  * database, each on the real AWS metric and dimensions. staging.test.ts checks that every alarm
  * notifies the alarm topic.
  */

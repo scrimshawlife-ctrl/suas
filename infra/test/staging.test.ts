@@ -118,7 +118,7 @@ describe('network', () => {
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     expect(principals).toEqual(roles);
     expect(roles).toHaveLength(3);
-    // Round 23 S5: the Lambda endpoint has its own policy (endpoint-policies.test.ts).
+    // R23.9 (a): the Lambda endpoint has its own policy (endpoint-policies.test.ts).
     const lambdaEndpoint = ofType(s.backend, 'AWS::EC2::VPCEndpoint').find(([, r]) =>
       JSON.stringify(r.Properties?.ServiceName).includes('lambda'),
     );

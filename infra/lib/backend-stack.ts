@@ -636,7 +636,7 @@ export class BackendStack extends Stack {
         resources: [assetsBucket.bucketArn],
       }),
     );
-    // Round 23 S5: the API and job worker are the only callers of S3 and Lambda in the VPC. Without
+    // R23.9 (a): the API and job worker are the only callers of S3 and Lambda in the VPC. Without
     // these policies the endpoints would carry their calls to any bucket or function, another
     // account's included. ListBucket keeps a missing key a 404 (see the role grants above).
     const endpointCallers = [apiFunction, jobWorkerFunction];
@@ -914,7 +914,7 @@ export class BackendStack extends Stack {
 
 /**
  * A VPC endpoint policy statement: only these functions' roles, in this account, may make these
- * calls on these resources in this account (R21.9 review, Round 23 S5).
+ * calls on these resources in this account (R21.9 review, R23.9 (a)).
  */
 function ownAccountEndpointStatement(
   account: string,

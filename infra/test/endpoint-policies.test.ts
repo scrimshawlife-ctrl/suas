@@ -1,5 +1,5 @@
 /**
- * Round 23 S5: the S3 and Lambda VPC endpoints serve only the API and job worker, on this
+ * R23.9 (a): the S3 and Lambda VPC endpoints serve only the API and job worker, on this
  * account's assets bucket and relay functions, so code in the VPC cannot send data elsewhere.
  */
 

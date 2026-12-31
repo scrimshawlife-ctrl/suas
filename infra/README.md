@@ -302,7 +302,7 @@ creates it if applicable. The relay role has no Marketplace permission, so it ca
   (session, fingerprint key, reader token, admin and `suas_app` database logins), with `aws:PrincipalAccount` and
   `aws:ResourceAccount` equal to this account and `aws:PrincipalArn` one of the API, job worker and migrate roles.
   So code in the VPC cannot use it for other secrets, other calls or another account.
-- The S3 gateway and Lambda interface endpoints carry the same kind of policy (Round 23 S5), for the two in-VPC
+- The S3 gateway and Lambda interface endpoints carry the same kind of policy (R23.9 (a)), for the two in-VPC
   callers of S3 and Lambda, the API and job worker roles, with `aws:PrincipalAccount` and `aws:ResourceAccount`
   equal to this account. S3: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on the assets bucket's objects
   and `s3:ListBucket` on the bucket (so a missing key stays a 404). Lambda: `lambda:InvokeFunction` on the
@@ -390,7 +390,7 @@ Rough monthly estimates in `us-west-2` from the R14.1 proposal, not checked agai
 first designed** versus about **$26/mo lean**. The difference is RDS Proxy (about $22/mo, billed at its 2-vCPU
 minimum) and the Lambda interface endpoint's second zone (about $7.30/mo per zone). See "Before production".
 The Secrets Manager interface endpoint (R21.9) adds about $7.30/mo (one zone), plus Secrets Manager's per-call
-charge for one read per secret per cold start. The seven service-metric alarms (Round 23 S6) add about $0.70/mo
+charge for one read per secret per cold start. The seven service-metric alarms (R23.9 (b)) add about $0.70/mo
 (standard-resolution alarms, about $0.10 each).
 
 ### Lambda package
@@ -548,7 +548,7 @@ failures, `relay_ambiguous_ack` (the invoke's answer was lost) and `relay_unavai
 from the `email_send` outcome line (`src/notifications/channels.ts`); losing the one Lambda endpoint zone shows here.
 They match terms, because the Node runtime prefixes the job worker's lines. An alarm on the instance's
 `DatabaseConnections` (maximum over 5 minutes) fires at 70, between the budget of 52 and `max_connections` 80.
-Service-metric alarms (Round 23 S6, `lib/alarms.ts`): the HTTP API's `5xx` (`AWS/ApiGateway`, dimensions `ApiId`
+Service-metric alarms (R23.9 (b), `lib/alarms.ts`): the HTTP API's `5xx` (`AWS/ApiGateway`, dimensions `ApiId`
 and `Stage` `$default`) on one in 5 minutes; Lambda `Errors` (3 or more in 5 minutes) and `Throttles` (one or
 more) for the API and the job worker; the database's `FreeStorageSpace` under 2 GiB and `CPUUtilization` above
 80% for three 5-minute periods (15 minutes). A 4xx alarm is left out: sign-in, session expiry and not-found

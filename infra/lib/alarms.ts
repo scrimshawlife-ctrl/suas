@@ -1,5 +1,5 @@
 /**
- * Service-metric alarms (Round 23 S6): API server errors, function errors and throttles, and
+ * Service-metric alarms (R23.9 (b)): API server errors, function errors and throttles, and
  * database storage and CPU. They complement the log-term alarms in backend-stack.ts and notify
  * through the same alarm topic.
  */
