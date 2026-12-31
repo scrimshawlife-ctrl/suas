@@ -5,9 +5,9 @@ Playwright tests that drive the web app through a real browser against a LOCAL f
 ## Run it
 
 ```sh
-npx playwright install chromium   # once
-npm run test:e2e                  # in web/; all specs
-npm run test:e2e -- serve/        # one folder, or a single spec path
+npx playwright install chromium webkit   # once
+npm run test:e2e                         # in web/; all specs
+npm run test:e2e -- serve/               # one folder, or a single spec path
 ```
 
 It needs a PostgreSQL 17 server on `localhost:5432` with a `suas` / `suas` role that can create databases, for example the `suas-postgres17-local` container from the [root README](../../README.md#run-it-locally). No `.env` is read.
@@ -52,8 +52,10 @@ Every other spec lives in a folder, one folder per area. Specs in a folder are n
 - `admin/`: MFA, overview, resource extraction, draft review, non-admins, consent templates, consent template v2
 - `multi/`: two or more people at once, named by plan ID (`m1`, `m3`, ...)
 - `time/`: time-driven flows (`t1` to `t8`)
-- `cross/`: accessibility of the main screens and at several viewports, 320 px reflow, a phone run through a request and crisis, double-click safety, browser history, list paging
+- `cross/`: accessibility of the main screens and at several viewports, 320 px reflow, a phone run through a request and crisis, double-click safety, browser history, list paging, and the viewport sweep
 - `decided/`: Round 12 decisions (R12.1 to R12.4)
+
+The viewport sweep (`cross/viewport-sweep.spec.ts`) is the only spec on the width projects `phone-390`, `tablet-768`, `laptop-1024` and `webkit-390` (WebKit, iPhone 13); every other spec runs on `chromium` at 1280 px. It opens every route a seeded person can reach and checks each element with `expectNoElementOverflow` (`support/overflow.ts`). `laptop-1024` also runs its 200% zoom cases (640 px). Cases that fail for a known Round 23 finding run as `test.fail()` with the finding id, so they fail once the fix lands and the entry must go. Run one width with `npm run test:e2e -- --project=phone-390`.
 
 Each folder may have a helper file named after it (`auth/auth.ts`, `request/request.ts`, `serve/serve.ts`, `support/support.ts`, `admin/admin.ts`, `chat/chat.ts`, `multi/multi.ts`, `time/time.ts`). Some specs overlap others (for example `06-crisis` and `support/07-crisis`); they stay until folding them is agreed, because no test is deleted without a human's sign-off.
 
