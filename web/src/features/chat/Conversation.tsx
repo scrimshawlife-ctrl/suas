@@ -4,12 +4,13 @@ import type { ChatThread } from '../../api/types';
 import { paths } from '../../app/paths';
 import { BackLink } from '../../components/BackLink';
 import { Button } from '../../components/Button';
-import { CrisisPanel } from '../../components/CrisisPanel';
 import { SafetyDialogs, type SafetyStep } from '../safety/SafetyDialogs';
 import { useChatMessages } from './api';
 import { AssistPanel, CatchUpButton } from './ChatAssist';
+import { ChatCrisisPanel } from './ChatCrisisPanel';
 import { Composer } from './Composer';
 import {
+  ASSIST_CRISIS_LINE,
   CHECKING_LINE,
   CLOSED_LINE,
   conversationErrorText,
@@ -55,6 +56,25 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
   const closedSinceLoad =
     messagesQuery.isRefetchError && isPermanentConversationError(messagesQuery.error);
 
+  // One crisis panel at a time: above the composer after a crisis send (carrying the helper's
+  // line too), otherwise under the header when assistance found crisis language.
+  const listShown = messagesQuery.data !== undefined && !closedSinceLoad;
+  const sendCrisis = outbox.crisis && listShown;
+  const assistCrisis = helperAssist(thread) && assist.crisis;
+  // Phones (R23 U2): the panel stands in for the message list. "Back to messages" closes it until
+  // the next crisis notice (each send counts) and returns focus to the title.
+  const crisisKey = `${String(outbox.crisisNotices)}:${String(assistCrisis)}`;
+  const [crisisClosedFor, setCrisisClosedFor] = useState<string | null>(null);
+  const crisisOnPhone = (sendCrisis || assistCrisis) && crisisClosedFor !== crisisKey;
+  const title = useRef<HTMLHeadingElement>(null);
+  const phoneCrisis = {
+    phoneOpen: crisisOnPhone,
+    onBack: () => {
+      setCrisisClosedFor(crisisKey);
+      title.current?.focus();
+    },
+  };
+
   const seenKey = thread === undefined ? serviceRequestId : threadKey(thread);
   // The conversation is on screen, so everything up to its newest message counts as read.
   const newestAt = newest?.created_at;
@@ -94,7 +114,13 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 max-sm:px-4">
         <div className="flex min-w-0 flex-col">
-          <h2 id="chat-with" data-route-focus className="text-20 font-bold">
+          <h2
+            ref={title}
+            id="chat-with"
+            data-route-focus
+            tabIndex={-1}
+            className="text-20 font-bold"
+          >
             {name}
           </h2>
           {thread !== undefined ? (
@@ -116,13 +142,17 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
         </div>
       </div>
       <SafetyDialogs serviceRequestId={serviceRequestId} step={safety} onStep={setSafety} />
-      {helperAssist(thread) ? <AssistPanel assist={assist} /> : null}
+      {assistCrisis && !sendCrisis ? (
+        <ChatCrisisPanel lead={ASSIST_CRISIS_LINE} edge="top" {...phoneCrisis} />
+      ) : helperAssist(thread) && !assistCrisis ? (
+        <AssistPanel assist={assist} />
+      ) : null}
 
       {messagesQuery.data === undefined && !messagesQuery.isError ? (
         <p role="status" className="p-6 text-slate">
           Loading messages
         </p>
-      ) : messagesQuery.data === undefined || closedSinceLoad ? (
+      ) : !listShown ? (
         <div className="flex flex-col items-start gap-3 p-6">
           <p role="alert">{conversationErrorText(messagesQuery.error)}</p>
           {isPermanentConversationError(messagesQuery.error) ? null : (
@@ -145,6 +175,7 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
             earlierFailed={messagesQuery.isFetchNextPageError}
             onLoadEarlier={async () => !(await messagesQuery.fetchNextPage()).isError}
             onRetry={outbox.retry}
+            className={crisisOnPhone ? 'max-sm:hidden' : undefined}
             onReport={
               canReport
                 ? (message) =>
@@ -158,10 +189,12 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
           <p ref={live} role="status" className="sr-only" />
           {/* R19.7 (released in SUAS-specs 0.12.0): a sent message with crisis language brings up
               the released panel above the composer, for the sender only. */}
-          {outbox.crisis ? (
-            <div className="flex max-h-[45%] shrink-0 flex-col overflow-y-auto border-t border-line px-5 py-4 max-sm:px-4">
-              <CrisisPanel />
-            </div>
+          {sendCrisis ? (
+            <ChatCrisisPanel
+              lead={assistCrisis ? ASSIST_CRISIS_LINE : undefined}
+              edge="bottom"
+              {...phoneCrisis}
+            />
           ) : null}
           {/* A post always goes to the live thread, so a named thread gets no composer until the
               list has shown it is live. */}

@@ -1,13 +1,6 @@
 import { Button } from '../../components/Button';
-import { CrisisPanel } from '../../components/CrisisPanel';
 import { XIcon } from '../../components/icons';
-import {
-  ASSIST_CRISIS_LINE,
-  ASSIST_THINKING,
-  CATCH_UP_LABEL,
-  SUMMARY_CLOSE,
-  SUMMARY_TITLE,
-} from './copy';
+import { ASSIST_THINKING, CATCH_UP_LABEL, SUMMARY_CLOSE, SUMMARY_TITLE } from './copy';
 import type { ChatAssist } from './useChatAssist';
 
 /** "Catch me up" in the conversation header, with its own polite status line. */
@@ -31,18 +24,10 @@ export function CatchUpButton({ assist }: { assist: ChatAssist }) {
 }
 
 /**
- * The helper's private summary card, or the released crisis panel when crisis language was
- * found (R18.2, released in SUAS-specs 0.11.0). The panel copy is SAFETY_COPY.md's own.
+ * The helper's private catch-up summary card (R18.2, released in SUAS-specs 0.11.0). When crisis
+ * language was found the conversation shows ChatCrisisPanel instead.
  */
 export function AssistPanel({ assist }: { assist: ChatAssist }) {
-  if (assist.crisis) {
-    return (
-      <div className="flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto border-b border-line px-5 py-4 max-sm:px-4">
-        <p className="font-bold">{ASSIST_CRISIS_LINE}</p>
-        <CrisisPanel />
-      </div>
-    );
-  }
   if (assist.summary === null) return null;
   return (
     <div
