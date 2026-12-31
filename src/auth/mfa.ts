@@ -9,14 +9,17 @@
  *   SUAS-admin.
  * - SUAS-specs ENVIRONMENT.md §2 — LOCAL/TEST/STAGING forbid real external
  *   effects; STAGING exercises fake adapters and failure drills.
+ * - SUAS-specs ENVIRONMENT.md R21.5 — the test factor is not acceptable with real users, so
+ *   early-access STAGING has no factor and its admin surface stays off.
  *
- * No factor vendor is selected here. The port is the contract; the only
- * implementation is a test factor that produces no external effect.
+ * No factor vendor is selected here. The port is the contract; the implementations are a
+ * test factor that produces no external effect and a refusal where no factor is allowed.
  */
 
 import { randomUUID } from 'node:crypto';
 import type { EnvironmentClass, SuasConfig } from '../config/index.js';
 import { CHALLENGE_TTL_SECONDS } from './constants.js';
+import { earlyAccessActive, stagingAccessFromConfig } from './staging-access.js';
 
 export type MfaFactorType = 'TEST_FACTOR';
 
@@ -33,12 +36,14 @@ export class MfaRequiredError extends Error {
 export class MfaUnavailableError extends Error {
   readonly code = 'MFA_UNAVAILABLE';
   readonly httpStatus = 503;
+  /** No factor here is the documented answer, not an outage: logged at info. */
+  readonly expected = true;
 
   constructor(environment: EnvironmentClass) {
     super(
       `No MFA factor is available for ${environment}. The MVP factor type is selected by a ` +
         `later released decision (SUAS-specs AUTH.md §4), and a test factor must never carry ` +
-        `production elevation.`,
+        `elevation for real users (ENVIRONMENT.md, R21.5).`,
     );
     this.name = 'MfaUnavailableError';
   }
@@ -56,7 +61,8 @@ export interface MfaBinding {
 }
 
 export interface MfaPort {
-  readonly factorType: MfaFactorType;
+  /** `NONE` only on a port that offers no factor; a challenge never carries it. */
+  readonly factorType: MfaFactorType | 'NONE';
   readonly implementation: string;
   /** Begin a factor challenge for the caller's session. */
   begin(binding: MfaBinding): Promise<MfaChallenge>;
@@ -124,15 +130,37 @@ export class TestMfaFactor implements MfaPort {
 }
 
 /**
+ * No factor at all: every challenge is refused with 503 MFA_UNAVAILABLE, so no session can
+ * be elevated and every admin route keeps answering 403 MFA_REQUIRED.
+ */
+export class UnavailableMfaFactor implements MfaPort {
+  readonly factorType = 'NONE';
+  readonly implementation = 'unavailable';
+
+  constructor(private readonly environment: EnvironmentClass) {}
+
+  begin(): Promise<MfaChallenge> {
+    return Promise.reject(new MfaUnavailableError(this.environment));
+  }
+
+  verify(): Promise<boolean> {
+    return Promise.reject(new MfaUnavailableError(this.environment));
+  }
+}
+
+/**
  * Select the MFA implementation for this environment.
  *
- * PRODUCTION fails closed: elevating a real privileged session on a test factor
- * would be a security control in name only. LOCAL, TEST, and STAGING receive the
- * test factor, which is what lets STAGING run privileged-path drills.
+ * PRODUCTION fails closed at startup. Early-access STAGING carries real users, so it gets no
+ * factor (R21.5: the test factor is not acceptable with real users). LOCAL, TEST and STAGING
+ * without early access receive the test factor for privileged-path drills.
  */
 export function createMfaPort(config: SuasConfig): MfaPort {
   if (config.environment === 'PRODUCTION') {
     throw new MfaUnavailableError(config.environment);
+  }
+  if (earlyAccessActive(stagingAccessFromConfig(config))) {
+    return new UnavailableMfaFactor(config.environment);
   }
   return new TestMfaFactor();
 }
