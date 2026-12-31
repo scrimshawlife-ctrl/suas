@@ -646,6 +646,10 @@ Resources:
               - cloudfront:GetOriginAccessControlConfig
               - cloudfront:UpdateOriginAccessControl
               - cloudfront:DeleteOriginAccessControl
+              - cloudfront:GetResponseHeadersPolicy
+              - cloudfront:GetResponseHeadersPolicyConfig
+              - cloudfront:UpdateResponseHeadersPolicy
+              - cloudfront:DeleteResponseHeadersPolicy
               - cloudfront:TagResource
               - cloudfront:UntagResource
               - cloudfront:ListTagsForResource
@@ -653,6 +657,7 @@ Resources:
               - Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
               - Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:cache-policy/*
               - Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*
+              - Fn::Sub: arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*
           # These creation actions do not support resource-level authorization.
           - Sid: EdgeCreate
             Effect: Allow
@@ -660,6 +665,7 @@ Resources:
               - cloudfront:CreateDistribution
               - cloudfront:CreateCachePolicy
               - cloudfront:CreateOriginAccessControl
+              - cloudfront:CreateResponseHeadersPolicy
             Resource: '*'
           - Sid: DnsCreate
             Effect: Allow

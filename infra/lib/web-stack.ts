@@ -2,6 +2,7 @@
  * The web SPA: a private S3 bucket behind CloudFront with Origin Access Control, on the
  * web hostname, HTTPS only, with unknown paths answered by index.html (client-side routes).
  * Without a zone and certificate it serves on the distribution's own cloudfront.net domain.
+ * Responses carry the web security headers below (R23.8).
  *
  * `web/dist` is uploaded only when it exists at synth time, so a synth works before the web
  * app has been built. Build it with VITE_SUAS_API_BASE_URL set to the API origin first.
@@ -21,6 +22,7 @@ import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
 import { deploymentPipelineEnabled } from './deployment-mode.js';
 import { repoRoot } from './lambda-code.js';
+import { WEB_PERMISSIONS_POLICY, webContentSecurityPolicy } from './web-csp.js';
 
 export interface WebStackProps extends StackProps {
   /** With `certificate`, serves `webHostname`; without both, the CloudFront domain. */
@@ -28,6 +30,10 @@ export interface WebStackProps extends StackProps {
   readonly webHostname: string;
   /** Certificate for `webHostname`: from the us-east-1 stack, or the ARN of one made by CLI. */
   readonly certificate?: acm.ICertificate | string;
+  /** The API origin the SPA calls (its only connect-src), e.g. https://api.staging.suasqrf.com. */
+  readonly apiOrigin: string;
+  /** true: Content-Security-Policy; false: the same policy as Content-Security-Policy-Report-Only. */
+  readonly enforceCsp: boolean;
 }
 
 export class WebStack extends Stack {
@@ -54,6 +60,41 @@ export class WebStack extends Stack {
       autoDeleteObjects: true,
     });
 
+    // Enforced, the CSP is a security header; report-only, CloudFront sends it as a custom one.
+    const csp = webContentSecurityPolicy(props.apiOrigin);
+    const cspMode = props.enforceCsp
+      ? { label: 'enforced', security: { contentSecurityPolicy: csp, override: true }, custom: [] }
+      : {
+          label: 'report-only',
+          security: undefined,
+          custom: [{ header: 'Content-Security-Policy-Report-Only', value: csp, override: true }],
+        };
+    const securityHeaders = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeaders', {
+      comment: `SUAS web security headers (CSP ${cspMode.label})`,
+      securityHeadersBehavior: {
+        contentSecurityPolicy: cspMode.security,
+        strictTransportSecurity: {
+          accessControlMaxAge: Duration.days(365),
+          includeSubdomains: true,
+          override: true,
+        },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        contentTypeOptions: { override: true },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+        // Kept from the AWS managed security-headers policy this replaces.
+        xssProtection: { protection: true, modeBlock: true, override: true },
+      },
+      customHeadersBehavior: {
+        customHeaders: [
+          { header: 'Permissions-Policy', value: WEB_PERMISSIONS_POLICY, override: true },
+          ...cspMode.custom,
+        ],
+      },
+    });
+
     const spaFallback = (httpStatus: number): cloudfront.ErrorResponse => ({
       httpStatus,
       responseHttpStatus: 200,
@@ -71,7 +112,7 @@ export class WebStack extends Stack {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        responseHeadersPolicy: securityHeaders,
         compress: true,
         // Pipeline builds revalidate index.html at the edge; hashed assets keep their own long TTL.
         ...(pipeline

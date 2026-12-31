@@ -12,6 +12,14 @@ npm run test:e2e -- serve/        # one folder, or a single spec path
 
 It needs a PostgreSQL 17 server on `localhost:5432` with a `suas` / `suas` role that can create databases, for example the `suas-postgres17-local` container from the [root README](../../README.md#run-it-locally). No `.env` is read.
 
+## CSP gate (R23.8)
+
+```sh
+npm run test:e2e:csp              # in web/; same specs and arguments as test:e2e
+```
+
+This is the gate for flipping the infra context `webCspEnforce=true` (`infra/README.md`). It runs the same suite against the built app, not Vite's dev server. `playwright.csp.config.ts` builds the app in development mode, so the dev-only admin MFA hint is still there and the admin specs run. The build goes into `e2e-results/csp-dist`, which leaves `web/dist` alone. `vite preview` then serves it with the deployed CSP enforced. The policy comes from `infra/lib/web-csp.ts`, the same function as the CloudFront policy, with connect-src swapped for the local API (same origin, through the `/api` proxy) and the chat WebSocket. `e2e/watch.ts` reports every CSP block (a `Content Security Policy` console error or `ERR_BLOCKED_BY_CSP`) as a `csp` problem, which no `allow` pattern can excuse. One clean full run is the gate. The script is opt-in and not part of CI.
+
 ## How a run works
 
 `playwright.e2e.config.ts` starts two web servers and stops both when the run ends:

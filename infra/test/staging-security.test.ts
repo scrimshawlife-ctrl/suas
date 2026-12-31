@@ -51,12 +51,15 @@ describe('staging privilege boundary', () => {
       'cloudfront:CreateCachePolicy',
       'cloudfront:CreateDistribution',
       'cloudfront:CreateOriginAccessControl',
+      'cloudfront:CreateResponseHeadersPolicy',
     ]);
     expect(statements.flatMap(actions)).not.toContain('cloudfront:CreateDistributionWithTags');
     for (const action of [
       'cloudfront:UpdateDistribution',
       'cloudfront:DeleteDistribution',
       'cloudfront:TagResource',
+      'cloudfront:UpdateResponseHeadersPolicy',
+      'cloudfront:DeleteResponseHeadersPolicy',
     ]) {
       const scoped = statements.filter((s) => s.Effect === 'Allow' && actions(s).includes(action));
       expect(scoped.length).toBeGreaterThan(0);

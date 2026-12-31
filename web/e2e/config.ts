@@ -11,7 +11,7 @@ const number = (name: string, fallback: number): number => {
 };
 
 export const API_PORT = number('SUAS_E2E_API_PORT', 3190);
-const WS_PORT = number('SUAS_E2E_WS_PORT', 3191);
+export const WS_PORT = number('SUAS_E2E_WS_PORT', 3191);
 export const WEB_PORT = number('SUAS_E2E_WEB_PORT', 5193);
 export const DB_NAME = process.env['SUAS_E2E_DB_NAME'] ?? 'suas_local_e2e';
 export const DB_HOST_URL =
