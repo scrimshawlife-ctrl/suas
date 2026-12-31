@@ -212,6 +212,12 @@ export function createServer(deps: ServerDependencies): FastifyInstance {
 }
 
 /** Logging, framework refusals and request ids for every server. */
+/**
+ * A client id becomes the audit correlation id, so only a plain 8-64 character token is kept
+ * (Round 23 S15); anything else gets a fresh UUID. Ids are opaque and carry no PII.
+ */
+const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
+
 function fastifyOptions(deps: ServerDependencies): FastifyServerOptions {
   return {
     logger:
@@ -252,8 +258,7 @@ function fastifyOptions(deps: ServerDependencies): FastifyServerOptions {
     genReqId: (req) => {
       const header = req.headers['x-request-id'];
       const supplied = Array.isArray(header) ? header[0] : header;
-      // Correlation identifiers are opaque and carry no veteran PII.
-      return supplied !== undefined && /^[A-Za-z0-9._-]{1,128}$/.test(supplied)
+      return supplied !== undefined && CLIENT_REQUEST_ID_PATTERN.test(supplied)
         ? supplied
         : randomUUID();
     },

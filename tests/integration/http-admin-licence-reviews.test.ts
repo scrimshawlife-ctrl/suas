@@ -179,6 +179,28 @@ describe('admin licence review access', () => {
   });
 });
 
+describe('the review queue cursor (Round 23 S15)', () => {
+  it('pages with the shared cursor and answers 400 for a malformed one', async () => {
+    const tenantId = randomUUID();
+    const first = await submitted(tenantId);
+    const second = await submitted(tenantId);
+    const reviewer = await admin(tenantId);
+    type Page = { reviews: { review_id: string }[]; next_cursor: string | null };
+
+    const one = (await get(reviewer.headers, `${BASE}?limit=1`)).json<Page>();
+    expect(one.reviews.map((r) => r.review_id)).toEqual([first.reviewId]);
+    const two = await get(reviewer.headers, `${BASE}?limit=1&cursor=${one.next_cursor ?? ''}`);
+    expect(two.json<Page>().reviews.map((r) => r.review_id)).toEqual([second.reviewId]);
+
+    const notUuid = Buffer.from('2026-12-01T00:00:00.000000Z|not-a-uuid').toString('base64url');
+    for (const cursor of ['not-a-cursor', notUuid]) {
+      const refused = await get(reviewer.headers, `${BASE}?cursor=${cursor}`);
+      expect(refused.statusCode, cursor).toBe(400);
+      expect(code(refused), cursor).toBe('VALIDATION_FAILED');
+    }
+  });
+});
+
 describe('two-admin approval (L5.4, L5.5)', () => {
   it('needs a second, different admin; only the confirmation opens the gate', async () => {
     const tenantId = randomUUID();

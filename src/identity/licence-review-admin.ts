@@ -8,6 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { decodeTimeIdCursor, encodeTimeIdCursor, takePage, timestampText } from '../db/cursor.js';
 import type { Queryable } from '../db/transaction.js';
 import type { ObjectStoragePort } from '../storage/object-storage.js';
 import { deleteLicenceImages, getLicenceImage, type LicenceImageSide } from './licence-images.js';
@@ -133,15 +134,6 @@ export interface QueueItem {
   readonly isDispute: boolean;
 }
 
-const encodeCursor = (item: QueueItem) =>
-  Buffer.from(`${item.submittedAt.toISOString()}|${item.reviewId}`).toString('base64url');
-function decodeCursor(cursor: string): [string, string] | undefined {
-  const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
-  return at !== undefined && id !== undefined && !Number.isNaN(Date.parse(at))
-    ? [at, id]
-    : undefined;
-}
-
 /**
  * L5.1: reviews waiting for a decision, oldest first, without the admin's own, the ones
  * they recused from, or disputes of an approval they made or confirmed. No names.
@@ -150,14 +142,17 @@ export async function listReviewQueue(
   db: Queryable,
   input: { tenantId: string; adminId: string; limit: number; cursor?: string | undefined },
 ): Promise<{ items: QueueItem[]; nextCursor: string | undefined }> {
-  const after = input.cursor === undefined ? undefined : decodeCursor(input.cursor);
+  // The shared keyset cursor: a malformed one is 400, and microsecond keys skip no row.
+  const after = input.cursor === undefined ? undefined : decodeTimeIdCursor(input.cursor);
   const result = await db.query<{
     review_id: string;
     status: LicenceReview['status'];
     created_at: Date;
+    created_at_key: string;
     is_dispute: boolean;
   }>(
-    `SELECT r.review_id, r.status, r.created_at, r.dispute_of_review_id IS NOT NULL AS is_dispute
+    `SELECT r.review_id, r.status, r.created_at, ${timestampText('r.created_at')} AS created_at_key,
+            r.dispute_of_review_id IS NOT NULL AS is_dispute
        FROM veteran_licence_reviews r
        LEFT JOIN veteran_licence_reviews d ON d.review_id = r.dispute_of_review_id
        LEFT JOIN veteran_licence_reviews c
@@ -172,19 +167,19 @@ export async function listReviewQueue(
         AND ($3::timestamptz IS NULL OR (r.created_at, r.review_id) > ($3, $4::uuid))
       ORDER BY r.created_at, r.review_id
       LIMIT $5`,
-    [input.tenantId, input.adminId, after?.[0] ?? null, after?.[1] ?? null, input.limit + 1],
+    [input.tenantId, input.adminId, after?.at ?? null, after?.id ?? null, input.limit + 1],
   );
-  const items = result.rows.slice(0, input.limit).map((row) => ({
-    reviewId: row.review_id,
-    status: row.status,
-    submittedAt: row.created_at,
-    isDispute: row.is_dispute,
-  }));
-  const last = items.at(-1);
+  const page = takePage(result.rows, input.limit, (row) =>
+    encodeTimeIdCursor({ at: row.created_at_key, id: row.review_id }),
+  );
   return {
-    items,
-    nextCursor:
-      result.rows.length > input.limit && last !== undefined ? encodeCursor(last) : undefined,
+    items: page.rows.map((row) => ({
+      reviewId: row.review_id,
+      status: row.status,
+      submittedAt: row.created_at,
+      isDispute: row.is_dispute,
+    })),
+    nextCursor: page.nextCursor,
   };
 }
 
