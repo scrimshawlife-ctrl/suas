@@ -249,9 +249,9 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: Install Chromium for Playwright
+      - name: Install Chromium and WebKit for Playwright
         working-directory: web
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
       - name: Web end-to-end tests
         working-directory: web

@@ -10,6 +10,9 @@ if (process.env['TEST_WORKER_INDEX'] === undefined && !process.argv.includes('--
   rmSync(resolve(import.meta.dirname, 'e2e-results', 'coverage'), { recursive: true, force: true });
 }
 
+/** The Round 23 viewport sweep runs on its own width projects only, not at the default 1280. */
+const VIEWPORT_SWEEP = /cross\/viewport-sweep\.spec\.ts$/;
+
 /**
  * End-to-end suite for the web app against the LOCAL fake stack (not the staging suite
  * at the repo root). `webServer` builds the stack from scratch: e2e/stack.ts resets the
@@ -40,6 +43,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: VIEWPORT_SWEEP,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1280, height: 900 },
@@ -48,6 +52,37 @@ export default defineConfig({
           args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
         },
       },
+    },
+    // Only the viewport sweep runs at these widths; phone-390 also runs its landscape cases and
+    // laptop-1024 its 200% zoom cases.
+    {
+      name: 'phone-390',
+      testMatch: VIEWPORT_SWEEP,
+      grepInvert: /@zoom/,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'tablet-768',
+      testMatch: VIEWPORT_SWEEP,
+      grepInvert: /@zoom|@landscape/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 } },
+    },
+    {
+      name: 'laptop-1024',
+      testMatch: VIEWPORT_SWEEP,
+      grepInvert: /@landscape/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 } },
+    },
+    {
+      name: 'webkit-390',
+      testMatch: VIEWPORT_SWEEP,
+      grepInvert: /@zoom|@landscape/,
+      use: { ...devices['iPhone 13'] },
     },
   ],
   webServer: [
