@@ -68,7 +68,7 @@ export function FindHelp({
         <h2 id="find-help" className="heading text-28 leading-[1.1]">
           Find help
         </h2>
-        <ul id="find-help-categories" className="grid grid-cols-3 gap-3.5 max-md:grid-cols-1">
+        <ul id="find-help-categories" className="grid grid-cols-3 gap-3.5 max-[1240px]:grid-cols-1">
           {shown.map((card) =>
             card.category === null ? null : (
               <li key={card.label} className="flex">
@@ -105,7 +105,7 @@ export function FindHelp({
       </h2>
       <ul
         id="find-help-categories"
-        className="grid grid-cols-3 gap-3.5 max-md:grid-cols-[repeat(2,minmax(0,1fr))] max-sm:gap-2.5 max-[359px]:grid-cols-1!"
+        className="grid grid-cols-3 gap-3.5 max-[1240px]:grid-cols-2 max-sm:gap-2.5 max-[359px]:grid-cols-1!"
       >
         {categories.map((card) => {
           if (card.disposition === 'OPERATIONAL') {

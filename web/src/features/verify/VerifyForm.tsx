@@ -174,15 +174,17 @@ export function VerifyForm({
         error={errors.street}
         {...text('street')}
       />
-      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)] gap-6 max-sm:grid-cols-1">
-        <TextField
-          id="va-city"
-          label="City"
-          name="address-level2"
-          autoComplete="address-level2"
-          error={errors.city}
-          {...text('city')}
-        />
+      <TextField
+        id="va-city"
+        label="City"
+        name="address-level2"
+        autoComplete="address-level2"
+        error={errors.city}
+        {...text('city')}
+      />
+      {/* City has its own row, so State has room for the longest name ("Northern Mariana
+          Islands") beside ZIP; one column below 1100 px, where the page aside narrows the form. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,10rem)] gap-6 max-[1100px]:grid-cols-1">
         <Select
           id="va-state"
           label="State"
