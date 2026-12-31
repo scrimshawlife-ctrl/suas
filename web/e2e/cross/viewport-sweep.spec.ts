@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { APIRequestContext, BrowserContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { ADMIN_EMAIL, openNewDraft, passMfa } from '../admin/admin';
 import { resetSignInLimits } from '../auth/auth';
 import { say } from '../chat/chat';
 import { API_URL, WEB_URL } from '../config';
 import { expect, test as base } from '../fixtures';
 import {
-  bearer,
   draftTurns,
   passIdCheck,
   requestHelp,
@@ -17,14 +16,13 @@ import {
   uniqueEmail,
   uniqueText,
 } from '../helpers';
+import { findElementOverflow } from '../overflow';
 import { take } from '../serve/serve';
-import { expectNoElementOverflow } from '../support/overflow';
+import { notConfirmedByVa } from '../verify/verify';
 
 /**
- * Round 23 viewport sweep: every route a seeded person can reach, at the width of the project
- * that runs it (phone-390, tablet-768, laptop-1024, webkit-390 in playwright.e2e.config.ts),
- * checked element by element with expectNoElementOverflow. Long unbroken URLs sit in the
- * request, the chat and the report note. laptop-1024 also runs the 200% zoom cases (@zoom).
+ * Round 23 sweep: every route a seeded person can reach at the project's width, with long URLs
+ * in the request, chat and report note; @zoom (1280 at 200%) and @landscape run in one project.
  */
 
 /** An unbroken synthetic URL of exactly `length` characters (no hyphen, so no break point). */
@@ -33,95 +31,76 @@ function longUrl(length: number): string {
   return head + 'x'.repeat(length - head.length);
 }
 
-/**
- * Cases that fail on main 4c0f3c50 for a known finding, keyed "<project> <route>" ("*" for
- * every project, "zoom-640" for the @zoom cases). Each runs as test.fail(), so the suite stays
- * green now and fails once the fix lands, asking for its entry to be removed.
- */
-const KNOWN: Record<string, string> = {
-  // U7 (Scope E): the Transportation tile runs past its grid cell at 961-1240 px.
-  'laptop-1024 /home': 'U7: FindHelp need tile overflows its cell',
-  // H1 (new in Scope H): Conversation.tsx renders the request title link without wrapping, so
-  // a long unbroken summary runs past the chat pane and is clipped.
-  '* /chat/:id (Veteran)': 'H1: chat header request link does not wrap',
-  '* /chat/:id (helper)': 'H1: chat header request link does not wrap',
-  'zoom-640 /chat/:id': 'H1: chat header request link does not wrap',
-  // H2 (new in Scope H): in WebKit the case page grows to the long summary's width (2655 px at
-  // 390), though CasePage.tsx sets overflow-wrap: anywhere; Chromium wraps it.
-  'webkit-390 /serve/requests/:id': 'H2: WebKit case page widens to the long summary',
+/** A known finding: its id and the reported lines it causes; any other line still fails. */
+type Known = { finding: string; offender: RegExp };
+
+const H1: Known = {
+  // Conversation.tsx renders the request title link without wrapping (Scope D fixes it).
+  finding: 'H1: chat header request link does not wrap',
+  offender: /^<a> "https:\/\/example\.invalid\//,
 };
 
-/** The known finding for this case, if any. */
-function knownFinding(project: string, route: string): string | undefined {
-  return KNOWN[`${project} ${route}`] ?? KNOWN[`* ${route}`];
-}
+/**
+ * Cases that fail on main 4c0f3c50, keyed "<project> <route>" ("*" for every width project).
+ * Their known lines run as test.fail(), so the case fails once the fix lands and the entry goes.
+ */
+const KNOWN: Record<string, Known> = {
+  'laptop-1024 /home': {
+    // U7 (Scope E): the Transportation tile runs past its grid cell at 961-1240 px.
+    finding: 'U7: FindHelp need tile overflows its cell',
+    offender: /^<a> "Transportation" ends at/,
+  },
+  '* /chat/:id (Veteran)': H1,
+  '* /chat/:id (helper)': H1,
+  'zoom-640 /chat/:id': H1,
+  'landscape-844 /chat/:id': H1,
+  'webkit-390 /serve/requests/:id': {
+    // H2 (Scope F): WebKit lays the case page out at the long summary's width, so every card
+    // on it runs past the viewport, though CasePage.tsx sets overflow-wrap: anywhere.
+    finding: 'H2: WebKit case page widens to the long summary',
+    offender: /past the viewport at|the page scrolls sideways/,
+  },
+};
+
+/** A signed-in tab's sessionStorage, replayed into each test's own watched context. */
+type Session = { session: string; mfa: string | null };
 
 type Cast = {
   api: APIRequestContext;
-  /** Signed out. */
-  out: Page;
   /** Verified Veteran Marcus T., whose request Dee R. holds; their chat has a long URL. */
-  vet: Page;
-  helper: Page;
+  vet: Session;
+  helper: Session;
   requestId: string;
   /** Signed up, never tried the ID check. */
-  unverified: Page;
+  unverified: Session;
   /** VA could not confirm them, so the licence path is offered. */
-  licensee: Page;
+  licensee: Session;
   /** The seeded admin, stepped up. */
-  admin: Page;
-  welcome: () => Promise<Page>;
-  draftId: () => Promise<string>;
-  licenceReviewPath: () => Promise<string>;
-  mfaTab: () => Promise<Page>;
+  admin: Session;
+  /** Made on first use by the one route that needs each. */
+  draftId?: string;
+  licenceReviewId?: string;
 };
 
-/** Makes `make` run once, on first use, so a fixture only one route needs costs nothing else. */
-function once<T>(make: () => Promise<T>): () => Promise<T> {
-  let made: Promise<T> | undefined;
-  return () => (made ??= make());
-}
-
-/** ZIP 00002 is the VA fixture's PERSON_NOT_FOUND vector, which offers the licence path. */
-async function vaCannotConfirm(page: Page): Promise<void> {
-  await page.goto('/verify');
-  await page.getByLabel('First name').fill('Synthetic');
-  await page.getByLabel('Last name').fill('Veteran');
-  await page.getByLabel('Month').fill('1');
-  await page.getByLabel('Day').fill('2');
-  await page.getByLabel('Year').fill('1970');
-  await page.getByLabel('Street address').fill('1 Example Way');
-  await page.getByLabel('City').fill('Exampleton');
-  await page.getByLabel('State').selectOption('CA');
-  await page.getByLabel('ZIP code').fill('00002');
-  await page.getByRole('button', { name: 'Send to VA' }).click();
-  await expect(page.getByRole('heading', { name: "VA couldn't match your details" })).toBeVisible();
-}
-
 /**
- * One set of people per worker, built through the UI at the project's viewport. Worker scoped
- * and auto, so it is made before each test's guard starts and the guard never closes it; a test
- * that fails unexpectedly restarts the worker, which builds a fresh set.
+ * The people, built once per worker through the UI. Only their sessions are kept: each test
+ * opens its own context from them, so the suite's guard watches every page the sweep checks.
  */
 const test = base.extend<object, { cast: Cast }>({
   cast: [
-    async ({ browser, playwright }, provide, workerInfo) => {
-      const { viewport, isMobile, hasTouch, deviceScaleFactor, userAgent } = workerInfo.project.use;
-      const options = {
-        baseURL: WEB_URL,
-        viewport,
-        isMobile,
-        hasTouch,
-        deviceScaleFactor,
-        userAgent,
-      };
+    async ({ browser, playwright }, provide) => {
       const api = await playwright.request.newContext();
       const contexts: BrowserContext[] = [];
       const open = async () => {
-        const context = await browser.newContext(options);
+        const context = await browser.newContext({ baseURL: WEB_URL });
         contexts.push(context);
         return context.newPage();
       };
+      const sessionOf = (page: Page): Promise<Session> =>
+        page.evaluate(() => ({
+          session: sessionStorage.getItem('suas.session') ?? '',
+          mfa: sessionStorage.getItem('suas.mfa'),
+        }));
 
       const vet = await open();
       await signUp(vet, api, {
@@ -156,12 +135,7 @@ const test = base.extend<object, { cast: Cast }>({
         county: 'Santa Clara',
       });
       const licensee = await open();
-      await signUp(licensee, api, {
-        email: uniqueEmail('sweep'),
-        name: 'Synthetic Veteran',
-        county: 'Santa Clara',
-      });
-      await vaCannotConfirm(licensee);
+      await notConfirmedByVa(licensee, api, 'sweep');
 
       const admin = await open();
       await resetSignInLimits();
@@ -170,74 +144,45 @@ const test = base.extend<object, { cast: Cast }>({
       await admin.goto('/admin');
       await passMfa(admin);
 
-      await provide({
+      const cast: Cast = {
         api,
-        out: await open(),
-        vet,
-        helper,
+        vet: await sessionOf(vet),
+        helper: await sessionOf(helper),
         requestId,
-        unverified,
-        licensee,
-        admin,
-        welcome: once(async () => {
-          const page = await open();
-          await signInWithCode(page, api, uniqueEmail('sweep'));
-          await expect(page).toHaveURL(/\/welcome$/);
-          return page;
-        }),
-        draftId: once(() =>
-          openNewDraft(admin, api, {
-            service_name: uniqueText('Sweep Pantry'),
-            category: 'FOOD',
-            hours: 'Weekdays',
-          }),
-        ),
-        licenceReviewPath: once(async () => {
-          // The camera selfie is a person's step; WebKit has no fake camera, so the photos are
-          // sent through the API, as JPEG screenshots (any width but 601-607 reads as a licence).
-          const shot = async () =>
-            (
-              await licensee.screenshot({
-                type: 'jpeg',
-                quality: 60,
-                scale: 'css',
-                clip: { x: 0, y: 0, width: 360, height: 240 },
-              })
-            ).toString('base64');
-          const image = async () => ({ content_type: 'image/jpeg', data_base64: await shot() });
-          const sent = await api.post(`${API_URL}/api/v0/veterans/me/verification/licence`, {
-            headers: { ...(await bearer(licensee)), 'Idempotency-Key': randomUUID() },
-            data: {
-              notice_version: 'licence-notice-v1',
-              front: await image(),
-              back: await image(),
-              selfie: await image(),
-            },
-          });
-          expect(sent.status(), await sent.text()).toBe(202);
-          await admin.goto('/admin/licence-reviews');
-          await admin
-            .getByRole('link', { name: /^Licence review, sent / })
-            .last()
-            .click();
-          await expect(admin).toHaveURL(/\/admin\/licence-reviews\/[0-9a-f-]{36}$/);
-          return new URL(admin.url()).pathname;
-        }),
-        mfaTab: once(async () => {
-          // A fresh tab has the session but no MFA flag, so the step-up screen shows.
-          const tab = await admin.context().newPage();
-          await tab.goto('/');
-          const token = await admin.evaluate(() => sessionStorage.getItem('suas.session') ?? '');
-          await tab.evaluate((value) => sessionStorage.setItem('suas.session', value), token);
-          return tab;
-        }),
-      });
+        unverified: await sessionOf(unverified),
+        licensee: await sessionOf(licensee),
+        admin: await sessionOf(admin),
+      };
       await Promise.all(contexts.map((context) => context.close()));
+      await provide(cast);
       await api.dispose();
     },
     { scope: 'worker', auto: true, timeout: 300_000 },
   ],
 });
+
+type Size = { width: number; height: number };
+
+/** A page in a new context of this test (so the guard watches it), signed in as `who`. */
+async function tab(browser: Browser, who?: Session, viewport?: Size): Promise<Page> {
+  const use = test.info().project.use;
+  const context = await browser.newContext({
+    baseURL: WEB_URL,
+    viewport: viewport ?? use.viewport,
+    isMobile: use.isMobile,
+    hasTouch: use.hasTouch,
+    deviceScaleFactor: use.deviceScaleFactor,
+    userAgent: use.userAgent,
+  });
+  if (who !== undefined) {
+    await context.addInitScript(({ session, mfa }) => {
+      if (location.protocol === 'about:' || sessionStorage.getItem('suas.session') !== null) return;
+      sessionStorage.setItem('suas.session', session);
+      if (mfa !== null) sessionStorage.setItem('suas.mfa', mfa);
+    }, who);
+  }
+  return context.newPage();
+}
 
 /** Opens `path` on `page` and waits for `ready` (the h1 by default) and the reads behind it. */
 async function visit(page: Page, path: string, ready?: Locator): Promise<Page> {
@@ -247,49 +192,102 @@ async function visit(page: Page, path: string, ready?: Locator): Promise<Page> {
   return page;
 }
 
+type Opened = { browser: Browser; cast: Cast; viewport?: Size };
 /** `root` limits the check to one element, so a dialog's result does not wait on its page. */
-type Screen = { route: string; open: (cast: Cast) => Promise<Page>; root?: string };
+type Screen = { route: string; open: (on: Opened) => Promise<Page>; root?: string };
+
+const signedOut = (route: string): Screen => ({
+  route,
+  open: async ({ browser }) => visit(await tab(browser), route),
+});
+
+const signedIn = (who: 'vet' | 'helper' | 'admin', route: string): Screen => ({
+  route,
+  open: async ({ browser, cast, viewport }) =>
+    visit(await tab(browser, cast[who], viewport), route),
+});
+
+const chatWith = (who: 'vet' | 'helper', route: string): Screen => ({
+  route,
+  open: async ({ browser, cast, viewport }) => {
+    const page = await tab(browser, cast[who], viewport);
+    const name = who === 'vet' ? 'Dee R.' : 'Marcus T.';
+    return visit(page, `/chat/${cast.requestId}`, page.getByRole('heading', { name }));
+  },
+});
+
+const casePage: Screen = {
+  route: '/serve/requests/:id',
+  open: async ({ browser, cast, viewport }) => {
+    const page = await tab(browser, cast.helper, viewport);
+    const ready = page.getByRole('region', { name: "What's needed" });
+    return visit(page, `/serve/requests/${cast.requestId}`, ready);
+  },
+};
+
+/**
+ * The licensee's photos, sent through the API: the selfie is camera only and WebKit has no
+ * fake camera. JPEG screenshots read as a licence (any width but 601-607). Returns the review id.
+ */
+async function sendLicence(browser: Browser, cast: Cast): Promise<string> {
+  const page = await tab(browser, cast.licensee);
+  await page.goto('/verify/licence');
+  const clip = { x: 0, y: 0, width: 360, height: 240 };
+  const jpeg = async () => {
+    const shot = await page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', clip });
+    return { content_type: 'image/jpeg', data_base64: shot.toString('base64') };
+  };
+  const sent = await cast.api.post(`${API_URL}/api/v0/veterans/me/verification/licence`, {
+    headers: { Authorization: `Bearer ${cast.licensee.session}`, 'Idempotency-Key': randomUUID() },
+    data: {
+      notice_version: 'licence-notice-v1',
+      front: await jpeg(),
+      back: await jpeg(),
+      selfie: await jpeg(),
+    },
+  });
+  expect(sent.status(), await sent.text()).toBe(202);
+  return ((await sent.json()) as { review_id: string }).review_id;
+}
 
 const SCREENS: Screen[] = [
-  // Signed out.
-  ...['/', '/sign-in', '/crisis', '/privacy', '/terms', '/no-such-page'].map((route) => ({
-    route,
-    open: (cast: Cast) => visit(cast.out, route),
-  })),
+  ...['/', '/sign-in', '/crisis', '/privacy', '/terms', '/no-such-page'].map(signedOut),
   {
     route: '/sign-in/code',
-    open: async ({ out }) => {
-      await out.goto('/sign-in');
-      await out.getByRole('radio', { name: /I need support/ }).check();
-      await out.getByLabel('Email address').fill(uniqueEmail('sweep'));
-      await out.getByRole('button', { name: 'Send sign-in code' }).click();
-      await expect(out).toHaveURL(/\/sign-in\/code$/);
-      return visit(out, '/sign-in/code', out.getByLabel('6-digit code'));
+    open: async ({ browser }) => {
+      const page = await tab(browser);
+      await page.goto('/sign-in');
+      await page.getByRole('radio', { name: /I need support/ }).check();
+      await page.getByLabel('Email address').fill(uniqueEmail('sweep'));
+      await page.getByRole('button', { name: 'Send sign-in code' }).click();
+      await expect(page.getByLabel('6-digit code')).toBeVisible();
+      return page;
     },
   },
-  // Onboarding.
   {
     route: '/welcome',
-    open: async ({ welcome }) => {
-      const page = await welcome();
+    open: async ({ browser, cast }) => {
+      const page = await tab(browser);
+      await signInWithCode(page, cast.api, uniqueEmail('sweep'));
       await expect(page.getByLabel('Name other veterans will see')).toBeVisible();
       return page;
     },
   },
   {
     route: '/verify',
-    open: ({ unverified }) => visit(unverified, '/verify', unverified.getByLabel('ZIP code')),
+    open: async ({ browser, cast }) => {
+      const page = await tab(browser, cast.unverified);
+      return visit(page, '/verify', page.getByLabel('ZIP code'));
+    },
   },
   {
     route: '/verify/licence',
-    open: ({ licensee }) =>
-      visit(
-        licensee,
-        '/verify/licence',
-        licensee.getByRole('heading', { name: 'Before you send photos of your licence' }),
-      ),
+    open: async ({ browser, cast }) => {
+      const page = await tab(browser, cast.licensee);
+      const ready = page.getByRole('heading', { name: 'Before you send photos of your licence' });
+      return visit(page, '/verify/licence', ready);
+    },
   },
-  // The Veteran.
   ...[
     '/home',
     '/request',
@@ -302,107 +300,130 @@ const SCREENS: Screen[] = [
     '/invitations',
     '/settings',
     '/settings/delete-account',
-  ].map((route) => ({ route, open: (cast: Cast) => visit(cast.vet, route) })),
+  ].map((route) => signedIn('vet', route)),
   {
     route: '/requests/:id',
-    open: ({ vet, requestId }) => visit(vet, `/requests/${requestId}`),
+    open: async ({ browser, cast }) =>
+      visit(await tab(browser, cast.vet), `/requests/${cast.requestId}`),
   },
-  { route: '/chat', open: ({ vet }) => visit(vet, '/chat', vet.getByRole('main')) },
   {
-    route: '/chat/:id (Veteran)',
-    open: ({ vet, requestId }) =>
-      visit(vet, `/chat/${requestId}`, vet.getByRole('heading', { name: 'Dee R.' })),
+    route: '/chat',
+    open: async ({ browser, cast }) => {
+      const page = await tab(browser, cast.vet);
+      return visit(page, '/chat', page.getByRole('main'));
+    },
   },
+  chatWith('vet', '/chat/:id (Veteran)'),
   {
     route: '/chat/:id report dialog',
     root: '[role="dialog"]',
-    open: async ({ vet, requestId }) => {
-      await visit(vet, `/chat/${requestId}`, vet.getByRole('heading', { name: 'Dee R.' }));
-      await vet.getByRole('button', { name: 'Report this message' }).last().click();
-      const dialog = vet.getByRole('dialog', { name: 'Report this message' });
+    open: async (on) => {
+      const page = await chatWith('vet', '/chat/:id').open(on);
+      await page.getByRole('button', { name: 'Report this message' }).last().click();
+      // Checks the dialog's layout around a long note; no screen shows a saved note this round.
+      const dialog = page.getByRole('dialog', { name: 'Report this message' });
       await dialog.getByLabel('What happened?').fill(longUrl(300));
-      return vet;
+      return page;
     },
   },
   {
     route: '/request assistant draft',
-    open: async ({ vet, api }) => {
+    open: async ({ browser, cast }) => {
       // Left as a draft, not sent: the 300-character URL shows in the transcript and the card.
-      await scriptModel(api, draftTurns({ category: 'FOOD', summary: longUrl(280) }));
-      await visit(vet, '/request');
-      await vet.getByLabel('Tell us what you need').fill(`I need food. ${longUrl(300)}`);
-      await vet.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(vet.getByRole('region', { name: 'Check your request' })).toBeVisible();
-      return vet;
+      const page = await tab(browser, cast.vet);
+      await scriptModel(cast.api, draftTurns({ category: 'FOOD', summary: longUrl(280) }));
+      await visit(page, '/request');
+      await page.getByLabel('Tell us what you need').fill(`I need food. ${longUrl(300)}`);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Check your request' })).toBeVisible();
+      return page;
     },
   },
-  // The helper.
-  { route: '/serve', open: ({ helper }) => visit(helper, '/serve') },
-  {
-    route: '/serve/requests/:id',
-    open: ({ helper, requestId }) =>
-      visit(
-        helper,
-        `/serve/requests/${requestId}`,
-        helper.getByRole('region', { name: "What's needed" }),
-      ),
-  },
-  {
-    route: '/chat/:id (helper)',
-    open: ({ helper, requestId }) =>
-      visit(helper, `/chat/${requestId}`, helper.getByRole('heading', { name: 'Marcus T.' })),
-  },
-  // The admin.
+  signedIn('helper', '/serve'),
+  casePage,
+  chatWith('helper', '/chat/:id (helper)'),
   ...['/admin', '/admin/drafts', '/admin/consent-templates', '/admin/licence-reviews'].map(
-    (route) => ({ route, open: (cast: Cast) => visit(cast.admin, route) }),
+    (route) => signedIn('admin', route),
   ),
   {
     route: '/admin/drafts/:id',
-    open: async ({ admin, draftId }) => visit(admin, `/admin/drafts/${await draftId()}`),
+    open: async ({ browser, cast }) => {
+      const page = await tab(browser, cast.admin);
+      cast.draftId ??= await openNewDraft(page, cast.api, {
+        service_name: uniqueText('Sweep Pantry'),
+        category: 'FOOD',
+        hours: 'Weekdays',
+      });
+      return visit(page, `/admin/drafts/${cast.draftId}`);
+    },
   },
   {
     route: '/admin/licence-reviews/:id',
-    open: async ({ admin, licenceReviewPath }) => visit(admin, await licenceReviewPath()),
+    open: async ({ browser, cast }) => {
+      cast.licenceReviewId ??= await sendLicence(browser, cast);
+      const page = await tab(browser, cast.admin);
+      return visit(page, `/admin/licence-reviews/${cast.licenceReviewId}`);
+    },
   },
   {
     route: '/admin/mfa',
-    open: async ({ mfaTab }) => visit(await mfaTab(), '/admin/mfa'),
+    // The session without the MFA flag, as a fresh tab has it, so the step-up screen shows.
+    open: async ({ browser, cast }) =>
+      visit(await tab(browser, { session: cast.admin.session, mfa: null }), '/admin/mfa'),
   },
 ];
 
+/**
+ * Asserts no overflow besides the case's known finding, then marks the case test.fail() and
+ * asserts the known lines are gone, so only the known finding is an expected failure.
+ */
+async function check(page: Page, key: string, root?: string): Promise<void> {
+  const problems = await findElementOverflow(page, root === undefined ? {} : { root });
+  const known = KNOWN[key] ?? KNOWN[key.replace(/^\S+/, '*')];
+  const expected = known === undefined ? [] : problems.filter((line) => known.offender.test(line));
+  const where = new URL(page.url()).pathname;
+  const others = problems.filter((line) => !expected.includes(line));
+  expect(others, `element overflow on ${where}`).toEqual([]);
+  if (known === undefined) return;
+  test.fail(true, known.finding);
+  expect(expected, known.finding).toEqual([]);
+}
+
 for (const screen of SCREENS) {
-  test(screen.route, async ({ cast }, testInfo) => {
-    const known = knownFinding(testInfo.project.name, screen.route);
-    test.fail(known !== undefined, known);
-    await expectNoElementOverflow(await screen.open(cast), { root: screen.root });
+  test(screen.route, async ({ browser, cast }, testInfo) => {
+    const page = await screen.open({ browser, cast });
+    await check(page, `${testInfo.project.name} ${screen.route}`, screen.root);
   });
 }
 
-/** 1280 px at 200% browser zoom is a 640 px wide CSS viewport (WCAG 1.4.4, 1.4.10). */
-test.describe('@zoom 1280 px at 200%', () => {
-  const ZOOMED = { width: 640, height: 800 };
-  const zoomed: Screen[] = [
-    { route: '/home', open: ({ vet }) => visit(vet, '/home') },
-    { route: '/serve', open: ({ helper }) => visit(helper, '/serve') },
-    { route: '/chat', open: ({ vet }) => visit(vet, '/chat', vet.getByRole('main')) },
-    {
-      route: '/chat/:id',
-      open: ({ vet, requestId }) =>
-        visit(vet, `/chat/${requestId}`, vet.getByRole('heading', { name: 'Dee R.' })),
-    },
+/** A 1280×900 window at 200% browser zoom is a 640×450 CSS viewport (WCAG 1.4.4, 1.4.10). */
+test.describe('@zoom 1280×900 at 200%', () => {
+  const zoomed = [
+    signedIn('vet', '/home'),
+    signedIn('helper', '/serve'),
+    signedIn('vet', '/chat'),
+    chatWith('vet', '/chat/:id'),
   ];
   for (const screen of zoomed) {
-    test(screen.route, async ({ cast }, testInfo) => {
-      const known = knownFinding('zoom-640', screen.route);
-      test.fail(known !== undefined, known);
-      const pages = [cast.vet, cast.helper];
-      const restore = testInfo.project.use.viewport ?? { width: 1024, height: 768 };
-      for (const page of pages) await page.setViewportSize(ZOOMED);
-      try {
-        await expectNoElementOverflow(await screen.open(cast));
-      } finally {
-        for (const page of pages) await page.setViewportSize(restore);
-      }
+    test(screen.route, async ({ browser, cast }) => {
+      const page = await screen.open({ browser, cast, viewport: { width: 640, height: 450 } });
+      await check(page, `zoom-640 ${screen.route}`);
+    });
+  }
+});
+
+/** A phone turned sideways (844×390); phone-390 runs it, so the context is mobile. */
+test.describe('@landscape phone 844×390', () => {
+  const sideways = [
+    signedIn('vet', '/home'),
+    signedIn('vet', '/request'),
+    chatWith('vet', '/chat/:id'),
+    casePage,
+  ];
+  for (const screen of sideways) {
+    test(screen.route, async ({ browser, cast }) => {
+      const page = await screen.open({ browser, cast, viewport: { width: 844, height: 390 } });
+      await check(page, `landscape-844 ${screen.route}`);
     });
   }
 });

@@ -1,7 +1,6 @@
 /**
- * Element-level overflow check for the viewport sweep (cross/viewport-sweep). A page-level
- * scrollWidth check misses a card whose text spills past its edge or a field its container
- * clips; this names each such element, and each heading word split across two lines.
+ * Element-level overflow check (cross/viewport-sweep): names what a page-level scrollWidth check
+ * misses, such as text spilling past its card, a clipped field or a heading word split in two.
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -12,7 +11,7 @@ export type OverflowOptions = {
 };
 
 /** Runs in the page: returns one line per problem. Self-contained, as page.evaluate needs. */
-function findOverflow(rootSelector: string): string[] {
+function findOverflow({ rootSelector, width }: { rootSelector: string; width: number }): string[] {
   const root = document.querySelector(rootSelector);
   if (root === null) return [`nothing matches ${rootSelector}`];
   const TOLERANCE = 1;
@@ -32,7 +31,8 @@ function findOverflow(rootSelector: string): string[] {
   const isFormControl = (el: Element) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 
   type Edge = { right: number; label: string };
-  const viewport: Edge = { right: document.documentElement.clientWidth, label: 'the viewport' };
+  // The project's width, not clientWidth, which mobile WebKit grows to fit wide content.
+  const viewport: Edge = { right: width, label: 'the viewport' };
 
   /** `bound`: the nearest clipping box or the viewport. `box`: the nearest block that shows overflow. */
   const walk = (el: Element, bound: Edge, box: Edge | undefined): void => {
@@ -59,8 +59,9 @@ function findOverflow(rootSelector: string): string[] {
     const shows = style.overflowX === 'visible';
     let inner = own;
     if (!shows) {
-      // Only a horizontal-only scroller is sideways on purpose; a vertical one is not.
-      const sideways = isScroller(style.overflowX) && !isScroller(style.overflowY);
+      // overflow-x: auto also computes overflow-y to auto, so a sideways scroller on purpose is
+      // one that does not scroll vertically; a vertical list that scrolls sideways is a defect.
+      const sideways = isScroller(style.overflowX) && el.scrollHeight <= el.clientHeight + 1;
       inner = sideways
         ? { right: Infinity, label: name(el) }
         : { right: rect.left + el.clientLeft + el.clientWidth, label: name(el) };
@@ -86,7 +87,7 @@ function findOverflow(rootSelector: string): string[] {
   };
   walk(root, viewport, undefined);
 
-  const sideways = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  const sideways = document.documentElement.scrollWidth - width;
   if (sideways > 0) problems.push(`the page scrolls sideways by ${px(sideways)}`);
 
   // A word's Range gives one client rect per line box it sits on, so a word whose rects start
@@ -113,21 +114,34 @@ function findOverflow(rootSelector: string): string[] {
 }
 
 /**
- * Fails when a visible element sticks out of its clipping container, the viewport or the block
- * it sits in, when text runs past its own block, or when a heading word is split. On failure a
- * full-page screenshot is attached to the test.
+ * Every overflow problem on the page (or under `root`): elements past their clipping box, the
+ * viewport or their block, text past its block, sideways scroll, split heading words. When any
+ * is found, a full-page screenshot is attached to the test.
  */
-export async function expectNoElementOverflow(
+export async function findElementOverflow(
   page: Page,
   options: OverflowOptions = {},
-): Promise<void> {
-  await page.evaluate(() => document.fonts.ready);
-  const problems = await page.evaluate(findOverflow, options.root ?? 'body');
-  const where = new URL(page.url()).pathname;
+): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const width = page.viewportSize()?.width ?? (await page.evaluate(() => window.innerWidth));
+  const problems = await page.evaluate(findOverflow, {
+    rootSelector: options.root ?? 'body',
+    width,
+  });
   if (problems.length > 0) {
+    const where = new URL(page.url()).pathname;
     const path = test.info().outputPath(`overflow${where.replace(/\W+/g, '-')}.png`);
     await page.screenshot({ path, fullPage: true });
     await test.info().attach(`overflow ${where}`, { path, contentType: 'image/png' });
   }
-  expect(problems, `element overflow on ${where}`).toEqual([]);
+  return problems;
+}
+
+/** Fails on any problem findElementOverflow reports. */
+export async function expectNoElementOverflow(
+  page: Page,
+  options: OverflowOptions = {},
+): Promise<void> {
+  const problems = await findElementOverflow(page, options);
+  expect(problems, `element overflow on ${new URL(page.url()).pathname}`).toEqual([]);
 }

@@ -3,6 +3,7 @@ import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { resetSignInLimits } from '../auth/auth';
 import { expect, test } from '../fixtures';
 import { newPerson, shoot, signInWithCode, signUp, uniqueEmail, withDb } from '../helpers';
+import { notConfirmedByVa } from './verify';
 
 /**
  * The licence fallback (suas-specs #73 R10.1, released in 0.10.0) against the LOCAL fixture reader, which
@@ -57,28 +58,6 @@ async function grantAdmin(email: string): Promise<void> {
       [email, FIRST_ADMIN],
     ),
   );
-}
-
-/** Signs up as the synthetic person; ZIP 00002 is the VA fixture's PERSON_NOT_FOUND vector. */
-async function notConfirmedByVa(page: Page, request: APIRequestContext, label: string) {
-  await signUp(page, request, {
-    email: uniqueEmail(label),
-    name: 'Synthetic Veteran',
-    county: 'Alameda',
-  });
-  await page.goto('/request');
-  await expect(page).toHaveURL(/\/verify$/);
-  await page.getByLabel('First name').fill('Synthetic');
-  await page.getByLabel('Last name').fill('Veteran');
-  await page.getByLabel('Month').fill('1');
-  await page.getByLabel('Day').fill('2');
-  await page.getByLabel('Year').fill('1970');
-  await page.getByLabel('Street address').fill('1 Example Way');
-  await page.getByLabel('City').fill('Exampleton');
-  await page.getByLabel('State').selectOption('CA');
-  await page.getByLabel('ZIP code').fill('00002');
-  await page.getByRole('button', { name: 'Send to VA' }).click();
-  await expect(page.getByRole('heading', { name: "VA couldn't match your details" })).toBeFocused();
 }
 
 /** The notice, front and back from files, the selfie from the camera, then "Send for review". */

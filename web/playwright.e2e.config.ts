@@ -53,7 +53,8 @@ export default defineConfig({
         },
       },
     },
-    // Only the viewport sweep runs at these widths; laptop-1024 also runs its 200% zoom cases.
+    // Only the viewport sweep runs at these widths; phone-390 also runs its landscape cases and
+    // laptop-1024 its 200% zoom cases.
     {
       name: 'phone-390',
       testMatch: VIEWPORT_SWEEP,
@@ -68,18 +69,19 @@ export default defineConfig({
     {
       name: 'tablet-768',
       testMatch: VIEWPORT_SWEEP,
-      grepInvert: /@zoom/,
+      grepInvert: /@zoom|@landscape/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 } },
     },
     {
       name: 'laptop-1024',
       testMatch: VIEWPORT_SWEEP,
+      grepInvert: /@landscape/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 } },
     },
     {
       name: 'webkit-390',
       testMatch: VIEWPORT_SWEEP,
-      grepInvert: /@zoom/,
+      grepInvert: /@zoom|@landscape/,
       use: { ...devices['iPhone 13'] },
     },
   ],
