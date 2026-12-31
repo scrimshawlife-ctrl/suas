@@ -13,7 +13,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { RouteContext } from '../route-context.js';
 import { authenticate } from '../authenticate.js';
-import { readIdempotencyKey } from '../idempotency-header.js';
+import { parseIdempotencyKey, readIdempotencyKey } from '../idempotency-header.js';
 import { ForbiddenError, ResourceNotVisibleError } from '../../authz/index.js';
 import type { AuthContext } from '../../authz/index.js';
 import { draftDetailsInput, SUMMARY_MAX, TIMING_MAX } from '../../intake/tools.js';
@@ -205,7 +205,7 @@ function commandIdentity(
 
 /**
  * The stored result of an identical, completed command, or undefined. It never throws: a
- * missing key falls through to the normal checks, so it cannot tell an outsider anything.
+ * missing or malformed key reads nothing and falls through to the normal checks.
  */
 async function readCompletedReplay(
   db: Queryable,
@@ -216,9 +216,8 @@ async function readCompletedReplay(
     requestFingerprint: string;
   },
 ): Promise<JsonObject | undefined> {
-  const raw = Array.isArray(input.header) ? input.header[0] : input.header;
-  const idempotencyKey = raw?.trim();
-  if (idempotencyKey === undefined || idempotencyKey === '') return undefined;
+  const idempotencyKey = parseIdempotencyKey(input.header);
+  if (idempotencyKey === undefined) return undefined;
   const record = await readCommandRecord(db, {
     tenantId: input.tenantId,
     commandScope: input.commandScope,

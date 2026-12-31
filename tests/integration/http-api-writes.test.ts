@@ -98,6 +98,28 @@ describe('Service Request create + SUBMIT', () => {
     });
   });
 
+  it('rejects a 4000-char key with 400 (Round 23 S4)', async () => {
+    const { headers, supportCase } = await openRedCase(app);
+    const create = (key: string) =>
+      app.server.inject({
+        method: 'POST',
+        url: `/api/v0/cases/${supportCase.caseId}/service-requests`,
+        headers: { ...headers, 'idempotency-key': key },
+        payload: { category: 'FOOD', details: { meeting_place: 'Main Street library' } },
+      });
+    for (const [label, key] of [
+      ['4000 characters', 'k'.repeat(4000)],
+      ['129 characters', 'k'.repeat(129)],
+      ['a space', 'two words'],
+      ['a non-ASCII character', 'café-key'],
+    ] as const) {
+      const refused = await create(key);
+      expect(refused.statusCode, label).toBe(400);
+      expect(refused.json().error.code, label).toBe('VALIDATION_FAILED');
+    }
+    expect((await create(`sr-${'k'.repeat(125)}`)).statusCode).toBe(201);
+  });
+
   it('hides create against another tenant case', async () => {
     const a = await openRedCase(app);
     const b = await openRedCase(app);
@@ -163,6 +185,33 @@ describe('DISPATCH.md §4 — accepter commands need the person who accepted', (
     const started = await command(srId, 'START', assigned.headers);
     expect(started.statusCode).toBe(200);
     expect(started.json()).toMatchObject({ status: 'IN_PROGRESS' });
+  });
+
+  it('answers 400 to a RELEASE with a 4000-char key and releases on a UUID key (Round 23 S4)', async () => {
+    const { tenantId, srId, headers } = await submittedRequest();
+    const helper = await accepterFor(tenantId);
+    expect((await acceptRequest(helper.headers, srId)).statusCode).toBe(200);
+    const release = (key: string) =>
+      app.server.inject({
+        method: 'POST',
+        url: `/api/v0/service-requests/${srId}/commands/RELEASE`,
+        headers: { ...helper.headers, 'idempotency-key': key },
+        payload: { reason: 'cannot make it' },
+      });
+
+    const refused = await release('k'.repeat(4000));
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error.message).toContain('Idempotency-Key');
+    const read = await app.server.inject({
+      method: 'GET',
+      url: `/api/v0/service-requests/${srId}`,
+      headers,
+    });
+    expect(read.json()).toMatchObject({ status: 'ACCEPTED' });
+
+    const released = await release(randomUUID());
+    expect(released.statusCode).toBe(200);
+    expect(released.json()).toMatchObject({ status: 'SUBMITTED' });
   });
 
   it('refuses a helper creating a request on the case, so SUBMIT stays with the requester', async () => {
