@@ -147,6 +147,15 @@ describe('Contact attempt saving', () => {
     );
   });
 
+  it('clears "Saved." when the helper picks a different channel or outcome', async () => {
+    client.POST.mockResolvedValue({ data: {} });
+    renderCase();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save contact attempt' }));
+    await screen.findByText('Saved.');
+    await userEvent.click(screen.getByText('Waiting to hear'));
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+
   it('reuses the Idempotency-Key on retry and uses a new one after success', async () => {
     client.POST.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'x')).mockResolvedValue({
       data: {},
@@ -535,6 +544,9 @@ describe('Wrap up', () => {
 
   async function fillAndSubmit() {
     const card = await screen.findByRole('region', { name: 'Wrap up this case' });
+    const submit = within(card).getByRole('button', { name: 'Wrap up' });
+    // Until all four parts are typed, the button says why it is off.
+    expect(submit).toHaveAccessibleDescription('Fill in all four parts to wrap up.');
     const fields: [RegExp, string][] = [
       [/What they asked for/, 'A ride to the clinic'],
       [/What happened/, 'Drove Marcus there and back'],
@@ -544,7 +556,8 @@ describe('Wrap up', () => {
     for (const [label, text] of fields) {
       await userEvent.type(within(card).getByRole('textbox', { name: label }), text);
     }
-    await userEvent.click(within(card).getByRole('button', { name: 'Wrap up' }));
+    expect(submit).not.toHaveAccessibleDescription();
+    await userEvent.click(submit);
   }
 
   const resolveBody = {
