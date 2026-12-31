@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -35,6 +35,18 @@ describe('AvatarMenu', () => {
     for (let n = 0; n < 4; n += 1) await user.tab();
     expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('stays open when a click blurs the button without moving focus, as Safari does', async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    inRouter(<AvatarMenu displayName="Marcus T." onSignOut={onSignOut} />);
+    await openMenu(user);
+    fireEvent.blur(screen.getByRole('button', { name: /Account and sign out/ }), {
+      relatedTarget: null,
+    });
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
   it('lists Settings and Invitations for everyone, and Admin console only for an admin (R12.4)', async () => {
