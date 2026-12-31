@@ -33,6 +33,7 @@ import { repairMissedRequestNotices } from '../coordination/request-notices.js';
 import { widenDueRequests } from '../coordination/widening.js';
 import { assertExpectedSchemaVersion, withTransaction } from '../db/index.js';
 import { serializeError } from '../http/request-logging.js';
+import { purgeStaleReservations } from '../idempotency/index.js';
 import {
   expireOldReviews,
   LICENCE_CLOSE_JOB_TYPE,
@@ -242,6 +243,14 @@ const SWEEPS: readonly Sweep[] = [
         pruned += await pruneRateLimits(pool, policy.windowSeconds, [policy.bucket]);
       }
       if (pruned > 0) log({ msg: 'rate_limits_pruned', count: pruned });
+    },
+  },
+  // Idempotency reservations that never completed (Round 23 S13): bounded batches per pass.
+  {
+    name: 'idempotency_reservation_purge',
+    run: async (pool) => {
+      const purged = await purgeStaleReservations(pool);
+      if (purged > 0) log({ msg: 'idempotency_reservations_purged', count: purged });
     },
   },
   // Licence reviews past their photo window become PHOTOS_EXPIRED (R10.1 §2.3, released in 0.10.0).

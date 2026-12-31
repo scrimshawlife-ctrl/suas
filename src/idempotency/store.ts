@@ -294,3 +294,35 @@ export async function readCommandRecord(
   const row = result.rows[0];
   return row === undefined ? undefined : toRecord(row);
 }
+
+/**
+ * Reservations and failures that never completed stop blocking a retry once their lease ends,
+ * so they carry no replay. After this age they go; COMPLETED rows stay (API.md §7, D-007).
+ */
+export const STALE_RESERVATION_HOURS = 24;
+const PURGE_BATCH_SIZE = 1000;
+const PURGE_MAX_BATCHES = 10;
+
+/** Delete stale RESERVED and FAILED_RETRYABLE rows, at most 10 batches of 1000 per call. */
+export async function purgeStaleReservations(
+  db: Queryable,
+  now: Date = new Date(),
+): Promise<number> {
+  let deleted = 0;
+  for (let batch = 0; batch < PURGE_MAX_BATCHES; batch += 1) {
+    const result = await db.query(
+      `DELETE FROM command_idempotency_records
+        WHERE command_idempotency_id IN (
+          SELECT command_idempotency_id FROM command_idempotency_records
+           WHERE state IN ('RESERVED', 'FAILED_RETRYABLE')
+             AND updated_at < $1::timestamptz - make_interval(hours => $2)
+           LIMIT $3
+           FOR UPDATE SKIP LOCKED)`,
+      [now, STALE_RESERVATION_HOURS, PURGE_BATCH_SIZE],
+    );
+    const count = result.rowCount ?? 0;
+    deleted += count;
+    if (count < PURGE_BATCH_SIZE) break;
+  }
+  return deleted;
+}
