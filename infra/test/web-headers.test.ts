@@ -7,14 +7,14 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { createStagingApp } from '../lib/staging.js';
-import { webContentSecurityPolicy } from '../lib/web-stack.js';
+import { webContentSecurityPolicy } from '../lib/web-csp.js';
 import { synthesize } from './helpers.js';
 
 type Json = Record<string, any>;
 
+/** The stack's one response headers policy (asserted in a test), its custom headers by name. */
 function headersOf(web: Template) {
   const policies = Object.values(web.findResources('AWS::CloudFront::ResponseHeadersPolicy'));
-  expect(policies).toHaveLength(1);
   const config: Json = policies[0]!.Properties.ResponseHeadersPolicyConfig;
   const custom = Object.fromEntries(
     (config.CustomHeadersConfig.Items as Json[]).map((h) => [h.Header, h]),
@@ -40,7 +40,9 @@ describe('web security headers', () => {
     const { web } = synthesize();
     const [distribution] = Object.values(web.findResources('AWS::CloudFront::Distribution'));
     const behavior: Json = distribution!.Properties.DistributionConfig.DefaultCacheBehavior;
-    const [policyId] = Object.keys(web.findResources('AWS::CloudFront::ResponseHeadersPolicy'));
+    const policyIds = Object.keys(web.findResources('AWS::CloudFront::ResponseHeadersPolicy'));
+    expect(policyIds).toHaveLength(1);
+    const [policyId] = policyIds;
     expect(behavior.ResponseHeadersPolicyId).toEqual({ Ref: policyId });
   });
 

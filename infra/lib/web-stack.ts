@@ -22,6 +22,7 @@ import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
 import { deploymentPipelineEnabled } from './deployment-mode.js';
 import { repoRoot } from './lambda-code.js';
+import { WEB_PERMISSIONS_POLICY, webContentSecurityPolicy } from './web-csp.js';
 
 export interface WebStackProps extends StackProps {
   /** With `certificate`, serves `webHostname`; without both, the CloudFront domain. */
@@ -34,30 +35,6 @@ export interface WebStackProps extends StackProps {
   /** true: Content-Security-Policy; false: the same policy as Content-Security-Policy-Report-Only. */
   readonly enforceCsp: boolean;
 }
-
-/**
- * The SPA's CSP. The built app has no inline script or style tag; React sets style props through
- * the CSSOM, which style-src does not govern. Blob images are the licence photo previews; the app
- * uses no data: URLs, so they stay blocked.
- */
-export function webContentSecurityPolicy(apiOrigin: string): string {
-  return [
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "font-src 'self'",
-    "img-src 'self' blob:",
-    `connect-src ${apiOrigin}`,
-    "manifest-src 'self'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-  ].join('; ');
-}
-
-/** The licence selfie step uses the camera on this origin; nothing else is allowed. */
-export const WEB_PERMISSIONS_POLICY =
-  'camera=(self), geolocation=(), microphone=(), payment=(), usb=()';
 
 export class WebStack extends Stack {
   readonly bucket: s3.Bucket;
@@ -83,13 +60,19 @@ export class WebStack extends Stack {
       autoDeleteObjects: true,
     });
 
+    // Enforced, the CSP is a security header; report-only, CloudFront sends it as a custom one.
     const csp = webContentSecurityPolicy(props.apiOrigin);
-    const headers = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeaders', {
-      comment: `SUAS web security headers (CSP ${props.enforceCsp ? 'enforced' : 'report-only'})`,
+    const cspMode = props.enforceCsp
+      ? { label: 'enforced', security: { contentSecurityPolicy: csp, override: true }, custom: [] }
+      : {
+          label: 'report-only',
+          security: undefined,
+          custom: [{ header: 'Content-Security-Policy-Report-Only', value: csp, override: true }],
+        };
+    const securityHeaders = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeaders', {
+      comment: `SUAS web security headers (CSP ${cspMode.label})`,
       securityHeadersBehavior: {
-        ...(props.enforceCsp
-          ? { contentSecurityPolicy: { contentSecurityPolicy: csp, override: true } }
-          : {}),
+        contentSecurityPolicy: cspMode.security,
         strictTransportSecurity: {
           accessControlMaxAge: Duration.days(365),
           includeSubdomains: true,
@@ -107,9 +90,7 @@ export class WebStack extends Stack {
       customHeadersBehavior: {
         customHeaders: [
           { header: 'Permissions-Policy', value: WEB_PERMISSIONS_POLICY, override: true },
-          ...(props.enforceCsp
-            ? []
-            : [{ header: 'Content-Security-Policy-Report-Only', value: csp, override: true }]),
+          ...cspMode.custom,
         ],
       },
     });
@@ -131,7 +112,7 @@ export class WebStack extends Stack {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
-        responseHeadersPolicy: headers,
+        responseHeadersPolicy: securityHeaders,
         compress: true,
         // Pipeline builds revalidate index.html at the edge; hashed assets keep their own long TTL.
         ...(pipeline
