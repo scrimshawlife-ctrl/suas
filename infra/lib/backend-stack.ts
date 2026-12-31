@@ -53,6 +53,7 @@ import { APP_DATABASE_ROLE } from '../../src/db/app-role.js';
 import { EXPECTED_SCHEMA_VERSION } from '../../src/db/schema-version.js';
 import { VA_CONFIRMATION_PRODUCTION_BASE_URL } from '../../src/identity/va-confirmation.js';
 import { RELEASE_MANIFEST, SPEC_VERSION } from '../../src/release/pins.js';
+import { addServiceAlarms } from './alarms.js';
 import type { EnvironmentConfig } from './config.js';
 import { RDS_CA_BUNDLE_FILE, suasLambdaCode } from './lambda-code.js';
 import { applyDeploymentMode, deploymentPipelineEnabled } from './deployment-mode.js';
@@ -175,7 +176,9 @@ export class BackendStack extends Stack {
     endpointSg.connections.allowFrom(migrateSg, ec2.Port.tcp(443), 'Migrate to VPC endpoints');
     migrateSg.connections.allowTo(endpointSg, ec2.Port.tcp(443), 'Migrate to VPC endpoints');
 
-    vpc.addGatewayEndpoint('S3Endpoint', { service: ec2.GatewayVpcEndpointAwsService.S3 });
+    const s3Endpoint = vpc.addGatewayEndpoint('S3Endpoint', {
+      service: ec2.GatewayVpcEndpointAwsService.S3,
+    });
     // One interface endpoint per AWS service the code calls (see README for the source files).
     // Lambda only, to invoke the email relay (suas #305) and, with vaSandbox, the VA verify
     // function (VA_CONFIRMATION_FLOW W9 item 4) and, with modelInference=bedrock, the inference
@@ -196,7 +199,10 @@ export class BackendStack extends Stack {
         open: false,
         privateDnsEnabled: true,
       });
-    interfaceEndpoint('LambdaEndpoint', ec2.InterfaceVpcEndpointAwsService.LAMBDA);
+    const lambdaEndpoint = interfaceEndpoint(
+      'LambdaEndpoint',
+      ec2.InterfaceVpcEndpointAwsService.LAMBDA,
+    );
     const secretsEndpoint = interfaceEndpoint(
       'SecretsManagerEndpoint',
       ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
@@ -505,7 +511,6 @@ export class BackendStack extends Stack {
       [jobWorkerFunction, [appDbSecret, sessionSecret, fingerprintKeySecret, scryApiTokenSecret]],
       [migrateFunction, [dbSecret, appDbSecret, sessionSecret]],
     ]);
-    const roleArns: string[] = [];
     for (const [fn, secrets] of secretsReadBy) {
       fn.addToRolePolicy(
         new iam.PolicyStatement({
@@ -513,26 +518,16 @@ export class BackendStack extends Stack {
           resources: secrets.map((secret) => secret.secretArn),
         }),
       );
-      if (fn.role === undefined) throw new Error(`${fn.node.id} has no role.`);
-      roleArns.push(fn.role.roleArn);
     }
     // Security review of R21.9: the endpoint serves only these roles reading these secrets in this
     // account, so code in the VPC cannot use it to reach other secrets or another account.
     secretsEndpoint.addToPolicy(
-      new iam.PolicyStatement({
-        principals: [new iam.AnyPrincipal()],
-        actions: ['secretsmanager:GetSecretValue'],
-        resources: [...new Set([...secretsReadBy.values()].flat())].map(
-          (secret) => secret.secretArn,
-        ),
-        conditions: {
-          StringEquals: {
-            'aws:PrincipalAccount': this.account,
-            'aws:ResourceAccount': this.account,
-          },
-          ArnEquals: { 'aws:PrincipalArn': roleArns },
-        },
-      }),
+      ownAccountEndpointStatement(
+        this.account,
+        ['secretsmanager:GetSecretValue'],
+        [...new Set([...secretsReadBy.values()].flat())].map((secret) => secret.secretArn),
+        [...secretsReadBy.keys()],
+      ),
     );
     // Email: invoke the email relay and nothing else. Only the inference relay's role has Bedrock.
     emailRelay.function.grantInvoke(apiFunction);
@@ -640,6 +635,24 @@ export class BackendStack extends Stack {
         actions: ['s3:ListBucket'],
         resources: [assetsBucket.bucketArn],
       }),
+    );
+    // R23.9 (a): the API and job worker are the only callers of S3 and Lambda in the VPC. Without
+    // these policies the endpoints would carry their calls to any bucket or function, another
+    // account's included. ListBucket keeps a missing key a 404 (see the role grants above).
+    const endpointCallers = [apiFunction, jobWorkerFunction];
+    s3Endpoint.addToPolicy(
+      ownAccountEndpointStatement(
+        this.account,
+        ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:ListBucket'],
+        [assetsBucket.bucketArn, assetsBucket.arnForObjects('*')],
+        endpointCallers,
+      ),
+    );
+    const relays = [emailRelay, vaVerify, inferenceRelay].flatMap((relay) =>
+      relay === undefined ? [] : [relay.function.functionArn],
+    );
+    lambdaEndpoint.addToPolicy(
+      ownAccountEndpointStatement(this.account, ['lambda:InvokeFunction'], relays, endpointCallers),
     );
     // ---------------------------------------------------- certificate and domains
     // Without a zone there is no certificate or custom domain: clients use the execute-api URL.
@@ -876,6 +889,12 @@ export class BackendStack extends Stack {
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
     );
+    addServiceAlarms(this, {
+      stage,
+      functions: { Api: apiFunction, JobWorker: jobWorkerFunction },
+      database,
+      notify,
+    });
 
     // The stage is $default, so the execute-api endpoint is already the bare API origin.
     new CfnOutput(this, 'ApiUrl', {
@@ -891,6 +910,31 @@ export class BackendStack extends Stack {
       value: emailRelay.secret.secretName,
     });
   }
+}
+
+/**
+ * A VPC endpoint policy statement: only these functions' roles, in this account, may make these
+ * calls on these resources in this account (R21.9 review, R23.9 (a)).
+ */
+function ownAccountEndpointStatement(
+  account: string,
+  actions: string[],
+  resources: string[],
+  callers: readonly lambda.Function[],
+): iam.PolicyStatement {
+  const roleArns = callers.map((fn) => {
+    if (fn.role === undefined) throw new Error(`${fn.node.id} has no role.`);
+    return fn.role.roleArn;
+  });
+  return new iam.PolicyStatement({
+    principals: [new iam.AnyPrincipal()],
+    actions,
+    resources,
+    conditions: {
+      StringEquals: { 'aws:PrincipalAccount': account, 'aws:ResourceAccount': account },
+      ArnEquals: { 'aws:PrincipalArn': roleArns },
+    },
+  });
 }
 
 /** Shown in place of a blocked message or answer; the web app then offers the plain form. */

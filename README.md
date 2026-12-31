@@ -103,7 +103,7 @@ Each folder is one module. Most expose their public functions through an `index.
 
 ## Run it locally
 
-Requirements: Node.js 22.13 or newer and PostgreSQL 17. Run `npm ci` at the root (and in `web/` for the web app) after every pull: a dependency added since your last install otherwise crashes the server.
+Requirements: Node.js 22.13 or newer and PostgreSQL 17. Run `npm ci` at the root (and in `web/` for the web app) after every pull: a dependency added since your last install otherwise crashes the server. Every `.npmrc` sets `ignore-scripts=true`, so `npm ci` runs no dependency install script (and `npm run` skips `pre`/`post` hooks): esbuild runs from its platform package, and Playwright browsers come from `npx playwright install chromium`.
 
 Quick start, two terminals, no `.env` needed:
 

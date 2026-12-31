@@ -253,7 +253,7 @@ With `-c modelInference=bedrock -c bedrockModelId=qwen.qwen3-32b-v1:0` (Qwen3 32
   version's description carries a hash of the configuration, so a changed configuration makes a new version.
   The version has one logical id and the default `Delete` policy, so a new version replaces the old one, and
   CloudFormation deletes the old one in the update's cleanup: versions do not pile up.
-- **Alarms** (no notification target yet, like the others): on the relay's own log lines, `InferenceRelayFailures`
+- **Alarms** (sent to `Suas-Staging-Alarms`, like the others; see "Alarms"): on the relay's own log lines, `InferenceRelayFailures`
   when the relay's settings are malformed (`not_configured`) or a model call is unavailable or times out, and
   `InferenceRelayRefusals` when the guardrail or a content filter refuses a turn. A malformed event or an invalid
   model answer is refused by design and does not count. On the API's log lines, `InferenceRelayInvokeFailures`
@@ -302,6 +302,14 @@ creates it if applicable. The relay role has no Marketplace permission, so it ca
   (session, fingerprint key, reader token, admin and `suas_app` database logins), with `aws:PrincipalAccount` and
   `aws:ResourceAccount` equal to this account and `aws:PrincipalArn` one of the API, job worker and migrate roles.
   So code in the VPC cannot use it for other secrets, other calls or another account.
+- The S3 gateway and Lambda interface endpoints carry the same kind of policy (R23.9 (a)), for the two in-VPC
+  callers of S3 and Lambda, the API and job worker roles, with `aws:PrincipalAccount` and `aws:ResourceAccount`
+  equal to this account. S3: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on the assets bucket's objects
+  and `s3:ListBucket` on the bucket (so a missing key stays a 404). Lambda: `lambda:InvokeFunction` on the
+  email relay and, when built, the VA verify function and the inference relay. So data cannot leave through
+  another bucket or function. Nothing else uses these endpoints: Lambda fetches its code and the Web Adapter
+  layer itself, CloudFormation and CDK asset uploads run outside the VPC, the database has no S3 integration,
+  and the migrate group has no route to S3.
 - Security groups: the Lambda group (API, job worker) and the migrate group to RDS on 5432, nothing else into the
   database group. Lambda egress is otherwise HTTPS only, and only the endpoint security group accepts it. The
   migrate group's only other egress is HTTPS to the endpoint group, to read its secrets. The database is not public.
@@ -382,7 +390,8 @@ Rough monthly estimates in `us-west-2` from the R14.1 proposal, not checked agai
 first designed** versus about **$26/mo lean**. The difference is RDS Proxy (about $22/mo, billed at its 2-vCPU
 minimum) and the Lambda interface endpoint's second zone (about $7.30/mo per zone). See "Before production".
 The Secrets Manager interface endpoint (R21.9) adds about $7.30/mo (one zone), plus Secrets Manager's per-call
-charge for one read per secret per cold start.
+charge for one read per secret per cold start. The seven service-metric alarms (R23.9 (b)) add about $0.70/mo
+(standard-resolution alarms, about $0.10 each).
 
 ### Lambda package
 
@@ -539,6 +548,12 @@ failures, `relay_ambiguous_ack` (the invoke's answer was lost) and `relay_unavai
 from the `email_send` outcome line (`src/notifications/channels.ts`); losing the one Lambda endpoint zone shows here.
 They match terms, because the Node runtime prefixes the job worker's lines. An alarm on the instance's
 `DatabaseConnections` (maximum over 5 minutes) fires at 70, between the budget of 52 and `max_connections` 80.
+Service-metric alarms (R23.9 (b), `lib/alarms.ts`): the HTTP API's `5xx` (`AWS/ApiGateway`, dimensions `ApiId`
+and `Stage` `$default`) on one in 5 minutes; Lambda `Errors` (3 or more in 5 minutes) and `Throttles` (one or
+more) for the API and the job worker; the database's `FreeStorageSpace` under 2 GiB and `CPUUtilization` above
+80% for three 5-minute periods (15 minutes). A 4xx alarm is left out: sign-in, session expiry and not-found
+answers are 4xx by design. Under the deploy workflow, the API throttles while maintenance sets it to 0, so the
+throttle alarm fires during that window and recovers after it.
 With `vaSandbox=true`, the VA verify function's log group also counts `va_verify_refused` lines with reason
 `not_configured` (no valid key in its secret, or the secret could not be read) and alarms on one in 5 minutes.
 Every alarm sends ALARM and OK transitions to `Suas-Staging-Alarms`. Its email subscription uses
@@ -706,7 +721,7 @@ required before production (plan §7 gates also apply):
 - Secret rotation: none is configured. A new value reaches new containers only (see "Secrets").
 - The WebSocket function (not deployed) still reads plain environment variables; give it the runtime secret loader
   and the `suas_app` login before it is deployed.
-- A notification target for the alarms, and a CSP on the web distribution.
+- A CSP on the web distribution.
 - Restore RDS Proxy (or an equivalent connection pooler) for the API and job worker, and place the Lambda interface
   endpoint in every zone the functions run in. Lean synthetic STAGING removed both (R14.1 proposal).
 - A customer managed KMS key for the Bedrock guardrail: an owner decision before any real data. Today the
