@@ -47,7 +47,7 @@ Every other spec lives in a folder, one folder per area. Specs in a folder are n
 - `verify/`: the VA confirmation form, the licence fallback
 - `request/`: the Intake Assistant, the plain form, request status, edit, cancel, deep links, home and list, then the early gap fixes (edit before accept, edit after a stale accept, the plain form under the assistant, a cancelled request leaving the board), then needed-by (the plain form, the board and an edit; the server's own range check)
 - `serve/`: the board, case commands, alerts, wrap-up, release and expiry, Back at once after a reload
-- `chat/`: conversation, errors, the offline outbox, thread paging
+- `chat/`: conversation, errors, the offline outbox, thread paging, and the phone layout
 - `support/`: resources, Check-In, trusted contacts, invitations, notifications, consents, crisis, deep links, Check-In resume
 - `admin/`: MFA, overview, resource extraction, draft review, non-admins, consent templates, consent template v2
 - `multi/`: two or more people at once, named by plan ID (`m1`, `m3`, ...)
