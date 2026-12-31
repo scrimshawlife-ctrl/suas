@@ -241,12 +241,3 @@ export function commandErrorMessage(error: unknown): string {
   if (isApiError(error) && error.status === 403) return "You can't do that on this request.";
   return 'That did not go through. Try again.';
 }
-
-/** "Tue 7:42 PM" within the last week, otherwise "Nov 3, 7:42 PM". */
-export function formatWhen(iso: string, now: number = Date.now()): string {
-  const date = new Date(iso);
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const recent = now - date.getTime() < 6 * 24 * 60 * 60 * 1000 && date.getTime() <= now;
-  if (recent) return `${date.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
-  return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
-}

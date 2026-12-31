@@ -8,6 +8,7 @@ import { ChatIcon, ChevronRightIcon, XIcon } from '../../components/icons';
 import { NEEDS } from '../../components/needs';
 import { ProgressTrack } from '../../components/ProgressTrack';
 import { StatusChip, type ChipMarker } from '../../components/StatusChip';
+import { formatDateTime } from '../../lib/format-date';
 import { cardCopy, hasProgressTrack, progressSteps } from './card-copy';
 import type { RequestOutcome, ViewerRole } from './api';
 import type { RequestCard } from './request-card';
@@ -72,12 +73,9 @@ const MARKERS: Partial<Record<RequestCard, ChipMarker>> = {
   UNAVAILABLE: 'ring',
 };
 
+/** When the request was made, with its day unless it was today (a time alone hides the day). */
 function recordedTime(iso: string | undefined): string | undefined {
-  if (iso === undefined) return undefined;
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? undefined
-    : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return iso === undefined ? undefined : formatDateTime(iso) || undefined;
 }
 
 /** 44px minimum tap target (WCAG 2.2). Visible words stay the D-012 sentence. */
