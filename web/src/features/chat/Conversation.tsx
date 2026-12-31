@@ -113,7 +113,8 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
         <BackLink to={paths.chat}>All conversations</BackLink>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 max-sm:px-4">
-        <div className="flex min-w-0 flex-col">
+        {/* min-w-0 and overflow-wrap let a long unbroken request title wrap in the pane (R23 H1). */}
+        <div className="flex min-w-0 flex-1 flex-col">
           <h2
             ref={title}
             id="chat-with"
@@ -127,12 +128,14 @@ export function Conversation({ serviceRequestId, threadId, thread, meUserId }: C
             requestHref !== undefined ? (
               <Link
                 to={requestHref}
-                className="-my-2.5 inline-flex min-h-11 items-center self-start text-16 font-bold"
+                className="-my-2.5 inline-flex min-h-11 min-w-0 items-center self-start text-16 font-bold [overflow-wrap:anywhere]"
               >
                 {threadTitle(thread)}
               </Link>
             ) : (
-              <span className="text-16 text-slate">{threadTitle(thread)}</span>
+              <span className="text-16 text-slate [overflow-wrap:anywhere]">
+                {threadTitle(thread)}
+              </span>
             )
           ) : null}
         </div>

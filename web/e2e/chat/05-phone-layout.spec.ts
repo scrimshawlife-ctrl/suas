@@ -6,6 +6,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { tag } from '../helpers';
+import { newHelper, newVeteran } from '../people';
+import { sendRequest, take } from '../serve/serve';
 import { history, pair, say } from './chat';
 
 test.describe.configure({ timeout: 180_000 });
@@ -110,5 +112,27 @@ test('on a phone a crisis panel replaces the message list in full until Back to 
     await expect(history(page)).toBeVisible();
     await expect(panel).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Dee R.' })).toBeFocused();
+  }
+});
+
+test('a 280-character unbroken request title wraps inside the conversation header', async ({
+  browser,
+  request,
+}) => {
+  const { page } = await newVeteran(browser, request, { name: 'Marcus T.' });
+  const run = tag();
+  const sent = await sendRequest(page, request, `${run}${'A'.repeat(280 - run.length)}`);
+  const { page: helper } = await newHelper(browser, request, { name: 'Dee R.' });
+  await take(helper, sent.summary, sent.id);
+
+  await page.goto(`/chat/${sent.id}`);
+  const title = page.getByRole('link', { name: sent.summary, exact: true });
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(title).toBeVisible();
+    const pane = await box(page.getByRole('region', { name: 'Dee R.' }));
+    const link = await box(title);
+    expect(link.x + link.width).toBeLessThanOrEqual(pane.x + pane.width);
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
 });
