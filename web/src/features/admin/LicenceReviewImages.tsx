@@ -63,7 +63,7 @@ export function LicenceReviewImages({
   images: Record<LicenceImageSide, boolean>;
 }) {
   return (
-    <div className="grid grid-cols-3 items-start gap-5 max-[900px]:grid-cols-1">
+    <div className="grid grid-cols-3 items-start gap-5 max-[1300px]:grid-cols-1">
       {(['front', 'back', 'selfie'] as const).map((side) => (
         <LicenceImage key={side} id={id} side={side} stored={images[side]} />
       ))}
