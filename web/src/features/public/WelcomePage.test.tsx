@@ -19,6 +19,8 @@ const base: Me = {
   county: null,
   display_name: null,
   is_admin: false,
+  va_available: true,
+  licence_available: true,
   id_verification: {
     method: 'VA_VETERAN_STATUS',
     status: 'NOT_STARTED',

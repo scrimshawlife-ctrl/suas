@@ -20,6 +20,8 @@ const me: Me = {
   county: 'SANTA_CLARA',
   display_name: 'Marcus T.',
   is_admin: false,
+  va_available: true,
+  licence_available: true,
   id_verification: {
     method: 'VA_VETERAN_STATUS',
     status: 'VERIFIED',

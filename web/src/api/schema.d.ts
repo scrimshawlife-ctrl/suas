@@ -2044,6 +2044,10 @@ export interface components {
             /** @description True when the person holds the SUAS System Administrator grant. */
             is_admin: boolean;
             id_verification: components["schemas"]["IdVerification"];
+            /** @description R23.10: false when VA confirmation is disabled, or in production when the account is not on the VA production allowlist. When false, Verify opens on self-attestation. */
+            va_available: boolean;
+            /** @description R23.10: false when the licence reader is disabled (SUAS_LICENCE_READER_MODE=disabled). When false, the licence route is not offered. */
+            licence_available: boolean;
             open_case: components["schemas"]["OpenCaseSummary"] | null;
             active_qrf: components["schemas"]["ActiveQrf"] | null;
             categories: components["schemas"]["CategoryCard"][];

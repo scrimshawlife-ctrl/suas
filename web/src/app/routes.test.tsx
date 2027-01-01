@@ -25,6 +25,8 @@ const admin = {
   categories: [],
   display_name: 'Marcus T.',
   is_admin: true,
+  va_available: true,
+  licence_available: true,
 } as MeResponse;
 
 /**

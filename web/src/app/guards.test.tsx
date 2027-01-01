@@ -41,6 +41,8 @@ function me(
     categories: [],
     display_name: 'Marcus T.',
     is_admin: false,
+    va_available: true,
+    licence_available: true,
     ...overrides,
   };
 }
