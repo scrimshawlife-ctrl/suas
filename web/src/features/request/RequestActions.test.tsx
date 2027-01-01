@@ -221,4 +221,17 @@ describe('helper approval ownership guard (R19.3)', () => {
       expect(screen.queryByRole('button', { name: /^Decline/ })).not.toBeInTheDocument();
     },
   );
+
+  it.each([
+    ['Dee R.', 'You approved Dee R. If you change'],
+    ['Dee', 'You approved Dee. If you change'],
+    [null, 'You approved this helper. If you change'],
+  ])('ends the approved sentence with one period for %s (N1)', (name, sentence) => {
+    renderScreen(
+      <ApproveHelper requestId={ID} helperName={name} approved viewerRole="REQUESTER" />,
+    );
+    const text = screen.getByText(/^You approved/).textContent?.replace(/\s+/g, ' ');
+    expect(text).toContain(sentence);
+    expect(text).not.toContain('..');
+  });
 });

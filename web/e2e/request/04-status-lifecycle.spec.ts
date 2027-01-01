@@ -93,6 +93,9 @@ test('the requester follows a request from open to accepted, in progress, done, 
   );
   await page.goto(detail);
   await expect(page.getByText('Dee R. marked this request as done.')).toBeVisible();
+  // T36: the chip follows the status once the helper marks it done.
+  await expect(page.getByRole('status').filter({ hasText: 'Marked done' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'A veteran accepted' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cancel request' })).toHaveCount(0);
   await expectListChip(page, summary, 'Marked done');
 

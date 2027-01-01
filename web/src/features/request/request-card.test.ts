@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ServiceRequestStatus } from '../../api/types';
-import { progressSteps } from './card-copy';
+import { cardCopy, progressSteps } from './card-copy';
 import {
   canCancel,
   cardFromStatus,
@@ -195,6 +195,22 @@ describe('progressSteps', () => {
       'Not yet',
       'Not yet',
     ]);
+  });
+});
+
+describe('accepted card chip (T36)', () => {
+  it.each([
+    ['ACCEPTED', { kind: 'ok', label: 'A veteran accepted' }],
+    ['IN_PROGRESS', { kind: 'ok', label: 'A veteran accepted' }],
+    ['FULFILLED', { kind: 'info', label: 'Marked done' }],
+    ['CONFIRMED', { kind: 'ok', label: 'Done' }],
+    ['CLOSED', { kind: 'ok', label: 'Done' }],
+  ] as const)('%s shows %o', (status, chip) => {
+    expect(cardCopy('ACCEPTED', 'Dee R.', status).chip).toEqual(chip);
+  });
+
+  it('keeps "A veteran accepted" while the status is unknown', () => {
+    expect(cardCopy('ACCEPTED', null).chip.label).toBe('A veteran accepted');
   });
 });
 

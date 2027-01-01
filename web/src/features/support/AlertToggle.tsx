@@ -27,7 +27,7 @@ export const ALERT_LABEL =
   'Send this person a notice from SUAS after a Check-In shows you need support right away (not available yet).';
 export const ALERT_ON = 'On. The notice does not say why.';
 export const ALERT_OFF = 'Off. This person will not get a notice.';
-export const ALERT_UNAVAILABLE = 'Alerts cannot be turned on in this environment yet.';
+export const ALERT_UNAVAILABLE = 'This alert cannot be turned on yet.';
 
 /** The template version the Veteran is reading, and so the one the grant will cite. */
 interface Confirming {

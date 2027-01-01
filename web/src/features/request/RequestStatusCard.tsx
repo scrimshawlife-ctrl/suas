@@ -100,8 +100,16 @@ const emergencyLinks = (
   </>
 );
 
-function Chip({ card, variant }: { card: RequestCard; variant: 'home' | 'detail' }) {
-  const { chip } = cardCopy(card, null);
+function Chip({
+  card,
+  variant,
+  status,
+}: {
+  card: RequestCard;
+  variant: 'home' | 'detail';
+  status: ServiceRequestStatus | undefined;
+}) {
+  const { chip } = cardCopy(card, null, status);
   const marker: ChipMarker | undefined =
     card === 'MATCHING' ? (variant === 'home' ? 'beacon' : 'dot') : MARKERS[card];
   return (
@@ -162,10 +170,10 @@ export function RequestStatusCard(props: RequestStatusCardProps) {
           <h2 id={`status-${requestId}`} className="text-18 font-bold">
             {homeTitle(category)}
           </h2>
-          <Chip card={card} variant={variant} />
+          <Chip card={card} variant={variant} status={status} />
         </div>
       ) : (
-        <Chip card={card} variant={variant} />
+        <Chip card={card} variant={variant} status={status} />
       )}
 
       <div className="flex flex-col gap-2.5">

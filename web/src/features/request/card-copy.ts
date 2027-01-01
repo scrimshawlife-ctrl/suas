@@ -1,6 +1,7 @@
 import type { ProgressStep } from '../../components/ProgressTrack';
 import type { StatusKind } from '../../components/StatusChip';
-import type { RequestCard } from './request-card';
+import type { ServiceRequestStatus } from '../../api/types';
+import { listChipForStatus, type RequestCard } from './request-card';
 
 /** Chip, headline and lead words for each of the seven QrfStates cards (board copy). */
 export interface CardCopy {
@@ -9,7 +10,18 @@ export interface CardCopy {
   body: string;
 }
 
-export function cardCopy(card: RequestCard, counterpartName: string | null | undefined): CardCopy {
+/** Statuses after acceptance where the helper or requester has said the help is done. */
+const DONE: readonly ServiceRequestStatus[] = ['FULFILLED', 'CONFIRMED', 'CLOSED'];
+
+/**
+ * The words for one card. `status` keeps the accepted card's chip true once the request is
+ * marked done or confirmed (T36): it takes the "Your requests" list chip then.
+ */
+export function cardCopy(
+  card: RequestCard,
+  counterpartName: string | null | undefined,
+  status?: ServiceRequestStatus,
+): CardCopy {
   switch (card) {
     case 'RECEIVED':
       return {
@@ -31,7 +43,10 @@ export function cardCopy(card: RequestCard, counterpartName: string | null | und
       };
     case 'ACCEPTED':
       return {
-        chip: { kind: 'ok', label: 'A veteran accepted' },
+        chip:
+          status !== undefined && DONE.includes(status)
+            ? listChipForStatus(status)
+            : { kind: 'ok', label: 'A veteran accepted' },
         headline: counterpartName
           ? `${counterpartName} accepted your request.`
           : 'A veteran accepted your request.',

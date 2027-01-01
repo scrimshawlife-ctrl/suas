@@ -129,6 +129,11 @@ export function OutcomeQuestion({ requestId }: { requestId: string }) {
   );
 }
 
+/** Ends a sentence on a name without doubling its own final period ("Helper H."). */
+function endSentence(name: string): string {
+  return name.endsWith('.') ? name : `${name}.`;
+}
+
 /**
  * R19.3: the requester approves or declines the person who accepted. Until they approve, that
  * helper sees no meeting place, destination or name and cannot start. Decline reopens the request.
@@ -155,8 +160,8 @@ export function ApproveHelper({
     return (
       <div className="flex flex-col gap-2.5 rounded-8 bg-mist px-4.5 py-4">
         <p>
-          You approved {helperName ?? 'this helper'}. If you change your mind before they start, you
-          can still decline them. Declining puts your request back on the open list.
+          You approved {endSentence(helperName ?? 'this helper')} If you change your mind before
+          they start, you can still decline them. Declining puts your request back on the open list.
         </p>
         <div className="flex flex-wrap gap-2.5">
           <Button
