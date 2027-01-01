@@ -1,5 +1,5 @@
 /**
- * Deployed synthetic-STAGING browser acceptance.
+ * Deployed STAGING browser acceptance (synthetic, or early access with real users).
  *
  * SUAS-specs ENVIRONMENT.md §2/§5: no production data or real support effects.
  * TESTING.md §11: readiness evidence exercises deployed integration boundaries.
@@ -102,7 +102,7 @@ test.describe('deployed public boundary', () => {
     expect(await limited?.json()).toMatchObject({ error: { code: 'RATE_LIMITED' } });
   });
 
-  test('@public health exposes durable synthetic-STAGING dependencies', async ({ request }) => {
+  test('@public health exposes durable STAGING dependencies', async ({ request }) => {
     const response = await request.get('/api/v0/health');
     expect(response.status()).toBe(200);
     expect(response.headers()['cache-control']).toBe('no-store');
@@ -238,10 +238,12 @@ test.describe('deployed early-access web app', () => {
       'href',
       '/terms',
     );
-    await expect(page.getByRole('link', { name: 'Privacy Notice' })).toHaveAttribute(
-      'href',
-      '/privacy',
-    );
+    // Sign-in has two such links (its terms line and the footer); check the footer's one.
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Legal' })
+        .getByRole('link', { name: 'Privacy Notice', exact: true }),
+    ).toHaveAttribute('href', '/privacy');
   });
 
   test('@public privacy notice and terms load with the crisis strip', async ({ page }) => {

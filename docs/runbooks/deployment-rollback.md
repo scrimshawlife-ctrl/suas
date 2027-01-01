@@ -1,4 +1,4 @@
-# Deployment and rollback runbook (synthetic STAGING, AWS)
+# Deployment and rollback runbook (STAGING on AWS: synthetic or early access)
 
 STAGING runs on the AWS CDK app in [`infra/`](../../infra/README.md). The preferred path is the manual
 [`staging-deploy.yml`](../../.github/workflows/staging-deploy.yml) workflow: dispatch a `main` SHA, approve the
@@ -7,8 +7,10 @@ STAGING runs on the AWS CDK app in [`infra/`](../../infra/README.md). The prefer
 is newer than that build expects. Until the AWS foundation in
 [`aws-staging-bootstrap.md`](aws-staging-bootstrap.md) exists, deploys are run by hand with CDK as below
 (R11.6, specs #75, released in 0.10.0). The Cloudflare Worker and the Neon
-staging database are retired. This runbook does not authorize PRODUCTION, a pilot, real Veteran
-data or real external effects, and a deploy is not SPEC-018 evidence.
+staging database are retired. This runbook authorizes no deploy by itself, and never PRODUCTION
+or a pilot. Real users' data and the external effects of `ENVIRONMENT.md` §3 rule 6 are allowed
+only on early-access STAGING (R21.1); synthetic STAGING has neither. A deploy is not SPEC-018
+evidence.
 
 ## Preconditions
 
@@ -16,7 +18,8 @@ data or real external effects, and a deploy is not SPEC-018 evidence.
   Until then, follow "Deploy order (not done yet)" in [`infra/README.md`](../../infra/README.md): nothing is deployed.
 - The commit is on `main`, CI is green, and `cd infra && npm run check` passes locally.
 - Spec pin `SUAS_SPEC_VERSION=0.22.0` and `SUAS_RELEASE_MANIFEST=RELEASE_MANIFEST-0.22.0.md` (`src/release/pins.ts`).
-- `SUAS_ALLOW_REAL_EXTERNAL_EFFECTS=false`; synthetic data only (`ENVIRONMENT.md` §2).
+- `SUAS_ALLOW_REAL_EXTERNAL_EFFECTS=false`. Without early access, synthetic data only; with early access,
+  STAGING holds real users' data (R21.1, `ENVIRONMENT.md` §2).
 - Early access (`-c earlyAccess=true`): pass the live deploy's context flags unchanged, and with `vaProduction`
   review the VA allowlist first ([`early-access-operations.md`](early-access-operations.md), sections 1–3).
 

@@ -1,10 +1,10 @@
-# Deploys one verified main commit to synthetic STAGING on AWS.
+# Deploys one verified main commit to STAGING on AWS (synthetic, or early access with real users).
 #
 # Manual only (CI_CD_ARCHITECTURE.md CI-05): pick a full main SHA, the full CI runs on it, the
 # app is built and synthesized once without credentials, the plan job shows the diff, and the
 # deploy job waits for the suas-synthetic-staging environment's reviewers before touching AWS.
-# AWS access is GitHub OIDC only (no stored keys). STAGING stays synthetic: no real Veteran data
-# and no real external effects (ENVIRONMENT.md §2). This is not production or SPEC-018 evidence.
+# AWS access is GitHub OIDC only (no stored keys). Without early access STAGING is synthetic; early
+# access holds real users' data (R21.1, ENVIRONMENT.md §2). This is not production or SPEC-018 evidence.
 
 name: staging-deploy
 
