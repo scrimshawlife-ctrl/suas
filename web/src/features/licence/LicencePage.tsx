@@ -10,7 +10,7 @@ import { Card } from '../../components/Card';
 import { Page } from '../../components/Page';
 import { AlertCircleIcon, LockIcon } from '../../components/icons';
 import { useSingleFlight } from '../../lib/single-flight';
-import { useIdVerification } from '../verify/api';
+import { useIdVerification, useVerifyAvailability } from '../verify/api';
 import { retryAtText } from '../verify/verify-status';
 import { VerifyCrisisCard } from '../verify/VerifyAside';
 import { HelpOthers, SelfAttestButton } from '../verify/VerifyViews';
@@ -69,7 +69,9 @@ export default function LicencePage({ prepare, openCamera, grabFrame }: LicenceP
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const standing = useIdVerification();
-  const licence = useLicenceReview();
+  const availability = useVerifyAvailability();
+  const readerOff = availability.data?.licence === false;
+  const licence = useLicenceReview(availability.data?.licence === true);
   const submit = useSubmitLicence();
   const flight = useSingleFlight();
   const [refused, setRefused] = useState<{ view: LicenceRefusal; seconds: number | null } | null>(
@@ -147,7 +149,8 @@ export default function LicencePage({ prepare, openCamera, grabFrame }: LicenceP
   const selfAttest = () =>
     void navigate(paths.verify, { state: { choice: 'self_attest', from: paths.request } });
 
-  if (view === 'not_offered') return <Navigate to={paths.verify} replace />;
+  // R23.10: with the licence reader off the route is not offered at all.
+  if (readerOff || view === 'not_offered') return <Navigate to={paths.verify} replace />;
 
   return (
     <Page className="gap-7 pt-12 pb-18">

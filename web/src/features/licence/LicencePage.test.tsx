@@ -382,6 +382,31 @@ describe('Licence page states (L4, L6)', () => {
     expect(router.state.location.pathname).toBe('/verify');
   });
 
+  it('licence route redirects when reader is off', async () => {
+    // R23.10: even an offered path with an open review is not shown once the reader is off.
+    client.GET.mockImplementation((path: string) =>
+      Promise.resolve({
+        data:
+          path === LICENCE
+            ? { offered: true, notice_version: 'licence-notice-v1', review: reviewOf({}) }
+            : {
+                id_verification: {
+                  method: 'VA_VETERAN_STATUS',
+                  status: 'NOT_CONFIRMED',
+                  not_confirmed_reason: 'NOT_TITLE_38',
+                  verified_at: null,
+                },
+                va_available: true,
+                licence_available: false,
+              },
+      }),
+    );
+    const { router } = renderLicence();
+    expect(await screen.findByText('verify page')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/verify');
+    expect(client.GET.mock.calls.some(([path]) => path === LICENCE)).toBe(false);
+  });
+
   it('a REVOKED standing shows the withdrawn view with no form or self-attestation', async () => {
     serve({ status: 'APPROVED' }, false, 'REVOKED', 'MANUAL_REVIEW');
     renderLicence();

@@ -73,6 +73,15 @@ describe('verifyView', () => {
     expect(verifyView(attested, null, 'self_attest')).toBe('attested');
   });
 
+  it('with VA unavailable, opens on self-attestation but keeps a stored VA answer (R23.10)', () => {
+    expect(verifyView(standing('NOT_STARTED'), null, null, false)).toBe('self_attest');
+    expect(verifyView(standing('UNAVAILABLE', 'ERROR'), null, null, false)).toBe('self_attest');
+    expect(verifyView(standing('NOT_CONFIRMED', 'NOT_TITLE_38'), null, null, false)).toBe(
+      'not_confirmed',
+    );
+    expect(verifyView(standing('NOT_STARTED'), null, 'form', false)).toBe('start');
+  });
+
   it('leaves an idempotency conflict or a bad field on the form', () => {
     expect(isGateError(new ApiError(409, 'IDEMPOTENCY_CONFLICT', 'x'))).toBe(false);
     expect(isGateError(new ApiError(400, 'VALIDATION_FAILED', 'x'))).toBe(false);

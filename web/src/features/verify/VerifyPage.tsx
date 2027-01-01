@@ -10,7 +10,12 @@ import { useSingleFlight } from '../../lib/single-flight';
 import { useLicenceReview } from '../licence/api';
 import { isOpenReview, LICENCE_HEADINGS } from '../licence/licence-status';
 import { safeFrom } from '../public/signin-flow';
-import { useConfirmVeteranStatus, useIdVerification, useSelfAttest } from './api';
+import {
+  useConfirmVeteranStatus,
+  useIdVerification,
+  useSelfAttest,
+  useVerifyAvailability,
+} from './api';
 import {
   EMPTY_VERIFY_FORM,
   toConfirmBody,
@@ -78,8 +83,11 @@ export default function VerifyPage() {
   // Changes with every answer, so the same view shown twice is still announced and focused.
   const [answered, setAnswered] = useState(0);
 
-  const view = verifyView(standing.data, outcome, choice);
-  const licence = useLicenceReview();
+  // R23.10: with VA unavailable the page opens on self-attestation; with the reader off the
+  // licence choice is never offered, so its review is not read either.
+  const availability = useVerifyAvailability();
+  const view = verifyView(standing.data, outcome, choice, availability.data?.va !== false);
+  const licence = useLicenceReview(availability.data?.licence === true);
 
   // R10.1 L1: the licence choice sits beside self-attestation after a real VA "not confirmed"
   // answer, only when the API offers it (never after UNAVAILABLE), or to reach an open review.

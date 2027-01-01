@@ -79,14 +79,14 @@ function resultView(result: VerifyResult): VerifyView | null {
 }
 
 /**
- * Picks the view. VERIFIED and REVOKED standings always win. Otherwise the person's choice in
- * this visit, then this visit's last answer. A stored UNAVAILABLE (or PENDING, NOT_STARTED)
- * standing shows the form: an old outage says nothing about VA now.
+ * Picks the view: VERIFIED or REVOKED, then this visit's choice or answer, then a stored VA answer.
+ * Otherwise self-attestation when VA is unavailable (R23.10), else the form (an old outage is stale).
  */
 export function verifyView(
   standing: VerifyResult | undefined,
   outcome: VerifyOutcome | null,
   choice: VerifyChoice,
+  vaAvailable = true,
 ): VerifyView {
   if (standing?.status === 'VERIFIED' || standing?.status === 'REVOKED') {
     return resultView(standing) ?? 'start';
@@ -100,8 +100,11 @@ export function verifyView(
     return resultView(outcome.result) ?? 'start';
   }
   if (choice === 'form') return 'start';
-  if (standing?.status === 'NOT_CONFIRMED') return resultView(standing) ?? 'start';
-  return 'start';
+  if (standing?.status === 'NOT_CONFIRMED') {
+    const stored = resultView(standing);
+    if (stored !== null) return stored;
+  }
+  return vaAvailable ? 'start' : 'self_attest';
 }
 
 /**

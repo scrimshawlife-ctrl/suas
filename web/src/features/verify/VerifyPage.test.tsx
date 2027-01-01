@@ -759,3 +759,60 @@ describe('Verify licence choice (suas-specs #73 R10.1, released in 0.10.0, L1)',
     expect(await screen.findByRole('button', { name: 'Yes, I served' })).toBeInTheDocument();
   });
 });
+
+describe('Verify availability (R23.10)', () => {
+  const LICENCE = '/api/v0/veterans/me/verification/licence';
+  const serveMe = (status: string, va: boolean, licence: boolean, reason: string | null = null) =>
+    client.GET.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === LICENCE
+          ? { data: { offered: true, review: null } }
+          : {
+              data: {
+                ...me(status, reason).data,
+                va_available: va,
+                licence_available: licence,
+              },
+            },
+      ),
+    );
+  const licenceReads = () => client.GET.mock.calls.filter(([path]) => path === LICENCE).length;
+
+  it('verify opens on self-attest when VA is off', async () => {
+    serveMe('NOT_STARTED', false, false);
+    renderVerify();
+    expect(await screen.findByRole('heading', { name: 'Tell us you served' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Yes, I served' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send to VA' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Before you send anything to VA')).not.toBeInTheDocument();
+    expect(licenceReads()).toBe(0);
+  });
+
+  it('with VA off, a stored not-confirmed result keeps its view and the licence choice', async () => {
+    serveMe('NOT_CONFIRMED', false, true, 'NOT_TITLE_38');
+    renderVerify();
+    await screen.findByRole('heading', { name: 'VA did not confirm your Veteran status' });
+    expect(
+      await screen.findByRole('link', { name: 'Confirm with your Veteran licence' }),
+    ).toHaveAttribute('href', '/verify/licence');
+    expect(screen.getByRole('button', { name: 'Tell us you served' })).toBeInTheDocument();
+  });
+
+  it('keeps the VA notice and form when VA is available', async () => {
+    serveMe('NOT_STARTED', true, true);
+    renderVerify();
+    expect(await screen.findByRole('button', { name: 'Send to VA' })).toBeInTheDocument();
+    expect(screen.getByText('Before you send anything to VA')).toBeInTheDocument();
+  });
+
+  it('with the reader off, offers no licence choice and reads no review', async () => {
+    serveMe('NOT_CONFIRMED', true, false, 'NOT_TITLE_38');
+    renderVerify();
+    await screen.findByRole('heading', { name: 'VA did not confirm your Veteran status' });
+    expect(
+      screen.queryByRole('link', { name: 'Confirm with your Veteran licence' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tell us you served' })).toBeInTheDocument();
+    expect(licenceReads()).toBe(0);
+  });
+});

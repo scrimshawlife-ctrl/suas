@@ -17,6 +17,17 @@ export function useIdVerification() {
   });
 }
 
+/**
+ * R23.10: which confirmation routes this server offers now. A field an older server leaves out
+ * counts as available, so those clients keep today's VA form and licence route.
+ */
+export function useVerifyAvailability() {
+  return useSignedInQuery({
+    ...meQueryOptions(),
+    select: (me) => ({ va: me.va_available !== false, licence: me.licence_available !== false }),
+  });
+}
+
 /** Writes a settled answer into the cached `me`, so the request guard reads it on Continue. */
 function useSetStanding() {
   const queryClient = useQueryClient();
