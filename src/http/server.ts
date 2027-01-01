@@ -504,6 +504,7 @@ function registerVeteranArea(app: FastifyInstance, { deps, pool }: SignedInArea)
       accountDailyCap: deps.config.vaConfirmation.accountDailyCap,
     },
     vaProductionAllowlist: deps.config.vaConfirmation.productionAllowlist,
+    licenceAvailable: deps.config.licenceReader.mode !== 'disabled',
     ...(deps.veteranConfirmation !== undefined
       ? { veteranConfirmation: deps.veteranConfirmation }
       : {}),

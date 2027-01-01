@@ -7175,6 +7175,8 @@
           "display_name",
           "is_admin",
           "id_verification",
+          "va_available",
+          "licence_available",
           "open_case",
           "active_qrf",
           "categories"
@@ -7221,6 +7223,14 @@
           },
           "id_verification": {
             "$ref": "#/components/schemas/IdVerification"
+          },
+          "va_available": {
+            "type": "boolean",
+            "description": "R23.10: false when VA confirmation is disabled, or in production when the account is not on the VA production allowlist. When false, Verify opens on self-attestation."
+          },
+          "licence_available": {
+            "type": "boolean",
+            "description": "R23.10: false when the licence reader is disabled (SUAS_LICENCE_READER_MODE=disabled). When false, the licence route is not offered."
           },
           "open_case": {
             "oneOf": [

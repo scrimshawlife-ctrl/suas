@@ -1,16 +1,17 @@
 /**
  * Veteran self status projection (requires PostgreSQL).
  *
- * SUAS-specs APIS.md §2.1; API.md §4; MVP_REFERENCE.md §5–§7.
+ * SUAS-specs APIS.md §2.1; API.md §4; MVP_REFERENCE.md §5–§7; R23.10 (verify availability).
  */
 
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startApp, type StartedApp } from '../../src/app.js';
 import { createSession } from '../../src/auth/index.js';
+import { createServer } from '../../src/http/server.js';
 import { ensurePublishedQv001 } from '../../src/signals/index.js';
 import { syntheticEmail } from '../../src/testing/fixture-boundary.js';
-import { appPool } from '../helpers/actors.js';
+import { appPool, createPerson } from '../helpers/actors.js';
 import { TEST_SESSION_SECRET, testDatabaseUrl, validEnv } from '../helpers/env.js';
 import { createVerifiedUser } from '../helpers/verified-veteran.js';
 
@@ -153,5 +154,93 @@ describe('GET /api/v0/veterans/me', () => {
     expect(body.open_case.case_id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
+  });
+});
+
+describe('GET /api/v0/veterans/me verify availability (R23.10)', () => {
+  const read = async (server: StartedApp['server'], headers: Record<string, string>) => {
+    const response = await server.inject({ method: 'GET', url: '/api/v0/veterans/me', headers });
+    expect(response.statusCode).toBe(200);
+    const { va_available, licence_available } = response.json<Record<string, unknown>>();
+    return { va_available, licence_available };
+  };
+
+  it('reports both false when VA confirmation and the licence reader are disabled', async () => {
+    const { headers } = await createPerson(app, { label: 'avail-off' });
+    expect(await read(app.server, headers)).toEqual({
+      va_available: false,
+      licence_available: false,
+    });
+  });
+
+  it('reports both true when VA confirmation and the licence reader are on', async () => {
+    const on = await startApp({
+      env: validEnv({
+        DATABASE_URL: testDatabaseUrl(),
+        SUAS_VA_CONFIRMATION_MODE: 'fixture',
+        SUAS_LICENCE_READER_MODE: 'fixture',
+        SUAS_OBJECT_STORAGE_MODE: 'fake',
+      }),
+      listen: false,
+    });
+    try {
+      const { headers } = await createPerson(on, { label: 'avail-on' });
+      expect(await read(on.server, headers)).toEqual({
+        va_available: true,
+        licence_available: true,
+      });
+    } finally {
+      await on.close();
+    }
+  });
+
+  it('reports VA unavailable when the fingerprint keyring is missing', async () => {
+    const person = await createPerson(app, { label: 'avail-nokey' });
+    const server = createServer({
+      config: { ...app.config, fingerprintKeys: undefined },
+      buildInfo: () => app.buildInfo,
+      pool: appPool(app),
+      challengeDelivery: app.challengeDelivery,
+      mfa: app.mfa,
+      veteranConfirmation: {
+        implementation: 'test-sandbox',
+        providerEnvironment: 'SANDBOX',
+        confirm: () => Promise.reject(new Error('VA must not be called by GET /veterans/me')),
+      },
+    });
+    try {
+      expect((await read(server, person.headers)).va_available).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('in production, reports VA available only to an account on the allowlist', async () => {
+    const listed = await createPerson(app, { label: 'avail-listed' });
+    const outsider = await createPerson(app, { label: 'avail-outsider' });
+    const server = createServer({
+      config: {
+        ...app.config,
+        vaConfirmation: {
+          ...app.config.vaConfirmation,
+          productionAllowlist: [{ tenantId: listed.tenantId, userId: listed.userId }],
+        },
+      },
+      buildInfo: () => app.buildInfo,
+      pool: appPool(app),
+      challengeDelivery: app.challengeDelivery,
+      mfa: app.mfa,
+      veteranConfirmation: {
+        implementation: 'test-production',
+        providerEnvironment: 'PRODUCTION',
+        confirm: () => Promise.reject(new Error('VA must not be called by GET /veterans/me')),
+      },
+    });
+    try {
+      expect((await read(server, listed.headers)).va_available).toBe(true);
+      expect((await read(server, outsider.headers)).va_available).toBe(false);
+    } finally {
+      await server.close();
+    }
   });
 });

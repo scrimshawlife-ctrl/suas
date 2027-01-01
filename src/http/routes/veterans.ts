@@ -10,6 +10,7 @@
  * - V1_PROJECT_PLAN.md §2.1 / §4.3 F1 (county)
  * - suas-specs #72 R9.1: VA Veteran Confirmation and the D-016 self-attestation fallback;
  *   D035_VA_CONFIRMATION_ADAPTER.md §9, §11, §12
+ * - SUAS-specs 0.22.0 R23.10 (`va_available`, `licence_available`; VA_CONFIRMATION_FLOW.md §4.4)
  *
  * The county and confirmation routes are open to any signed-in person: a person who is
  * not confirmed can still set a county and help others.
@@ -65,6 +66,8 @@ export interface VeteranRouteDeps extends RouteContext {
   readonly vaProductionLimits: VaProductionLimits;
   /** `SUAS_VA_PRODUCTION_ALLOWLIST`: the only accounts `production` mode serves. */
   readonly vaProductionAllowlist: readonly VaProductionPrincipal[];
+  /** False when `SUAS_LICENCE_READER_MODE=disabled` (R23.10 `licence_available`). */
+  readonly licenceAvailable: boolean;
 }
 
 const countyBody = z.object({ county: z.enum(SERVICE_COUNTIES) });
@@ -114,6 +117,23 @@ function parseConfirmBody(body: unknown): {
   throw new VeteranConfirmationInputError([...new Set(fields)]);
 }
 
+/**
+ * R23.10: the VA port and keyring when the confirm route may ask VA for this person; undefined
+ * when VA confirmation is disabled, the keyring is missing, or production has not listed them.
+ */
+function usableVa(
+  deps: VeteranRouteDeps,
+  principal: { tenantId: string; userId: string },
+): { port: VeteranConfirmationPort; keyring: FingerprintKeyring } | undefined {
+  const port = deps.veteranConfirmation;
+  const keyring = deps.fingerprintKeys;
+  if (port === undefined || keyring === undefined) return undefined;
+  const listed =
+    port.providerEnvironment !== 'PRODUCTION' ||
+    principalListed(deps.vaProductionAllowlist, principal);
+  return listed ? { port, keyring } : undefined;
+}
+
 export function registerVeteranRoutes(app: FastifyInstance, deps: VeteranRouteDeps): void {
   app.get(`${API_PREFIX}/veterans/me`, async (request) => {
     const context = await authenticate(deps.pool, deps.sessionSecret, request);
@@ -135,6 +155,8 @@ export function registerVeteranRoutes(app: FastifyInstance, deps: VeteranRouteDe
       display_name: user.displayName ?? null,
       is_admin: context.isSuasAdmin,
       id_verification: publicIdVerification(confirmation),
+      va_available: usableVa(deps, context) !== undefined,
+      licence_available: deps.licenceAvailable,
       open_case:
         openCase === undefined
           ? null
@@ -203,20 +225,15 @@ export function registerVeteranRoutes(app: FastifyInstance, deps: VeteranRouteDe
    * idempotency record and keeps only the bounded result and keyed hashes.
    */
   app.post(`${API_PREFIX}/veterans/me/verification/va/confirm`, async (request) => {
-    const port = deps.veteranConfirmation;
     // Every mode keeps the R16.5(a) fixture gate except production (R21.6), which serves only its
     // allowlist until a possession factor exists and answers anyone else as if VA were off.
-    const production = port?.providerEnvironment === 'PRODUCTION';
+    const production = deps.veteranConfirmation?.providerEnvironment === 'PRODUCTION';
     const context = production
       ? await authenticate(deps.pool, deps.sessionSecret, request)
       : await authenticateForVaConfirmation(deps.pool, deps.sessionSecret, request);
-    if (production && !principalListed(deps.vaProductionAllowlist, context)) {
-      throw new VeteranConfirmationUnavailableError();
-    }
-    const keyring = deps.fingerprintKeys;
-    if (port === undefined || keyring === undefined) {
-      throw new VeteranConfirmationUnavailableError();
-    }
+    const va = usableVa(deps, context);
+    if (va === undefined) throw new VeteranConfirmationUnavailableError();
+    const { port, keyring } = va;
     const { projection, noticeVersion } = parseConfirmBody(request.body);
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key']);
 
